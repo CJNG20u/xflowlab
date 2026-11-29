@@ -10,7 +10,8 @@ from ..db import CINEMETA, Addon, ProfileData
 from .profiles import entry_keys
 
 
-SUBTITLE_SIZES = {0.75: "Small", 1.0: "Default", 1.25: "Large", 1.5: "Extra large"}
+SUBTITLE_SIZES = {0.5: "50%", 0.75: "Small", 1.0: "Default", 1.25: "Large",
+                  1.5: "Extra large", 2.0: "200%"}
 
 
 def subtitle_scale(profile: ProfileData) -> float:

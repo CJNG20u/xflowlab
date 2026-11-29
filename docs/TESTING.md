@@ -1,3 +1,14 @@
+# xCinemaLab 1.5.0 settings hub and subtitles
+
+- [ ] Settings shows categories on the left and a description panel on the right that changes
+  (crossfade) as you move. With Reduce motion on, it switches without the fade.
+- [ ] Settings → Subtitles: step through size, position, bold, colors, background opacity and
+  outline; the preview line updates immediately. Play a video and confirm the subtitles match.
+  Turn "Styled subtitles (ASS)" off on an anime release and confirm your style replaces the
+  release's fonts/colors.
+- [ ] Settings → Player → Hardware decoding Off, play a 4K HEVC file, and compare CPU use and
+  smoothness with Auto.
+
 # xCinemaLab 1.4.0 player HUD
 
 - [ ] Start a stream. Press OK: playback pauses and the HUD appears (title, episode, seek bar,

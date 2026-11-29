@@ -138,6 +138,8 @@ def themed_css(appearance: Appearance) -> str:
         .player-hud button {{ background-color: alpha(@card, 0.85); }}
         .player-hud button:focus {{ background-color: @focus_bg; }}
         .seekbar {{ padding: 10px 16px; }}
+        .settings-panel {{ background-color: @card; border-radius: 16px; }}
+        .subtitle-stage {{ background-color: #202020; border-radius: 12px; min-width: 760px; }}
         .seekbar progressbar trough, .seekbar progressbar progress {{ min-height: 8px; }}
         .seekbar progressbar progress {{ background-color: @accent; }}
         .badge {{ font-size: 16px; font-weight: bold; padding: 2px 10px; border-radius: 6px;

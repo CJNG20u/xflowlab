@@ -254,11 +254,26 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.BACK)
     assert window.page_focus() == settings["Home rows"]
 
+    settings["Subtitles"].grab_focus()
+    assert window.settings_stack.get_visible_child_name() == "Subtitles"
+    window.handle_action(Action.OK_SHORT)
+    assert window.section() == "Subtitles"
+    wait_for(lambda: window.cards["Subtitles"][2].get_label() == "Bold · Off")
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.cards["Subtitles"][2].get_label() == "Bold · On"
+             and window.page_focus() == window.cards["Subtitles"][2])
+    assert window.active_profile.get_setting("subtitle_style")["bold"] is True
+    assert "font-weight: bold" in window.subtitle_css.to_string()
+    window.handle_action(Action.BACK)
+    assert window.page_focus() == settings["Subtitles"]
+
     settings["About"].grab_focus()
     window.handle_action(Action.OK_SHORT)
     info = window.pages["About"].get_child().get_first_child().get_next_sibling()
     wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.4.0" in info.get_label()
+    assert "Version 1.5.0" in info.get_label()
     assert "Build commit" in info.get_label()
     assert "xcinemalab.log" in info.get_label()
     window.handle_action(Action.BACK)

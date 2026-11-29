@@ -55,6 +55,7 @@ src/
   home_rows.py          Per-profile Home row order and visibility (pure logic)
   stream_badges.py      Resolution/HDR/audio/codec/size/cached badges parsed from stream text
   playback_logic.py     Chapter skips, time labels and scrub acceleration (pure logic)
+  subtitles.py          Subtitle style settings, mpv options and preview CSS (pure logic)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -123,6 +124,12 @@ tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + n
   addon filter chips ("All (n)", one per answering addon) above stream cards. Cards show badges
   from `src/stream_badges.py`; order is addon order, then resolution, then the addon's order.
   The last chosen chip is remembered per profile (`stream_chip`).
+- Settings is two columns: the category list on the left, and on the right a panel describing
+  the focused category that crossfades (150 ms, none with Reduce motion). OK opens the category.
+- Settings → Subtitles: size (50–200 %, shared with Player → Subtitle size), position, bold,
+  text/background/outline colors, background opacity and styled (ASS) subtitles, with a live
+  preview. Stored as `subtitle_style` (`src/subtitles.py`) and passed to mpv `sub-*` options at
+  the start of each video. Player → Hardware decoding (`hwdec` auto/off) maps to mpv `hwdec`.
 - Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,
   where Back scrolls to the top before arming the exit prompt.
 

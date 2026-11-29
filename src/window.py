@@ -23,6 +23,7 @@ from .addons import (  # noqa: E402
 from .app_info import VERSION, build_commit, log_path  # noqa: E402
 from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
 from .home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout  # noqa: E402
+from .subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle, color_name  # noqa: E402
 from .images import ImageLoader  # noqa: E402
 from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
@@ -48,6 +49,25 @@ log = logging.getLogger(__name__)
 
 DIRECTIONS = {Action.DPAD_UP: "up", Action.DPAD_DOWN: "down",
               Action.DPAD_LEFT: "left", Action.DPAD_RIGHT: "right"}
+SETTINGS_HELP = {
+    "Profiles": "Add, rename, switch or delete viewing profiles. Each profile keeps its own "
+                "addons, library, progress, Trakt account and appearance.",
+    "Back up": "Save every profile, addon list and setting to the backup file.",
+    "Restore": "Replace all current profiles and data with the backup file.",
+    "Player": "Preferred audio and subtitle languages, subtitle size, next-episode autoplay "
+              "and hardware decoding.",
+    "Addons": "Install addons by URL, reorder, disable or remove them.",
+    "Trakt": "Link Trakt with a code on your phone to sync watch history, progress and "
+             "watchlist.",
+    "About": "Version, build commit and where the log file is.",
+    "Appearance": "Theme, custom accent, reduce motion, dynamic background and the Discover "
+                  "menu item.",
+    "Home rows": "Reorder Home rows and choose which ones are shown.",
+    "Subtitles": "Size, position, bold, colors, background box, outline and styled "
+                 "subtitles, with a live preview.",
+    "Clear image cache": "Delete downloaded posters and backdrops. They download again "
+                         "when needed.",
+}
 GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
                   "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
 
@@ -119,11 +139,14 @@ class CinemaWindow(Adw.ApplicationWindow):
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         self.css = Gtk.CssProvider()
         self.tint_css = Gtk.CssProvider()
+        self.subtitle_css = Gtk.CssProvider()
         self.apply_appearance(self.appearance)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.tint_css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.subtitle_css,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         self.load_profiles()
 
     def apply_appearance(self, appearance: Appearance) -> None:
@@ -131,6 +154,9 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.css.load_from_data(themed_css(appearance).encode())
         self.set_tint(None)
         self.rail.buttons["Discover"].set_visible(appearance.show_discover)
+        self.settings_stack.set_transition_type(
+            Gtk.StackTransitionType.NONE if appearance.reduce_motion
+            else Gtk.StackTransitionType.CROSSFADE)
         if not appearance.show_discover and self.section() == "Discover":
             self.open_section("Home")
 
@@ -257,20 +283,34 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.restore_focus()
 
     def build_page(self, name: str, buttons: list[Gtk.Button], *, grid: bool = False,
-                   note: str = "", vertical: bool = False) -> None:
+                   note: str = "", vertical: bool = False,
+                   aside: Gtk.Widget | None = None, header: Gtk.Widget | None = None) -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         title = Gtk.Label(label=name, xalign=0)
         title.add_css_class("section-title")
         body.append(title)
         if note:
             body.append(Gtk.Label(label=note, xalign=0, wrap=True, selectable=False))
+        if header is not None:
+            body.append(header)
         if grid:
             body.append(profile_grid(buttons))
         else:
             settings = vertical or name in ("Settings", "Appearance")
             row = Gtk.Box(spacing=12, orientation=Gtk.Orientation.VERTICAL if settings
                           else Gtk.Orientation.HORIZONTAL)
-            body.append(ScrollBody(row) if settings else row)
+            listing = ScrollBody(row) if settings else row
+            if aside is not None:
+                # Two columns: categories on the left, the focused category's panel on the right.
+                columns = Gtk.Box(spacing=36, vexpand=True)
+                listing.set_hexpand(False)
+                listing.set_size_request(380, -1)
+                columns.append(listing)
+                aside.set_hexpand(True)
+                columns.append(aside)
+                body.append(columns)
+            else:
+                body.append(listing)
             for button in buttons:
                 row.append(button)
         self.cards[name] = buttons
@@ -287,7 +327,7 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def make_page(self, name: str) -> None:
         if name == "Settings":
-            self.build_page(name, [
+            buttons = [
                 self.button("Profiles", self.open_profiles),
                 self.button("Back up", self.backup),
                 self.button("Restore", self.confirm_restore),
@@ -297,8 +337,26 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.button("About", self.open_about),
                 self.button("Appearance", self.open_appearance),
                 self.button("Home rows", self.open_home_rows),
+                self.button("Subtitles", self.open_subtitles),
                 self.button("Clear image cache", self.clear_image_cache),
-            ], note=f"Database backup file: {self.database.backup_path}")
+            ]
+            self.settings_stack = Gtk.Stack(transition_duration=150, vexpand=True)
+            self.settings_stack.add_css_class("settings-panel")
+            for button in buttons:
+                category = button.get_label()
+                panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                                margin_start=28, margin_end=28, margin_top=24)
+                heading = Gtk.Label(label=category, xalign=0)
+                heading.add_css_class("section-title")
+                panel.append(heading)
+                text = SETTINGS_HELP.get(category, "")
+                if category == "Back up":
+                    text += f"\n\nBackup file: {self.database.backup_path}"
+                description = Gtk.Label(label=text, xalign=0, wrap=True)
+                description.add_css_class("secondary")
+                panel.append(description)
+                self.settings_stack.add_named(panel, category)
+            self.build_page(name, buttons, aside=self.settings_stack)
             return
         if name == "Discover":
             self.build_page(name, [self.button("Home", lambda: self.open_section("Home"))])
@@ -569,7 +627,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         ticket = self.pending_playback = object()
         origin.failure.set_visible(False)
 
-        def options() -> tuple[float, bool, str, str, float, bool]:
+        def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str]:
             items = [item for item in list_progress(profile)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
@@ -580,7 +638,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                     str(profile.get_setting("alang", "") or ""),
                     str(profile.get_setting("slang", "") or ""),
                     subtitle_scale(profile),
-                    bool(profile.get_setting("next_episode", True)))
+                    bool(profile.get_setting("next_episode", True)),
+                    SubtitleStyle.load(profile.get_setting(SUBTITLE_SETTING)).mpv_options(),
+                    "no" if profile.get_setting("hwdec", "auto") == "off" else "auto-copy-safe")
 
         def save(progress: Progress) -> None:
             def store() -> None:
@@ -598,9 +658,10 @@ class CinemaWindow(Adw.ApplicationWindow):
             origin.show_failure(reason)
             self.notify(f"Playback failed. {reason}")
 
-        def begin(settings: tuple[float, bool, str, str, float, bool]) -> None:
+        def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str]) -> None:
             self.pending_playback = None
-            position, watched, alang, slang, sub_scale, next_enabled = settings
+            (position, watched, alang, slang, sub_scale, next_enabled, sub_options,
+             hwdec) = settings
             next_id = self.details.next_episode(request.video_id) if self.details else None
 
             def play_episode(video_id: str) -> None:
@@ -641,7 +702,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                 page = Adw.NavigationPage.new(view, "Playback")
                 page.set_tag("Playback")
                 self.nav.push(page)
-                view.start(stream, position, watched, alang, slang, sub_scale)
+                view.start(stream, position, watched, alang, slang, sub_scale,
+                           sub_options=sub_options, hwdec=hwdec)
             except Exception:
                 log.exception("Could not start playback")
                 fail("Could not open this stream on the local player.")
@@ -892,6 +954,79 @@ class CinemaWindow(Adw.ApplicationWindow):
                     layout.moved(order, key, offset))))
         self.show_popover(anchor, body, toggle)
 
+    def open_subtitles(self) -> None:
+        self.render_subtitles(None)
+        self.nav.push_by_tag("Subtitles")
+        self.load_subtitles()
+
+    def load_subtitles(self, selected: int = 0) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        self.submit_browse(
+            profile, lambda: self.section() == "Subtitles",
+            lambda: (SubtitleStyle.load(profile.get_setting(SUBTITLE_SETTING)),
+                     subtitle_scale(profile)),
+            lambda result: self.render_subtitles(result, selected), self.notify)
+
+    def render_subtitles(self, result: tuple[SubtitleStyle, float] | None,
+                         selected: int = 0) -> None:
+        if result is None:
+            self.build_page("Subtitles", [self.button("Back", self.handle_back)],
+                            note="Loading…", vertical=True)
+            return
+        style, scale = result
+        sizes = list(SUBTITLE_SIZES)
+        next_size = sizes[(sizes.index(scale) + 1) % len(sizes)]
+
+        def change(updated: SubtitleStyle, index: int) -> None:
+            self.save_subtitles(updated, None, index)
+
+        def on_off(value: bool) -> str:
+            return "On" if value else "Off"
+
+        buttons = [
+            self.button(f"Size · {SUBTITLE_SIZES[scale]}",
+                        lambda: self.save_subtitles(style, next_size, 0)),
+            self.button(f"Position · {style.position}% from bottom",
+                        lambda: change(style.cycled("position"), 1)),
+            self.button(f"Bold · {on_off(style.bold)}", lambda: change(style.cycled("bold"), 2)),
+            self.button(f"Text color · {color_name(style.color)}",
+                        lambda: change(style.cycled("color"), 3)),
+            self.button(f"Background color · {color_name(style.back_color)}",
+                        lambda: change(style.cycled("back_color"), 4)),
+            self.button(f"Background opacity · {style.back_opacity}%",
+                        lambda: change(style.cycled("back_opacity"), 5)),
+            self.button(f"Outline color · {color_name(style.outline_color)}",
+                        lambda: change(style.cycled("outline_color"), 6)),
+            self.button(f"Styled subtitles (ASS) · {on_off(style.styled_ass)}",
+                        lambda: change(style.cycled("styled_ass"), 7)),
+        ]
+        stage = Gtk.Box(halign=Gtk.Align.CENTER, height_request=150, valign=Gtk.Align.END)
+        stage.add_css_class("subtitle-stage")
+        preview = Gtk.Label(label="This is how subtitles will look.", valign=Gtk.Align.END)
+        preview.add_css_class("subtitle-preview")
+        stage.append(preview)
+        self.subtitle_css.load_from_data(style.preview_css(scale).encode())
+        self.build_page("Subtitles", buttons, vertical=True, header=stage,
+                        note="OK steps through each option. Changes apply to the next video.")
+        target = buttons[min(selected, len(buttons) - 1)]
+        self.last_focus["Subtitles"] = target
+        if self.section() == "Subtitles":
+            target.grab_focus()
+
+    def save_subtitles(self, style: SubtitleStyle, scale: float | None, index: int) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def store() -> None:
+            profile.set_setting(SUBTITLE_SETTING, style.dump())
+            if scale is not None:
+                profile.set_setting("sub_scale", scale)
+
+        self.run_db(store, lambda _: self.load_subtitles(index))
+
     def open_about(self) -> None:
         back = self.button("Back", self.handle_back)
         self.build_page("About", [back])
@@ -923,12 +1058,13 @@ class CinemaWindow(Adw.ApplicationWindow):
             return
         anchor = self.cards["Settings"][3]
 
-        def load() -> tuple[str, str, float, bool]:
+        def load() -> tuple[str, str, float, bool, bool]:
             return (str(profile.get_setting("alang", "") or ""),
                     str(profile.get_setting("slang", "") or ""),
-                    subtitle_scale(profile), bool(profile.get_setting("next_episode", True)))
+                    subtitle_scale(profile), bool(profile.get_setting("next_episode", True)),
+                    profile.get_setting("hwdec", "auto") != "off")
 
-        def show(values: tuple[str, str, float, bool]) -> None:
+        def show(values: tuple[str, str, float, bool, bool]) -> None:
             if self.section() != "Settings" or self.active_profile is not profile:
                 return
 
@@ -948,7 +1084,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.show_popover(anchor, body, focus)
 
             body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            alang, slang, scale, enabled = values
+            alang, slang, scale, enabled, hardware = values
             sizes = list(SUBTITLE_SIZES)
             next_size = sizes[(sizes.index(scale) + 1) % len(sizes)]
             state = "On" if enabled else "Off"
@@ -961,6 +1097,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                             lambda: save("sub_scale", next_size, 2)),
                 self.button(f"Next-episode autoplay · {state}",
                             lambda: save("next_episode", not enabled, 3)),
+                self.button(f"Hardware decoding · {'Auto' if hardware else 'Off'}",
+                            lambda: save("hwdec", "off" if hardware else "auto", 4)),
             ]
             for button in buttons:
                 body.append(button)
@@ -1265,6 +1403,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         if (focus is not None and page is not None and self.popover is None
                 and focus.is_ancestor(page)):
             self.last_focus[self.section()] = focus
+            if self.section() == "Settings" and focus in self.cards.get("Settings", []):
+                self.settings_stack.set_visible_child_name(focus.get_label())
             if isinstance(focus, PosterCard):
                 if self.section() == "Home" and self.home is not None:
                     self.home.preview(focus.meta)
@@ -1531,7 +1671,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             elif direction == "left" and section in ("Settings", "Addons"):
                 self.rail.buttons[section].grab_focus()
                 return True
-            elif section in ("Settings", "Addons", "Appearance", "Home rows"):
+            elif section in ("Settings", "Addons", "Appearance", "Home rows", "Subtitles"):
                 target = next_index(index, direction, len(cards)) if direction in ("up", "down") else index
             else:
                 target = next_index(index, direction, len(cards)) if direction in ("left", "right") else index

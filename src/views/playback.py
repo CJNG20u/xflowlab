@@ -261,10 +261,14 @@ class PlaybackView(Gtk.Overlay):
             self.play_episode(video_id)
 
     def start(self, stream: Stream, position: float, watched: bool,
-              alang: str, slang: str, sub_scale: float = 1.0) -> None:
+              alang: str, slang: str, sub_scale: float = 1.0, *,
+              sub_options: dict[str, str] | None = None, hwdec: str = "") -> None:
         self.watched = watched
+        if hwdec:
+            self.player.apply_settings(hwdec=hwdec)
         self.player.play(stream.url, position, stream.ytdl, alang=alang, slang=slang,
-                         sub_scale=sub_scale, headers=stream.headers)
+                         sub_scale=sub_scale, headers=stream.headers,
+                         sub_options=sub_options or {})
 
     def on_error(self, reason: str) -> None:
         if not self.closed:

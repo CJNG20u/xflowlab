@@ -201,10 +201,12 @@ class Player(Gtk.GLArea):
 
     def play(self, url: str, start: float | None = None, ytdl: bool = False, *,
              alang: str = "", slang: str = "", sub_scale: float = 1.0,
-             headers: tuple[str, ...] = ()) -> None:
+             headers: tuple[str, ...] = (), sub_options: dict[str, str] | None = None) -> None:
         """Load a stream with profile language preferences and addon request headers."""
         if self._ctx is None:
             raise RuntimeError("The video renderer could not be initialized.")
+        for name, value in (sub_options or {}).items():
+            self._set_option(name, value)
         self.mpv["ytdl"] = ytdl
         self.mpv["alang"] = [lang.strip() for lang in alang.split(",") if lang.strip()]
         self.mpv["slang"] = [lang.strip() for lang in slang.split(",") if lang.strip()]
@@ -216,6 +218,26 @@ class Player(Gtk.GLArea):
             self.mpv.loadfile(url, start=f"{start:.1f}")
         else:
             self.mpv.play(url)
+
+    # Older mpv builds use these names for the same subtitle options.
+    LEGACY_OPTIONS = {"sub-outline-color": "sub-border-color",
+                      "sub-border-style": None}
+
+    def _set_option(self, name: str, value: str) -> None:
+        """Set one mpv option; a value an older mpv rejects is logged, never fatal."""
+        try:
+            self.mpv[name] = value
+            return
+        except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError, ValueError,
+                    SystemError) as e:
+            log.debug("mpv option %s=%s rejected: %s", name, value, e)
+        legacy = self.LEGACY_OPTIONS.get(name)
+        if legacy:
+            try:
+                self.mpv[legacy] = value
+            except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError, ValueError,
+                    SystemError) as e:
+                log.debug("mpv option %s=%s rejected: %s", legacy, value, e)
 
     def tracks(self, kind: str) -> list[tuple[int | str, str, bool]]:
         return [(track["id"], self._track_label(kind, track["id"]),
