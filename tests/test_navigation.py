@@ -264,7 +264,8 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.DPAD_DOWN)
     window.handle_action(Action.DPAD_DOWN)
     window.handle_action(Action.OK_SHORT)  # OLED black switch
-    wait_for(lambda: window.appearance.oled and window.get_focus() == hub.rows["Appearance"][2])
+    wait_for(lambda: window.appearance.oled and not window.busy
+             and window.get_focus() == hub.rows["Appearance"][2])
     window.handle_action(Action.DPAD_LEFT)
     assert window.get_focus() == categories["Appearance"]
 
@@ -281,7 +282,8 @@ def test_window(tmp_path, monkeypatch):
     categories["Subtitles"].grab_focus()
     window.handle_action(Action.DPAD_RIGHT)
     window.handle_action(Action.OK_SHORT)  # Size: Default -> Large
-    wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25)
+    wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25
+             and window.settings_values.get("sub_scale") == 1.25 and not window.busy)
 
     categories["Home"].grab_focus()
     window.handle_action(Action.DPAD_RIGHT)
