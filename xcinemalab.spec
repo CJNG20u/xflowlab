@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.8.1
+Version:        1.8.2
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.8.2-1
+- Addon requests identify as the Stremio desktop app.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.8.1-1
 - Addons: client user agent, specific error messages, | and ? on the URL keyboard.
 

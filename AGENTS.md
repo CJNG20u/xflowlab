@@ -169,6 +169,9 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - **Cinemeta** (`https://v3-cinemeta.strem.io/manifest.json`) is installed by default.
 - V1 plays `url` streams (and `ytId` via mpv's yt-dlp hook if yt-dlp is installed). `infoHash`
   streams are listed but disabled with "Torrent – needs a debrid addon". No torrent engine.
+- Addon requests identify as the Stremio desktop app (`STREMIO_USER_AGENT` in `src/addons.py`);
+  some hosts reject other clients. Errors name the cause (unreachable, timeout, HTTP status,
+  web page instead of a manifest) and are logged by host only, since links can hold API keys.
 - 10 s timeout per request; cache responses in memory (catalogs 30 min, meta 6 h, streams 5 min).
   One slow or broken addon must never block a page.
 

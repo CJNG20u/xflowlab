@@ -31,11 +31,14 @@ class AddonError(ValueError):
     """A user-facing addon protocol or transport error."""
 
 
-# Some addon hosts sit behind bot protection that rejects library user agents
-# ("python-requests/x"), so identify as a regular client.
+# Addons are built for Stremio, and some hosts reject other clients or library user agents
+# ("python-requests/x"), so requests identify as the Stremio desktop app.
+STREMIO_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "QtWebEngine/5.15.2 Chrome/83.0.4103.122 Safari/537.36 StremioShell/4.4.168"
+)
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                  "Chrome/131.0 Safari/537.36 xCinemaLab",
+    "User-Agent": STREMIO_USER_AGENT,
     "Accept": "application/json, text/plain, */*",
 }
 

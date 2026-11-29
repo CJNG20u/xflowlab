@@ -260,10 +260,10 @@ def test_transport_and_html_errors():
         AddonClient(http).fetch_manifest("https://addon.example/configure/manifest.json")
 
 
-def test_default_session_sends_a_client_user_agent():
+def test_default_session_identifies_as_stremio():
     client = AddonClient()
     try:
-        assert "xCinemaLab" in client._session.headers["User-Agent"]
+        assert "StremioShell" in client._session.headers["User-Agent"]
         assert "python-requests" not in client._session.headers["User-Agent"]
     finally:
         client.close()
