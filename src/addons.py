@@ -121,6 +121,12 @@ def _supports(manifest: Json, resource: Resource, type_: str, item_id: str,
     return False
 
 
+def home_catalogs(manifest: Json) -> Iterator[Json]:
+    for catalog in manifest["catalogs"]:
+        if _supports(manifest, "catalog", catalog["type"], catalog["id"], None):
+            yield catalog
+
+
 @dataclass(frozen=True)
 class AddonResult:
     # Deliver completions immediately. Use position to place each group in addon order.

@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -81,6 +81,9 @@ update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.4.0-1
+- Add lazy Home catalogs, cached artwork, and movie and series details
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.3.0-1
 - Add the Stremio client and per-profile addon management
 

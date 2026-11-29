@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timezone
 from typing import TypeVar
 
 import gi
@@ -14,12 +15,16 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from .addons import AddonClient, AddonError, manifest_url, stored_manifest  # noqa: E402
-from .db import Addon, Database, Profile, ProfileData  # noqa: E402
+from .addons import AddonClient, AddonError, Json, manifest_url, stored_manifest  # noqa: E402
+from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
+from .images import ImageLoader  # noqa: E402
 from .navigation import Back, BackPolicy, move_focus  # noqa: E402
 from .remote_input import Action, RemoteInput, iter_popovers  # noqa: E402
 from .theme import themed_css  # noqa: E402
 
+from .views.common import PosterCard  # noqa: E402
+from .views.details import DetailsView, Playback  # noqa: E402
+from .views.home import HomeView, find_meta  # noqa: E402
 from .views.profiles import COLUMNS, avatar, grid_index, name_editor, profile_grid  # noqa: E402
 
 from .views.settings import addon_editor, addon_row  # noqa: E402
@@ -44,6 +49,11 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.busy = False
         self.addon_client = AddonClient()
+        self.images = ImageLoader()
+        self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
+        self.home: HomeView | None = None
+        self.home_dirty = True
+        self.details: DetailsView | None = None
         self.addon_worker = ThreadPoolExecutor(max_workers=1)
         self.addon_job: Future | None = None
         self.closed = False
@@ -96,6 +106,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                               font-size: 30px; color: white; }
             .poster { background: rgba(16,20,28,1); border-radius: 12px; }
             .section-title { font-size: 32px; font-weight: bold; }
+            .row-title { font-size: 23px; font-weight: bold; }
+            .episode-art { background: #10141c; }
         """).encode())
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -145,7 +157,9 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def switch_profile(self, profile: Profile) -> None:
         self.active_profile = self.database.for_profile(profile.id)
+        self.home_dirty = True
         self.last_focus.clear()
+        self.prepare_home()
         self.side.set_visible(True)
         self.nav.replace([self.pages["Home"]])
         self.restore_focus()
@@ -186,15 +200,149 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.button("Addons", self.open_addons),
             ], note=f"Database backup file: {self.database.backup_path}")
             return
-        buttons = []
-        labels = ("Movie 1", "Movie 2", "Series 1") if name == "Home" else ("Coming soon",)
-        for label in labels:
-            card = self.button(label, lambda: self.toast.add_toast(Adw.Toast.new("Coming soon")))
-            if name == "Home":
-                card.set_size_request(140, 210)
-                card.add_css_class("poster")
-            buttons.append(card)
-        self.build_page(name, buttons)
+        self.build_page(name, [] if name == "Home" else [
+            self.button("Coming soon", lambda: self.notify("Coming soon")),
+        ])
+
+    def notify(self, message: str) -> None:
+        self.toast.add_toast(Adw.Toast.new(message))
+
+    def submit_browse(self, profile: ProfileData, current: Callable[[], bool],
+                      job: Callable[[], Result], done: Callable[[Result], None],
+                      failed: Callable[[str], None]) -> None:
+        def finish(future: Future[Result]) -> bool:
+            if self.closed or self.active_profile is not profile or not current():
+                return GLib.SOURCE_REMOVE
+            try:
+                result = future.result()
+            except AddonError as error:
+                failed(str(error))
+            except Exception:
+                log.exception("Browsing operation failed")
+                failed("Could not load or save this item.")
+            else:
+                done(result)
+            return GLib.SOURCE_REMOVE
+
+        future = self.browse_worker.submit(job)
+        future.add_done_callback(lambda result: GLib.idle_add(finish, result))
+
+    def prepare_home(self) -> None:
+        profile = self.active_profile
+        if profile is None or not self.home_dirty:
+            return
+        self.home_dirty = False
+        self.last_focus.pop("Home", None)
+
+        def submit(job: Callable, done: Callable, failed: Callable) -> None:
+            self.submit_browse(profile, lambda: self.home is view, job, done, failed)
+
+        view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
+                        lambda: self.content_ready("Home"))
+        self.home = view
+        self.pages["Home"].set_child(view)
+
+    def focus_rows(self, section: str) -> list[list[Gtk.Button]]:
+        if section == "Home" and self.home is not None:
+            return self.home.focus_rows()
+        if section == "Details" and self.details is not None:
+            return self.details.focus_rows()
+        cards = self.cards.get(section, [])
+        return [cards] if cards else []
+
+    def content_ready(self, section: str) -> None:
+        if self.section() != section:
+            return
+        focus = self.get_focus()
+        if focus in self.sidebar and focus is not self.sidebar[0]:
+            return
+        if not any(focus in row for row in self.focus_rows(section)):
+            self.restore_focus()
+
+    def open_details(self, card: PosterCard) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        origin = self.section()
+        self.last_focus[origin] = card
+        type_, item_id = card.meta["type"], card.meta["id"]
+
+        def toggle() -> None:
+            view.library_button.set_sensitive(False)
+
+            def done(saved: bool) -> None:
+                view.set_saved(saved)
+                view.library_button.set_sensitive(True)
+                self.content_ready("Details")
+
+            def failed(error: str) -> None:
+                view.library_button.set_sensitive(True)
+                self.notify(error)
+                self.content_ready("Details")
+
+            self.set_library(view.meta, not view.saved, done, failed)
+
+        view = DetailsView(card.meta, self.images, self.request_playback, toggle,
+                           lambda: self.content_ready("Details"))
+        self.details = view
+        page = Adw.NavigationPage.new(view, "Details")
+        page.set_tag("Details")
+        self.nav.push(page)
+
+        def current() -> bool:
+            return self.details is view
+
+        def load() -> None:
+            view.retry_button.set_sensitive(False)
+            view.message("Loading details…")
+
+            def local() -> tuple[list[Addon], list[Progress], bool]:
+                progress = [item for item in profile.list_progress()
+                            if (item.type, item.meta_id) == (type_, item_id)]
+                saved = any((item.type, item.meta_id) == (type_, item_id)
+                            for item in profile.list_library())
+                return profile.list_addons(), progress, saved
+
+            def local_ready(result: tuple[list[Addon], list[Progress], bool]) -> None:
+                addons, progress, saved = result
+
+                def unavailable(error: str) -> None:
+                    view.loaded({}, progress, saved)
+                    view.offer_retry(error, load)
+
+                def metadata_ready(meta: Json) -> None:
+                    if meta:
+                        view.loaded(meta, progress, saved)
+                    else:
+                        unavailable("No addon returned details for this title.")
+
+                self.submit_browse(profile, current,
+                                   lambda: find_meta(self.addon_client, addons, type_, item_id),
+                                   metadata_ready, unavailable)
+
+            self.submit_browse(profile, current, local, local_ready,
+                               lambda error: view.offer_retry(error, load))
+
+        load()
+
+    def request_playback(self, _request: Playback) -> None:
+        self.notify("Playback will be available when stream selection is added.")
+
+    def set_library(self, meta: Json, saved: bool, done: Callable[[bool], None],
+                    failed: Callable[[str], None]) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        type_, item_id = meta["type"], meta["id"]
+
+        def change() -> bool:
+            if saved:
+                profile.put_library(type_, item_id, json.dumps(meta))
+            else:
+                profile.delete_library(type_, item_id)
+            return saved
+
+        self.submit_browse(profile, lambda: True, change, done, failed)
 
     def open_addons(self) -> None:
         self.render_addons([], "Loading addons…", loading=True)
@@ -327,8 +475,17 @@ class CinemaWindow(Adw.ApplicationWindow):
         if profile is None:
             return
 
+        def invalidate_home() -> bool:
+            if not self.closed and self.active_profile is profile:
+                self.home_dirty = True
+                if self.section() == "Home":
+                    self.prepare_home()
+                    self.restore_focus()
+            return GLib.SOURCE_REMOVE
+
         def job() -> list[Addon]:
             change(profile)
+            GLib.idle_add(invalidate_home)
             return profile.list_addons()
 
         def failed(error: str) -> None:
@@ -339,8 +496,9 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.run_addon_job(profile.list_addons, show, lambda _: show([]))
 
         self.render_addons([], note, loading=True)
-        self.run_addon_job(job, lambda addons: self.render_addons(
-            addons, selected=selected), failed)
+
+        self.run_addon_job(job, lambda addons: self.render_addons(addons, selected=selected),
+                           failed)
 
     def addon_actions(self, anchor: Gtk.Button, addon: Addon, index: int, count: int) -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -371,6 +529,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         if not any(profile.id == active_id for profile in profiles):
             active_id = profiles[0].id
             self.active_profile = self.database.for_profile(active_id)
+            self.home_dirty = True
             self.last_focus.clear()
         buttons = [self.button("Add profile", self.add_profile)]
         for profile in profiles:
@@ -467,15 +626,28 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def remember_focus(self, *_args: object) -> None:
         focus = self.get_focus()
-        if focus in self.cards.get(self.section(), []):
+        if any(focus in row for row in self.focus_rows(self.section())):
             self.last_focus[self.section()] = focus
 
     def restore_focus(self) -> None:
         name = self.section()
-        self.last_focus.get(name, self.cards[name][0]).grab_focus()
+        rows = self.focus_rows(name)
+        previous = self.last_focus.get(name)
+        if any(previous in row for row in rows):
+            previous.grab_focus()
+        elif rows:
+            rows[0][0].grab_focus()
+        elif self.side.get_visible():
+            sidebar_name = name if name in SECTIONS else "Home"
+            self.sidebar[SECTIONS.index(sidebar_name)].grab_focus()
 
     def on_page(self, *_args: object) -> None:
         self.reset_exit()
+        if self.section() != "Details":
+            self.details = None
+            self.last_focus.pop("Details", None)
+        if self.section() == "Home":
+            self.prepare_home()
         self.restore_focus()
 
     def open_section(self, name: str) -> None:
@@ -495,18 +667,85 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.exit_toast.dismiss()
             self.exit_toast = None
 
-    def context_menu(self, card: Gtk.Button) -> None:
-        pop = Gtk.Popover()
-        pop.set_parent(card)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        for label in ("Add/Remove Library", "Mark watched"):
-            button = Gtk.Button(label=label)
-            button.connect("clicked", lambda *_: pop.popdown())
-            box.append(button)
-        pop.set_child(box)
-        pop.connect("closed", lambda *_: (pop.unparent(), card.grab_focus()))
-        pop.popup()
-        box.get_first_child().grab_focus()
+    def context_menu(self, card: PosterCard) -> None:
+        profile = self.active_profile
+        home = self.home
+        if profile is None or home is None or self.section() != "Home":
+            return
+        type_, item_id = card.meta["type"], card.meta["id"]
+
+        def current() -> bool:
+            return (self.home is home and self.section() == "Home"
+                    and self.get_focus() is card)
+
+        def status() -> tuple[bool, Progress | None]:
+            saved = any((item.type, item.meta_id) == (type_, item_id)
+                        for item in profile.list_library())
+            item = next((item for item in profile.list_progress()
+                         if (item.type, item.meta_id) == (type_, item_id)
+                         and not item.watched and item.position_s > 0), None)
+            return saved, item
+
+        def show(result: tuple[bool, Progress | None]) -> None:
+            saved, item = result
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+            def toggle() -> None:
+                self.close_popover()
+                self.set_library(card.meta, not saved, lambda added: self.notify(
+                    "Added to Library" if added else "Removed from Library"), self.notify)
+
+            def mark() -> None:
+                self.close_popover()
+                video_id = item.video_id if item is not None else ""
+                position = item.position_s if item is not None else 0
+                duration = item.duration_s if item is not None else 0
+                progress = Progress(type_, item_id, video_id, max(position, duration),
+                                    duration, True, datetime.now(timezone.utc).isoformat())
+
+                def change() -> tuple[list[Addon], list[Progress]]:
+                    profile.put_progress(progress)
+                    return profile.list_addons(), profile.list_progress()
+
+                def done(result: tuple[list[Addon], list[Progress]]) -> None:
+                    home.update_continue(*result)
+                    self.notify("Marked watched")
+
+                self.submit_browse(profile, lambda: self.home is home, change, done, self.notify)
+
+            first = self.button("Remove from Library" if saved else "Add to Library", toggle)
+            body.append(first)
+            # A series poster can mark the episode currently being resumed.
+            if type_ != "series" or item is not None:
+                body.append(self.button("Mark watched", mark))
+            self.show_popover(card, body, first)
+
+        self.submit_browse(profile, current, status, show, self.notify)
+
+    def move_browse_focus(self, section: str, focus: Gtk.Widget | None, direction: str) -> bool:
+        rows = self.focus_rows(section)
+        sidebar = self.sidebar[0]
+        if focus in self.sidebar:
+            if direction == "right":
+                self.restore_focus()
+                return True
+            return False
+        for row_index, row in enumerate(rows):
+            if focus not in row:
+                continue
+            index = row.index(focus)
+            if direction == "left" and index == 0:
+                sidebar.grab_focus()
+            elif direction in ("left", "right"):
+                offset = -1 if direction == "left" else 1
+                row[max(0, min(index + offset, len(row) - 1))].grab_focus()
+            else:
+                offset = -1 if direction == "up" else 1
+                target = rows[max(0, min(row_index + offset, len(rows) - 1))]
+                target[min(index, len(target) - 1)].grab_focus()
+            return True
+        self.restore_focus()
+        return True
 
     def show_dialog(self, dialog: Gtk.Window) -> None:
         self.dialog = dialog
@@ -565,7 +804,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                 (pop or root).child_focus(GTK_DIRECTIONS[direction])
                 return True
             section = self.section()
-            cards = self.cards[section]
+            if section in ("Home", "Details") and self.move_browse_focus(section, focus, direction):
+                return True
+            cards = self.cards.get(section, [])
             if section in ("Profiles", "Choose a profile", "Loading") and focus not in self.sidebar:
                 index = cards.index(focus) if focus in cards else 0
                 if section == "Profiles" and direction == "left" and index % COLUMNS == 0:
@@ -584,7 +825,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             zone = "sidebar" if focus in self.sidebar else "content"
             items = self.sidebar if zone == "sidebar" else cards
             index = items.index(focus) if focus in items else 0
-            sidebar_section = section if section in SECTIONS else "Settings"
+            sidebar_section = "Home" if section == "Details" else (
+                section if section in SECTIONS else "Settings")
             zone, index = move_focus(zone, index, direction, len(cards),
                                      SECTIONS.index(sidebar_section))
             (self.sidebar if zone == "sidebar" else cards)[index].grab_focus()
@@ -594,7 +836,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 focus.emit("clicked")
             return True
         if action == Action.OK_LONG:
-            if self.section() == "Home" and focus in self.cards["Home"] and pop is None:
+            if self.section() == "Home" and isinstance(focus, PosterCard) and pop is None:
                 self.remote.after_ok_release(lambda: self.context_menu(focus))
             return True
         return False
@@ -604,7 +846,14 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.worker.shutdown(wait=False, cancel_futures=True)
         if self.addon_job is not None:
             self.addon_job.cancel()
-        self.addon_worker.submit(self.addon_client.close)
+        self.images.close()
+        self.browse_worker.shutdown(wait=False, cancel_futures=True)
+
+        def close_clients() -> None:
+            self.browse_worker.shutdown(wait=True)
+            self.addon_client.close()
+
+        self.addon_worker.submit(close_clients)
         self.addon_worker.shutdown(wait=False)
         self.remote.close()
         Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
