@@ -2,7 +2,7 @@
 <p align="center"><img src="packaging/io.github.cjng20u.xcinemalab.svg" width="128" alt="xCinemaLab logo"></p>
 <p align="center"><b>Movies and series from your couch.</b></p>
 
-xCinemaLab 1.1.0 is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigscreen HTPCs.
+xCinemaLab is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigscreen HTPCs.
 
 ## Install and launch
 
@@ -16,19 +16,22 @@ Open **xCinemaLab** from the application launcher or run `xcinemalab`. For an up
 
 ## Browse and watch
 
-- **Home** shows Continue Watching, your Trakt watchlist when configured, and catalogs from your enabled Stremio addons. Cinemeta is enabled by default and provides catalogs and title details. Add a stream provider under **Settings → Addons** with its `/manifest.json` URL.
+- **Home** opens with a banner for the poster you're on (artwork, logo, year, runtime, genres, rating and synopsis), then Continue Watching, your Trakt watchlist when configured, and catalogs from your enabled Stremio addons. The background takes on a dark tint of the focused artwork (turn it off in **Settings → Appearance**). Reorder or hide rows in **Settings → Home rows**.
+- **Discover** browses any catalog with type, catalog and genre filters and a paged poster grid.
 - **Search** accepts on-screen and physical keyboard input. Save titles from Details or a poster's menu and find them in **Library**, where you can filter by Movies or Series and sort by title or date added.
-- **Play** opens the stream picker. The embedded libmpv player supports HTTP(S) streams and YouTube entries when `yt-dlp` is installed. Torrent entries require an addon that resolves them to a playable URL.
-- **Settings** manages profiles, addons, player preferences, database backup and restore, and the artwork cache. In a build configured for Trakt, sign in with the device code or QR code to sync progress, watched history, and watchlist.
+- **Details** shows a full-width backdrop, ratings, cast, and for series the seasons and episodes with air dates and progress. Movies can be marked watched.
+- **Play** opens a split stream picker: title info on the left, and on the right one filter chip per addon above stream cards with quality badges (4K, HDR, Dolby Vision, Atmos, HEVC, size, cached). Cinemeta is enabled by default for catalogs and details; add a stream provider under **Settings → Addons** with its `/manifest.json` URL. HTTP(S) streams and YouTube entries (with `yt-dlp`) play in the embedded libmpv player. Torrent entries need an addon that resolves them to a playable URL.
+- **Player** controls: a seek bar, audio and subtitle tracks, aspect ratio, episode and stream switching, and Skip intro / Skip credits when the file has chapter markers.
+- **Settings** has categories on the left and details on the right: profiles, addons, player (languages, autoplay, hardware decoding), subtitles (size, position, colors, background box, outline, styled subtitles, live preview), appearance (four themes, custom accent, reduce motion, dynamic background), Home rows, Trakt, backup and restore, and the artwork cache. In a build configured for Trakt, sign in with the device code or QR code to sync progress, watched history and watchlist.
 
 ## Remote controls
 
 | Control | Browsing | Playing |
 |---|---|---|
-| Arrows | Move focus | Left/Right seek 10 seconds, Up/Down seek 60 seconds |
-| OK | Open or select | Pause or resume and show the playback overlay |
+| Arrows | Move focus. Left from the first column opens the menu. | Left/Right seek (hold to speed up), Up/Down seek 60 seconds |
+| OK | Open or select | Pause and show the player controls |
 | Hold OK | Library and watched actions on a poster | Audio and subtitle tracks |
-| Back | Close a menu or return to the previous page. On Home, press twice within two seconds to exit. | Close the track menu or stop playback |
+| Back | Close a menu or return to the previous page. On Home, press twice within two seconds to exit. | Close a menu, then the controls, then stop playback |
 
 Use a keyboard, USB/Bluetooth remote, or compatible HDMI-CEC hardware. On a keyboard, Enter maps to OK and Escape maps to Back. Backspace maps to Back outside text fields.
 

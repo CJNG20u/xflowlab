@@ -1,3 +1,13 @@
+# xCinemaLab 1.6.0 UI pass (do this once, end to end, with the remote only)
+
+- [ ] Fresh profile with only Cinemeta: Home, Discover, Search, Library, Settings all load
+  without errors; Streams says "No streams found." Add your stream addon and repeat.
+- [ ] Every page: focus is visible on arrival, Back returns focus to where you came from,
+  focus never disappears. The menu rail never shows on Details, Streams or the player.
+- [ ] A build without Trakt keys: Settings → Trakt says it isn't configured; nothing else breaks.
+- [ ] At the end of an episode with the HUD open, the next-episode prompt takes focus.
+- [ ] Long rows and the Discover grid scroll smoothly on the i3 mini PC.
+
 # xCinemaLab 1.5.0 settings hub and subtitles
 
 - [ ] Settings shows categories on the left and a description panel on the right that changes

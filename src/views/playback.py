@@ -318,6 +318,8 @@ class PlaybackView(Gtk.Overlay):
         if self.closed or not self.started or self.ended:
             return
         self.ended = True
+        self.hide_hud()  # the next-episode prompt needs focus, not the HUD
+        self.skip_button.set_visible(False)
         self.clear_timer("progress_timer")
         self.send_scrobble("stop", self.snapshot(ended=True))
         if self.next_episode is None:
