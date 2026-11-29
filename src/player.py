@@ -85,8 +85,7 @@ class Player(Gtk.GLArea):
             # can give black video with working audio. XLAB_HWDEC overrides (e.g. "no").
             hwdec=os.environ.get("XLAB_HWDEC", "auto-copy-safe"),
             keep_open="yes",
-            user_agent="Lavf/60.16.100",
-            # IPTV-friendly defaults
+            # Network playback defaults
             cache="yes",
             demuxer_max_bytes="64MiB",
             network_timeout=15,
@@ -232,28 +231,6 @@ class Player(Gtk.GLArea):
         except (SystemError, RuntimeError) as e:   # not seekable / nothing loaded
             log.debug("seek failed: %s", e)
 
-    # -- Picture-in-Picture --------------------------------------------------- #
-
-    def set_pip(self, rect: tuple[int, int, int, int] | None) -> None:
-        """Shrink into ``(width, height, margin_top, margin_end)`` at the top right, or fill (``None``).
-
-        The widget is only re-allocated — never re-parented or unrealized — so
-        mpv's render context and the running stream are untouched.
-        """
-        if rect is None:
-            self.set_halign(Gtk.Align.FILL)
-            self.set_valign(Gtk.Align.FILL)
-            self.set_size_request(-1, -1)
-            self.set_margin_top(0)
-            self.set_margin_end(0)
-        else:
-            w, h, top, end = rect
-            self.set_halign(Gtk.Align.END)
-            self.set_valign(Gtk.Align.START)
-            self.set_size_request(w, h)
-            self.set_margin_top(top)
-            self.set_margin_end(end)
-
     def set_user_agent(self, ua: str) -> None:
         try:
             self.mpv["user-agent"] = ua
@@ -261,7 +238,7 @@ class Player(Gtk.GLArea):
             log.warning("could not set user agent: %s", e)
 
     def apply_settings(self, hwdec: str | None = None, buffer_mb: int | None = None,
-                       audio_delay_ms: int | None = None, timeshift_min: int | None = None,
+                       audio_delay_ms: int | None = None,
                        passthrough: str | None = None, audio_channels: str | None = None) -> None:
         """Change decoder / buffer / A-V sync on the fly (takes effect on the next stream
         for the buffer, immediately for the others)."""
@@ -273,8 +250,6 @@ class Player(Gtk.GLArea):
                 self.mpv["demuxer-readahead-secs"] = max(5, min(60, int(buffer_mb) // 4))
             if audio_delay_ms is not None:
                 self.mpv["audio-delay"] = audio_delay_ms / 1000.0
-            if timeshift_min is not None:
-                self._set_timeshift(int(timeshift_min))
             if passthrough is not None:
                 # Bitstream to an AV receiver / soundbar over HDMI or S/PDIF instead of decoding.
                 self.mpv["audio-spdif"] = {"off": "", "basic": "ac3,eac3,dts",
@@ -283,38 +258,6 @@ class Player(Gtk.GLArea):
                 self.mpv["audio-channels"] = "stereo" if audio_channels == "stereo" else "auto-safe"
         except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError) as e:
             log.warning("could not apply player settings: %s", e)
-
-    # -- timeshift ------------------------------------------------------------ #
-
-    def _set_timeshift(self, minutes: int) -> None:
-        """Keep the last ``minutes`` of a live stream in an on-disk cache so it can be
-        paused and rewound (takes effect from the next channel)."""
-        self.timeshift_min = minutes
-        if minutes > 0:
-            cache_home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-            cache_dir = os.path.join(cache_home, "xstreamlab", "timeshift")
-            os.makedirs(cache_dir, exist_ok=True)
-            self.mpv["demuxer-cache-dir"] = cache_dir
-            self.mpv["cache-on-disk"] = True
-            # ~45 MB per minute covers 1080p IPTV (≈6 Mbit/s) with headroom.
-            self.mpv["demuxer-max-back-bytes"] = f"{minutes * 45}MiB"
-            self.mpv["force-seekable"] = True
-        else:
-            self.mpv["cache-on-disk"] = False
-            self.mpv["demuxer-max-back-bytes"] = "16MiB"
-            self.mpv["force-seekable"] = False
-
-    timeshift_min = 0
-
-    def buffered_range(self) -> tuple[float, float] | None:
-        """``(start, end)`` seconds of the stream held in the cache (for timeshift)."""
-        state = self._prop("demuxer-cache-state") or {}
-        ranges = state.get("seekable-ranges") or []
-        if not ranges:
-            return None
-        start = min(r.get("start", 0) for r in ranges)
-        end = max(r.get("end", 0) for r in ranges)
-        return (start, end) if end > start else None
 
     def seek_absolute(self, seconds: float) -> None:
         try:

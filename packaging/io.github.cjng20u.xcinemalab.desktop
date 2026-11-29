@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=xCinemaLab
+Exec=xcinemalab
+Icon=io.github.cjng20u.xcinemalab
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=Movies;Series;Cinema;HTPC;
+StartupNotify=true
+StartupWMClass=io.github.cjng20u.xcinemalab

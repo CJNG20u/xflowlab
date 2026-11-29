@@ -3,7 +3,7 @@
 All sources are normalised into :class:`Action` values and delivered to one
 handler ``handler(action, digit) -> bool``. Returning ``False`` lets the key
 continue to GTK, so arrow keys keep GTK's native focus navigation unless the
-app explicitly claims them (e.g. channel zapping while the video is fullscreen).
+app explicitly claims them (e.g. seeking while the video is fullscreen).
 
 OK/Select is special: the press is always swallowed so we can time it. Release
 before ``LONG_PRESS_MS`` → ``OK_SHORT``; still held at ``LONG_PRESS_MS`` →
@@ -41,10 +41,7 @@ class Action(enum.Enum):
     OK_SHORT = "OK_SHORT"
     OK_LONG = "OK_LONG"
     BACK = "BACK"
-    CH_UP = "CH_UP"
-    CH_DOWN = "CH_DOWN"
     INFO = "INFO"
-    GUIDE = "GUIDE"
     PLAY_PAUSE = "PLAY_PAUSE"
     VOLUME_UP = "VOLUME_UP"
     VOLUME_DOWN = "VOLUME_DOWN"
@@ -52,7 +49,6 @@ class Action(enum.Enum):
     AUDIO_TRACK = "AUDIO_TRACK"
     SUBTITLES = "SUBTITLES"
     DIGIT = "DIGIT"
-    RECALL = "RECALL"      # last-channel recall (was D-pad Right)
 
 
 def _keyvals(*names: str) -> list[int]:
@@ -77,17 +73,13 @@ for _action, _names in {
     Action.DPAD_DOWN: ("Down", "KP_Down"),
     Action.DPAD_LEFT: ("Left", "KP_Left"),
     Action.DPAD_RIGHT: ("Right", "KP_Right"),
-    Action.CH_UP: ("Page_Up", "KP_Page_Up", "XF86ChannelUp"),
-    Action.CH_DOWN: ("Page_Down", "KP_Page_Down", "XF86ChannelDown"),
     Action.INFO: ("i", "I", "XF86Info", "Menu"),
-    Action.GUIDE: ("g", "G", "XF86Guide", "XF86EPG"),
     Action.PLAY_PAUSE: ("space", "XF86AudioPlay", "XF86AudioPause"),
     Action.VOLUME_UP: ("XF86AudioRaiseVolume", "plus", "KP_Add", "equal"),
     Action.VOLUME_DOWN: ("XF86AudioLowerVolume", "minus", "KP_Subtract"),
     Action.MUTE: ("XF86AudioMute", "m", "M"),
     Action.AUDIO_TRACK: ("a", "A", "XF86AudioNext"),
     Action.SUBTITLES: ("s", "S", "XF86Subtitle"),
-    Action.RECALL: ("r", "R", "XF86AudioPrev", "XF86History"),
 }.items():
     for _kv in _keyvals(*_names):
         KEYMAP[_kv] = _action
@@ -98,7 +90,7 @@ for _d in range(10):
         DIGIT_KEYS[_kv] = _d
 
 # Keys that mean something to a focused text entry: leave those alone there.
-TEXT_SAFE_ACTIONS = {Action.DPAD_UP, Action.DPAD_DOWN, Action.CH_UP, Action.CH_DOWN,
+TEXT_SAFE_ACTIONS = {Action.DPAD_UP, Action.DPAD_DOWN,
                      Action.VOLUME_UP, Action.VOLUME_DOWN, Action.MUTE}
 
 Handler = Callable[[Action, int | None], bool]
@@ -274,15 +266,12 @@ CEC_KEYMAP: dict[str, Action] = {
     "up": Action.DPAD_UP, "down": Action.DPAD_DOWN,
     "left": Action.DPAD_LEFT, "right": Action.DPAD_RIGHT,
     "exit": Action.BACK, "back": Action.BACK, "clear": Action.BACK, "root menu": Action.BACK,
-    "channel up": Action.CH_UP, "channel down": Action.CH_DOWN,
     "display information": Action.INFO, "contents menu": Action.INFO, "setup menu": Action.INFO,
-    "electronic program guide": Action.GUIDE, "epg": Action.GUIDE,
     "play": Action.PLAY_PAUSE, "pause": Action.PLAY_PAUSE,
     "pause-play function": Action.PLAY_PAUSE, "play function": Action.PLAY_PAUSE,
     "volume up": Action.VOLUME_UP, "volume down": Action.VOLUME_DOWN, "mute": Action.MUTE,
     "select sound presentation": Action.AUDIO_TRACK, "f2 (red)": Action.AUDIO_TRACK,
     "f3 (green)": Action.SUBTITLES,
-    "previous channel": Action.RECALL, "f4 (yellow)": Action.RECALL,
 }
 CEC_OK = {"select", "enter"}
 _CEC_KEY_RE = re.compile(r"key (pressed|released): (.+?) \(([0-9a-f]+)\)", re.I)
@@ -306,14 +295,14 @@ class CecListener:
             log.info("CEC: %s not present — HDMI-CEC remote disabled", self.device)
             return False
         if not shutil.which("cec-client"):
-            log.info("CEC: cec-client not installed (pacman -S libcec) — HDMI-CEC remote disabled")
+            log.info("CEC: cec-client not installed (dnf install libcec) — HDMI-CEC remote disabled")
             return False
         return True
 
     def start(self) -> None:
         if not self.available():
             return
-        cmd = ["cec-client", "-d", "16", "-t", "p", "-o", "xStreamLab", self.device]
+        cmd = ["cec-client", "-d", "16", "-t", "p", "-o", "xCinemaLab", self.device]
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL, text=True, bufsize=1)

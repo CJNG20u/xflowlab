@@ -31,7 +31,6 @@ BACKGROUNDS = (
 )
 FONT_SCALES = ((0.85, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Extra large"))
 TRANSPARENCY = (("less", "Less see-through"), ("normal", "Normal"), ("more", "More see-through"))
-BANNER_TIMEOUTS = ((3, "3 seconds"), (5, "5 seconds"), (8, "8 seconds"), (12, "12 seconds"))
 
 _RGBA_BG = re.compile(r"rgba\(\s*11\s*,\s*14\s*,\s*20\s*,\s*([0-9.]+)\s*\)")
 _RGBA_PANEL = re.compile(r"rgba\(\s*16\s*,\s*20\s*,\s*28\s*,\s*([0-9.]+)\s*\)")

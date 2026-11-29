@@ -9,3 +9,5 @@ RPMBUILD/
 dist/
 src/build_config.py
 dist/
+
+src/build_config.py

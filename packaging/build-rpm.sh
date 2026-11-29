@@ -1,18 +1,26 @@
 #!/bin/bash
 # Runs inside fedora:latest with the project mounted at /src.
 set -euo pipefail
-NAME=xstreamlab
+NAME=xcinemalab
 VER=$(sed -n 's/^Version:[[:space:]]*//p' /src/$NAME.spec)
 PYMPV=$(sed -n 's/^%global pympv_ver[[:space:]]*//p' /src/$NAME.spec)
 
-dnf install -y rpm-build rpmdevtools python3-pip desktop-file-utils
+dnf install -y rpm-build rpmdevtools python3-pip desktop-file-utils python3-pytest python3-gobject gtk4 libadwaita xorg-x11-server-Xvfb xauth
 rpmdev-setuptree
 TOP=$(rpm --eval %_topdir)
 
-# Source tarball (no caches, tests or local DBs)
+# Source tarball (no caches or local DBs)
 stage=$(mktemp -d)/$NAME-$VER
 mkdir -p "$stage"
-cp -a /src/src /src/packaging /src/pyproject.toml "$stage/"
+cp -a /src/src /src/packaging /src/pyproject.toml /src/tests "$stage/"
+python3 - "$stage/src/build_config.py" <<'PY'
+import os
+import sys
+from pathlib import Path
+Path(sys.argv[1]).write_text("\n".join(
+    f"{key} = {os.environ.get(key, '')!r}" for key in ("TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET")
+) + "\n")
+PY
 find "$stage" \( -name '__pycache__' -o -name '*.pyc' -o -name '*.db*' \) -prune -exec rm -rf {} +
 tar -C "$(dirname "$stage")" -czf "$TOP/SOURCES/$NAME-$VER.tar.gz" "$NAME-$VER"
 
