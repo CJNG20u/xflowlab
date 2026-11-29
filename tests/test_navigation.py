@@ -266,7 +266,8 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: window.cards["Subtitles"][2].get_label() == "Bold · On"
              and window.page_focus() == window.cards["Subtitles"][2])
     assert window.active_profile.get_setting("subtitle_style")["bold"] is True
-    assert "font-weight: bold" in window.subtitle_css.to_string()
+    css = window.subtitle_css.to_string()
+    assert "font-weight: bold" in css or "font-weight: 700" in css
     window.handle_action(Action.BACK)
     assert window.page_focus() == settings["Subtitles"]
 
