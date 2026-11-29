@@ -80,6 +80,7 @@ class SettingsHub(Gtk.Box):
                                transition_duration=150, hexpand=True, vexpand=True)
         self.append(self.stack)
         self.rows: dict[str, list[Gtk.Button]] = {}
+        self.signatures: dict[str, tuple] = {}
         self.current = next(iter(self.category_buttons))
 
     @property
@@ -104,7 +105,16 @@ class SettingsHub(Gtk.Box):
                 button.remove_css_class("selected")
 
     def set_rows(self, name: str, rows: list[SettingRow], note: str = "") -> None:
-        """(Re)build one category's pane; keeps focus on the same row index if it had it."""
+        """(Re)build one category's pane; keeps focus on the same row index if it had it.
+
+        A pane whose rows show exactly the same thing is left alone, so focus, the remembered
+        row and the screen stay put when values are refreshed in the background.
+        """
+        signature = (note, tuple((row.title, row.description, row.value, row.switch,
+                                  row.chevron, row.action is None) for row in rows))
+        if self.signatures.get(name) == signature and name in self.rows:
+            return
+        self.signatures[name] = signature
         size = layout.current
         old = self.rows.get(name, [])
         root = self.get_root()
