@@ -11,7 +11,7 @@ from ..db import Addon, ProfileData, Progress
 from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
 from ..trakt import cached_snapshot, merge_progress
-from .common import Job, PosterCard, Row, ScrollBody, label, make_row, string
+from .common import Job, PosterCard, Row, ScrollBody, WideCard, label, make_row, string
 from .hero import MIN_WINDOW_HEIGHT, Hero
 
 
@@ -27,6 +27,15 @@ def continue_items(progress: Iterable[Progress]) -> list[Progress]:
     return list(latest.values())
 
 
+def row_title(catalog: Json, addon_name: str) -> str:
+    """"Popular Movies" rather than "Popular · Cinemeta"; other addons keep their name."""
+    name = string(catalog.get("name")) or catalog["id"]
+    kind = {"movie": "Movies", "series": "Series"}.get(catalog["type"], catalog["type"].title())
+    if kind.lower() not in name.lower():
+        name = f"{name} {kind}"
+    return name if addon_name == "Cinemeta" else f"{name} · {addon_name}"
+
+
 def catalog_rows(addons: list[Addon]) -> list[tuple[str, str, Addon, Json]]:
     """(key, display name, addon, catalog) for every Home catalog of the enabled addons."""
     rows = []
@@ -35,9 +44,8 @@ def catalog_rows(addons: list[Addon]) -> list[tuple[str, str, Addon, Json]]:
         if manifest is None:
             continue
         for catalog in home_catalogs(manifest):
-            name = string(catalog.get("name")) or catalog["id"]
             rows.append((catalog_key(addon.url, catalog["type"], catalog["id"]),
-                         f"{name} · {manifest['name']}", addon, catalog))
+                         row_title(catalog, manifest["name"]), addon, catalog))
     return rows
 
 
@@ -61,7 +69,8 @@ def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str
 class HomeView(Gtk.Box):
     def __init__(self, profile: ProfileData, client: AddonClient, images: ImageLoader,
                  submit: Job, open_details: Callable[[PosterCard], None],
-                 focus_ready: Callable[[], None], *, trakt_configured: bool = False) -> None:
+                 focus_ready: Callable[[], None], *, trakt_configured: bool = False,
+                 show_art: Callable[[str], None] = lambda _url: None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.profile = profile
         self.client = client
@@ -74,7 +83,7 @@ class HomeView(Gtk.Box):
         self.layout = RowLayout()
         self.heading = label("Home", "section-title")
         self.append(self.heading)
-        self.hero = Hero(images)
+        self.hero = Hero(images, show_art)
         self.hero.set_visible(False)
         self.append(self.hero)
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
@@ -94,7 +103,7 @@ class HomeView(Gtk.Box):
         self.window_height = height
         shown = height >= MIN_WINDOW_HEIGHT and bool(self.hero.current)
         self.hero.set_visible(shown)
-        self.hero.set_height(round(height * 0.42) if shown else 0)
+        self.hero.set_height(round(height * 0.48) if shown else 0)
         self.heading.set_visible(not shown)
 
     def preview(self, meta: Json, *, immediate: bool = False) -> None:
@@ -153,7 +162,8 @@ class HomeView(Gtk.Box):
         for key in layout.arrange([*fixed, *catalogs]):
             if key in fixed:
                 box = fixed[key].box
-                box.set_visible(layout.visible(key))
+                box.set_visible(layout.visible(key)
+                                and (key != CONTINUE or bool(fixed[key].buttons)))
                 self.body.reorder_child_after(box, previous)
                 previous = box
             elif layout.visible(key):
@@ -198,8 +208,7 @@ class HomeView(Gtk.Box):
 
     def add_catalog(self, addon: Addon, catalog: Json, addon_name: str,
                     after: Gtk.Widget | None) -> Row:
-        name = string(catalog.get("name")) or catalog["id"]
-        row = self.make_row(f"{name} · {addon_name}", self.body,
+        row = self.make_row(row_title(catalog, addon_name), self.body,
                             catalog_key(addon.url, catalog["type"], catalog["id"]))
         self.body.reorder_child_after(row.box, after)
         row.box.set_size_request(-1, 280)
@@ -281,13 +290,15 @@ class HomeView(Gtk.Box):
         row = self.continue_row
         row.clear()
         items = continue_items(progress)
-        row.message("" if items else "Nothing to resume.")
+        row.message("")
+        # An empty Continue Watching row is hidden rather than showing a placeholder.
+        row.box.set_visible(bool(items) and self.layout.visible(CONTINUE))
         for item in items:
-            subtitle = "Resume"
-            if item.duration_s > 0:
-                subtitle += f" · {min(99, round(100 * item.position_s / item.duration_s))}%"
-            card = self.poster(row, {"id": item.meta_id, "type": item.type}, subtitle)
-            self.hydrate_poster(addons, row, card, subtitle)
+            card = WideCard({"id": item.meta_id, "type": item.type}, self.images, row.scroll,
+                            progress=item)
+            card.connect("clicked", self.open_details)
+            row.append(card)
+            self.hydrate_poster(addons, row, card, "")
         self.focus_ready()
 
     def update_watchlist(self, addons: list[Addon], watchlist: list[Json]) -> None:

@@ -139,6 +139,68 @@ class PosterCard(Gtk.Button):
             row.when_visible(art, lambda: images.show(art, meta["poster"], 280, 420))
 
 
+def episode_code(video_id: str) -> str:
+    """"tt123:5:20" → "S5 E20"; empty for movies."""
+    parts = video_id.split(":")
+    if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+        return f"S{int(parts[1])} E{int(parts[2])}"
+    return ""
+
+
+class WideCard(PosterCard):
+    """16:9 Continue Watching card: backdrop, badge, title, episode and a progress bar."""
+
+    WIDTH, HEIGHT = 320, 180
+
+    def __init__(self, meta: Json, images: ImageLoader, row: ScrollBody, *,
+                 progress: object) -> None:
+        Gtk.Button.__init__(self)
+        self.add_css_class("poster")
+        self.add_css_class("wide-card")
+        self.meta = {}
+        self.progress = progress
+        self.update(meta, "", images, row)
+
+    def update(self, meta: Json, subtitle: str, images: ImageLoader, row: ScrollBody) -> None:
+        self.meta = {**self.meta, **meta}
+        meta = self.meta
+        item = self.progress
+        name = title(meta)
+        frame = Gtk.Overlay(child=Gtk.Box(width_request=self.WIDTH, height_request=self.HEIGHT))
+        frame.set_overflow(Gtk.Overflow.HIDDEN)
+        art = picture(self.WIDTH, self.HEIGHT)
+        frame.add_overlay(art)
+        shade = Gtk.Box(can_target=False)
+        shade.add_css_class("wide-shade")
+        frame.add_overlay(shade)
+        badge = Gtk.Label(label="Resume", halign=Gtk.Align.END, valign=Gtk.Align.START,
+                          margin_top=8, margin_end=8)
+        badge.add_css_class("card-badge")
+        frame.add_overlay(badge)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.END,
+                       margin_start=12, margin_end=12, margin_bottom=14)
+        code = episode_code(getattr(item, "video_id", ""))
+        if code:
+            line = label(code, "wide-code")
+            text.append(line)
+        heading = label(name, "wide-title")
+        heading.set_ellipsize(Pango.EllipsizeMode.END)
+        heading.set_wrap(False)
+        text.append(heading)
+        frame.add_overlay(text)
+        position = getattr(item, "position_s", 0) or 0
+        duration = getattr(item, "duration_s", 0) or 0
+        if duration > 0:
+            bar = Gtk.ProgressBar(valign=Gtk.Align.END, fraction=min(1.0, position / duration))
+            bar.add_css_class("wide-progress")
+            frame.add_overlay(bar)
+        self.update_property([Gtk.AccessibleProperty.LABEL], [f"{name} {code} Resume".strip()])
+        self.set_child(frame)
+        url = string(meta.get("background")) or string(meta.get("poster"))
+        if url:
+            row.when_visible(art, lambda: images.show(art, url, 2 * self.WIDTH, 2 * self.HEIGHT))
+
+
 @dataclass
 class Row:
     box: Gtk.Box

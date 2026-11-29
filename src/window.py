@@ -30,7 +30,7 @@ from .remote_input import Action, RemoteInput  # noqa: E402
 from .theme import THEMES, Appearance, accent_hex, themed_css, tinted_background  # noqa: E402
 from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
 
-from .views.common import PosterCard, ScrollBody, skeleton, title  # noqa: E402
+from .views.common import PosterCard, ScrollBody, picture, skeleton, title  # noqa: E402
 from .views.details import DetailsView, Playback, episode_number  # noqa: E402
 from .views.discover import DiscoverView  # noqa: E402
 from .views.home import HomeView, catalog_rows, find_meta, resumable  # noqa: E402
@@ -123,7 +123,23 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.rail.set_visible(False)
         root.append(self.rail)
         root.append(self.nav)
-        self.toast.set_child(root)
+        # Full-bleed artwork behind the whole UI (outside the safe area): anchored top-right and
+        # faded into the background on the left and bottom, with the rail and rows on top.
+        stage = Gtk.Overlay(child=Gtk.Box(hexpand=True, vexpand=True))
+        self.stage_box = Gtk.Box()
+        self.stage_frame = Gtk.Overlay(child=self.stage_box, halign=Gtk.Align.END,
+                                       valign=Gtk.Align.START, can_target=False, visible=False)
+        self.stage_frame.set_overflow(Gtk.Overflow.HIDDEN)
+        self.stage_art = picture(-1, -1)
+        self.stage_frame.add_overlay(self.stage_art)
+        fade = Gtk.Box(hexpand=True, vexpand=True)
+        fade.add_css_class("stage-fade")
+        self.stage_frame.add_overlay(fade)
+        self.stage_url = ""
+        stage.add_overlay(self.stage_frame)
+        stage.add_overlay(root)
+        stage.set_measure_overlay(root, True)
+        self.toast.set_child(stage)
         self.set_content(self.toast)
         for name in DESTINATIONS:
             if name != "Addons":
@@ -187,7 +203,10 @@ class CinemaWindow(Adw.ApplicationWindow):
                     self.tint_css.load_from_data(b"")
                     return
                 tint = tinted_background(appearance.palette.background, color)
-                self.tint_css.load_from_data(f"window {{ background-color: {tint}; }}".encode())
+                # Redefining the color (not only the window) keeps the artwork's fade seamless.
+                self.tint_css.load_from_data(
+                    f"@define-color background {tint}; window {{ background-color: {tint}; }}"
+                    .encode())
 
             self.images.average_color(art, apply)
             return GLib.SOURCE_REMOVE
@@ -206,7 +225,17 @@ class CinemaWindow(Adw.ApplicationWindow):
         surface.connect("layout", self.update_safe_area)
         self.update_safe_area(surface, surface.get_width(), surface.get_height())
 
+    def set_stage_art(self, url: str) -> None:
+        if url == self.stage_url:
+            return
+        self.stage_url = url
+        self.stage_art.set_paintable(None)
+        if url:
+            self.images.show(self.stage_art, url, 1920, 1080)
+        self.stage_frame.set_visible(bool(url) and self.section() == "Home")
+
     def update_safe_area(self, _surface: Gdk.Surface, width: int, height: int) -> None:
+        self.stage_box.set_size_request(round(width * 0.72), round(height * 0.68))
         if height != self.window_height:
             self.window_height = height
             if self.home is not None:
@@ -398,7 +427,8 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
                         lambda: self.content_ready("Home"),
-                        trakt_configured=self.trakt.client.configured)
+                        trakt_configured=self.trakt.client.configured,
+                        show_art=self.set_stage_art)
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)
@@ -1430,6 +1460,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.trakt.cancel_sign_in()
         if section != "Playback" and self.playback is not None:
             self.stop_playback()
+        self.stage_frame.set_visible(section == "Home" and bool(self.stage_url))
         show_rail = self.active_profile is not None and section in DESTINATIONS
         self.rail.set_visible(show_rail)
         self.rail.set_active(section)

@@ -33,7 +33,7 @@ def accent_hex(value: object) -> str:
     return ""
 
 
-def tinted_background(base: str, rgb: tuple[float, float, float], strength: float = 0.28) -> str:
+def tinted_background(base: str, rgb: tuple[float, float, float], strength: float = 0.16) -> str:
     """Mix a little of the artwork's average color into the theme background.
 
     The result stays dark (capped luminance) so text and focus rings keep their contrast.
@@ -42,7 +42,7 @@ def tinted_background(base: str, rgb: tuple[float, float, float], strength: floa
     bg = [int(base[i:i + 2], 16) for i in (1, 3, 5)]
     mixed = [b * (1 - strength) + max(0.0, min(255.0, c)) * strength for b, c in zip(bg, rgb)]
     luminance = 0.2126 * mixed[0] + 0.7152 * mixed[1] + 0.0722 * mixed[2]
-    limit = 48.0
+    limit = 20.0  # keep the page near-black; artwork and text must stay the brightest things
     if luminance > limit:
         mixed = [value * limit / luminance for value in mixed]
     return "#" + "".join(f"{round(value):02X}" for value in mixed)
@@ -117,8 +117,9 @@ def themed_css(appearance: Appearance) -> str:
         .playback-osd {{ background-color: @card; padding: 16px; border-radius: 8px; }}
         .episode-art {{ background-color: @card; }}
         .skeleton {{ background-color: @card; border-radius: 8px; }}
-        .side-rail {{ background-color: @card; border-radius: 12px; }}
-        .side-rail button {{ background-color: transparent; min-height: 48px; padding: 0; border: 0; }}
+        .side-rail {{ background-color: transparent; }}
+        .side-rail button {{ background-color: transparent; min-height: 56px; padding: 0; border: 0;
+                             color: @text_secondary; }}
         .side-rail button:focus {{ background-color: @focus_bg; }}
         .side-rail button.active {{ color: @accent; }}
         .hero {{ border-radius: 16px; background-color: @card; }}
@@ -129,7 +130,30 @@ def themed_css(appearance: Appearance) -> str:
                 linear-gradient(to top, alpha(@background, 0.9) 0%, alpha(@background, 0) 45%);
         }}
         .hero-title {{ font-size: 44px; font-weight: bold; }}
-        .hero-hint {{ font-size: 18px; }}
+        .home-hero .hero-title {{ font-size: 60px; font-weight: 800; }}
+        .hero-meta {{ font-size: 20px; color: @text_secondary; }}
+        .hero-synopsis {{ font-size: 20px; }}
+        .imdb-badge {{ background-color: #F5C518; color: #000000; font-size: 16px;
+                       font-weight: bold; padding: 2px 8px; border-radius: 4px; }}
+        .stage-fade {{
+            background-image:
+                linear-gradient(to right, @background 0%, alpha(@background, 0.75) 22%,
+                                alpha(@background, 0) 55%),
+                linear-gradient(to top, @background 0%, alpha(@background, 0.8) 22%,
+                                alpha(@background, 0) 60%);
+        }}
+        navigation-view, navigation-view-page, toast-overlay {{ background: none; }}
+        button.poster {{ padding: 0; background-color: transparent; border-radius: 10px; }}
+        button.poster:focus {{ outline: 3px solid @focus_ring; outline-offset: 2px;
+                               background-color: transparent; }}
+        .wide-shade {{ background-image: linear-gradient(to top, alpha(black, 0.9) 0%,
+                                                         alpha(black, 0) 65%); }}
+        .card-badge {{ background-color: @accent; color: @background; font-size: 15px;
+                       font-weight: bold; padding: 2px 8px; border-radius: 6px; }}
+        .wide-title {{ font-size: 22px; font-weight: bold; }}
+        .wide-code {{ font-size: 16px; font-weight: bold; color: @text_secondary; }}
+        .wide-progress trough, .wide-progress progress {{ min-height: 4px; }}
+        .wide-progress progress {{ background-color: @accent; }}
         button.pill {{ border-radius: 999px; padding: 8px 18px; }}
         .stream-card {{ padding: 14px 18px; }}
         .player-hud {{ padding: 28px 40px 32px 40px;

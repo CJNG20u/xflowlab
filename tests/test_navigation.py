@@ -275,7 +275,7 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_SHORT)
     info = window.pages["About"].get_child().get_first_child().get_next_sibling()
     wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.6.0" in info.get_label()
+    assert "Version 1.7.0" in info.get_label()
     assert "Build commit" in info.get_label()
     assert "xcinemalab.log" in info.get_label()
     window.handle_action(Action.BACK)

@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.6.0
+Version:        1.7.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.7.0-1
+- Home redesign: full-bleed artwork, icon-only rail, wide Continue Watching cards.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.6.0-1
 - UI polish: HUD and skip button give way to the next-episode prompt; README update.
 

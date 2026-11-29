@@ -105,12 +105,16 @@ tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + n
   symbolic icon strip with the current destination accented. Left from the first content column
   enters the rail, which expands to 260 px and reveals labels. Right restores content focus and
   collapses the rail. Hide it on nested pages, including Details, Streams, and playback.
-- Home starts with a hero banner for the focused poster (backdrop with dark gradient, logo or
-  title, year · runtime · genres · rating, 3-line synopsis). It updates 400 ms after focus rests
-  and is display-only: OK on the poster opens Details, OK long opens quick actions. It hides when
-  the window is under 700 px tall so the rows stay visible.
+- Home: the focused poster's backdrop is drawn full-bleed by the window "stage" (top-right,
+  72 % × 68 % of the screen, outside the safe area) and fades into the background on the left and
+  bottom; the rail and rows sit on top. The hero is text only (logo or title, year · runtime ·
+  genres, yellow IMDb badge, 3-line synopsis), updates 400 ms after focus rests, and is
+  display-only. It hides under 700 px window height. The rail is icons on the background (no panel).
+- Continue Watching uses 16:9 cards (backdrop, "Resume" badge, S/E code, title, progress bar) and
+  is hidden when empty. Catalog rows are titled "Popular Movies" (addon name only if not Cinemeta).
 - Dynamic background (Appearance, default on) tints the window from the focused artwork's
-  average color, computed off the main loop on a 24 px thumbnail, capped dark for contrast.
+  average color, computed off the main loop on a 24 px thumbnail, capped near-black (luminance
+  ≤ 20) and applied by redefining `@background` so the stage fade stays seamless.
 - Discover (rail item, can be hidden in Appearance) browses any catalog that needs no typed
   extra: type pills, catalog pills, genre pills from the catalog's `genre` options, and a grid
   paged with `skip` through a focusable "Load more" button.
