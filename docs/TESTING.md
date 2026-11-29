@@ -1,3 +1,22 @@
+# xCinemaLab 1.1.0 design system and side rail
+
+- [ ] Confirm Cobalt on a fresh profile. In Settings → Appearance, select Emerald, Sunset, and
+  Mono. Check text readability on the TV and the ring, tinted fill, and subtle scale on focused
+  buttons and posters. Enable Reduce motion and verify the ring and tint remain without scaling.
+- [ ] Enter a custom six-digit accent with the D-pad keyboard. Check invalid input, confirm the
+  rail and selected controls use the accent, and reset it to the theme color. Restart and switch
+  profiles to verify independent theme, accent, and motion settings.
+- [ ] Check the 72 px icon rail on Home, Discover, Search, Library, Addons, and Settings. From the
+  first content column, press Left to reveal the 260 px icon-and-label rail. Navigate all six
+  destinations, verify the active item uses the accent, and press Right to restore content focus
+  and collapse the rail.
+- [ ] Open Details, Streams, playback, and nested Settings pages and verify the rail is hidden.
+  Press Back from a dialog, playback, and Details to check focus restoration. Back on any other
+  root page returns Home.
+- [ ] Scroll Home down and press Back to return to the top without the exit prompt. Repeat by
+  selecting Home on the rail. At the top, check that Back prompts and a second press within two
+  seconds exits. Verify About and the RPM both report 1.1.0.
+
 # xCinemaLab 1.0.0 verification
 
 Record the RPM version and build commit, Fedora and Plasma versions, session type, TV resolution and scaling, remote models, and stream fixtures with each run. Mark each check pass, fail, or skipped with a reason. Use a disposable profile and a Trakt test account for watch history and restore checks.

@@ -23,6 +23,7 @@ class PlaybackView(Gtk.Overlay):
                  show_menu: Callable[[Gtk.Widget, Gtk.Widget, Gtk.Widget], None],
                  scrobble: Callable[[str, Progress], None] | None = None) -> None:
         super().__init__(focusable=True)
+        self.add_css_class("playback")
         from ..player import Player
 
         self.player = Player()

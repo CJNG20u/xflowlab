@@ -2,7 +2,7 @@
 <p align="center"><img src="packaging/io.github.cjng20u.xcinemalab.svg" width="128" alt="xCinemaLab logo"></p>
 <p align="center"><b>Movies and series from your couch.</b></p>
 
-xCinemaLab 1.0.0 is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigscreen HTPCs.
+xCinemaLab 1.1.0 is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigscreen HTPCs.
 
 ## Install and launch
 

@@ -1,6 +1,6 @@
 import pytest
 
-from src.navigation import Back, BackPolicy, move_focus
+from src.navigation import Back, BackPolicy, next_index
 
 
 def test_back_priority():
@@ -8,6 +8,8 @@ def test_back_priority():
     assert policy.decide(0, overlay=True, playing=True, depth=2) == Back.CLOSE_OVERLAY
     assert policy.decide(0, overlay=False, playing=True, depth=2) == Back.STOP_PLAYER
     assert policy.decide(0, overlay=False, playing=False, depth=2) == Back.POP
+    assert policy.decide(0, overlay=False, playing=False, depth=2, root=True) == Back.HOME
+    assert policy.decide(0, overlay=False, playing=False, depth=1, scrolled_home=True) == Back.TOP
     assert policy.decide(0, overlay=False, playing=False, depth=1) == Back.PROMPT
     assert policy.decide(2, overlay=False, playing=False, depth=1) == Back.EXIT
 
@@ -20,16 +22,27 @@ def test_timeout_and_reset():
     assert policy.decide(3, overlay=False, playing=False, depth=1) == Back.PROMPT
 
 
-@pytest.mark.parametrize("zone,index,direction,count,section,expected", [
-    ("sidebar", 0, "up", 3, 0, ("sidebar", 0)),
-    ("sidebar", 0, "down", 3, 0, ("sidebar", 1)),
-    ("sidebar", 1, "right", 3, 0, ("content", 0)),
-    ("content", 0, "right", 3, 0, ("content", 1)),
-    ("content", 2, "right", 3, 0, ("content", 2)),
-    ("content", 0, "left", 3, 2, ("sidebar", 2)),
+@pytest.mark.parametrize("index,direction,count,expected", [
+    (0, "up", 6, 0),
+    (4, "down", 6, 5),
+    (5, "down", 6, 5),
+    (0, "right", 3, 1),
+    (2, "right", 3, 2),
 ])
-def test_focus(zone, index, direction, count, section, expected):
-    assert move_focus(zone, index, direction, count, section) == expected
+def test_focus(index: int, direction: str, count: int, expected: int) -> None:
+    assert next_index(index, direction, count) == expected
+
+
+def test_appearance() -> None:
+    from src.theme import THEMES, Appearance, themed_css
+
+    assert list(THEMES) == ["Cobalt", "Emerald", "Sunset", "Mono"]
+    assert "scale(1.02)" in themed_css(Appearance())
+    appearance = Appearance.load({"theme": "Emerald", "accent": "ffee00", "reduce_motion": True})
+    css = themed_css(appearance)
+    assert "@define-color accent #FFEE00" in css
+    assert "transform:" not in css
+    assert Appearance.load({"theme": [], "accent": "#xyzxyz"}) == Appearance()
 
 
 def test_window(tmp_path, monkeypatch):
@@ -109,8 +122,26 @@ def test_window(tmp_path, monkeypatch):
              len(window.home.focus_rows()[1]) == 2)
     resume_row, movies = window.home.focus_rows()
     assert fetched_catalogs == ["movies"]
+    assert list(window.rail.buttons) == ["Home", "Discover", "Search", "Library", "Addons", "Settings"]
+    assert window.rail.buttons["Home"].has_css_class("active")
+    resume_row[0].grab_focus()
+    assert window.rail.get_size_request()[0] == 72
+    window.handle_action(Action.DPAD_LEFT)
+    assert window.get_focus() == window.rail.buttons["Home"]
+    assert window.rail.get_size_request()[0] == 260
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == window.rail.buttons["Discover"]
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus() == resume_row[0]
+    assert window.rail.get_size_request()[0] == 72
+    window.open_section("Discover")
+    assert window.section() == "Discover"
+    assert window.rail.buttons["Discover"].has_css_class("active")
+    window.handle_action(Action.BACK)
+    assert window.section() == "Home"
     resume_row[0].grab_focus()
     window.handle_action(Action.OK_SHORT)
+    assert not window.rail.get_visible()
     wait_for(lambda: window.details.play_button.get_label() == "Resume")
     episode_summary = window.details.episode_buttons[0].get_child().get_last_child()
     assert episode_summary.get_last_child().get_fraction() == 0.3
@@ -145,6 +176,16 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     assert window.get_focus() == movies[1]
+    scroll = window.home.scroll.get_vadjustment()
+    if scroll.get_upper() - scroll.get_page_size() <= scroll.get_lower():
+        scroll.set_upper(scroll.get_page_size() + 100)
+    scroll.set_value(scroll.get_lower() + 20)
+    window.handle_action(Action.BACK)
+    assert scroll.get_value() == scroll.get_lower()
+    assert window.exit_toast is None
+    scroll.set_value(scroll.get_lower() + 20)
+    window.rail.buttons["Home"].emit("clicked")
+    assert scroll.get_value() == scroll.get_lower()
     window.handle_action(Action.BACK)
     assert window.exit_toast is not None
     window.close()
@@ -187,11 +228,23 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.BACK)
     assert window.page_focus() == settings["Player"]
 
+    settings["Appearance"].grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    assert window.section() == "Appearance"
+    assert not window.rail.get_visible()
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.appearance.theme == "Emerald")
+    assert window.active_profile.get_setting("appearance")["theme"] == "Emerald"
+    assert window.get_focus() == window.cards["Appearance"][1]
+    window.handle_action(Action.BACK)
+    assert window.get_focus() == settings["Appearance"]
+
     settings["About"].grab_focus()
     window.handle_action(Action.OK_SHORT)
     info = window.pages["About"].get_child().get_first_child().get_next_sibling()
     wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.0.0" in info.get_label()
+    assert "Version 1.1.0" in info.get_label()
     assert "Build commit" in info.get_label()
     assert "xcinemalab.log" in info.get_label()
     window.handle_action(Action.BACK)
@@ -251,5 +304,5 @@ def test_window(tmp_path, monkeypatch):
     assert popover.get_child().get_first_child().get_label() == "Disable"
     window.handle_action(Action.BACK)
     window.handle_action(Action.BACK)
-    assert window.section() == "Settings"
+    assert window.section() == "Home"
     window.close()

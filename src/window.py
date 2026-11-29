@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import TypeVar
 
@@ -22,17 +23,18 @@ from .addons import (  # noqa: E402
 from .app_info import VERSION, build_commit, log_path  # noqa: E402
 from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
 from .images import ImageLoader  # noqa: E402
-from .navigation import Back, BackPolicy, move_focus  # noqa: E402
+from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
-from .theme import themed_css  # noqa: E402
+from .theme import THEMES, Appearance, accent_hex, themed_css  # noqa: E402
 from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
 
 from .views.common import PosterCard, ScrollBody, skeleton, title  # noqa: E402
 from .views.details import DetailsView, Playback, episode_number  # noqa: E402
 from .views.home import HomeView, find_meta, resumable  # noqa: E402
 from .views.library import LibraryView  # noqa: E402
+from .views.rail import DESTINATIONS, SideRail  # noqa: E402
 from .views.search import SearchView  # noqa: E402
-from .views.profiles import COLUMNS, avatar, grid_index, name_editor, profile_grid  # noqa: E402
+from .views.profiles import avatar, entry_keys, grid_index, name_editor, profile_grid  # noqa: E402
 
 from .views.playback import PlaybackView  # noqa: E402
 from .views.settings import SUBTITLE_SIZES, addon_editor, addon_row, subtitle_scale  # noqa: E402
@@ -42,7 +44,6 @@ from .views.trakt import TraktSettings  # noqa: E402
 Result = TypeVar("Result")
 log = logging.getLogger(__name__)
 
-SECTIONS = ("Home", "Search", "Library", "Settings")
 DIRECTIONS = {Action.DPAD_UP: "up", Action.DPAD_DOWN: "down",
               Action.DPAD_LEFT: "left", Action.DPAD_RIGHT: "right"}
 GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
@@ -83,7 +84,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.pages: dict[str, Adw.NavigationPage] = {}
         self.cards: dict[str, list[Gtk.Button]] = {}
         self.last_focus: dict[str, Gtk.Widget] = {}
-        self.sidebar: list[Gtk.Button] = []
+        self.appearance = Appearance()
         self.nav = Adw.NavigationView()
         self.nav.set_hexpand(True)
         self.nav.set_animate_transitions(False)
@@ -91,20 +92,15 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.toast = Adw.ToastOverlay()
         root = Gtk.Box(spacing=32)
         self.safe_area = root
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        side.set_size_request(180, -1)
-        self.side = side
-        side.set_visible(False)
-        root.append(side)
+        self.rail = SideRail(self.open_section)
+        self.rail.set_visible(False)
+        root.append(self.rail)
         root.append(self.nav)
         self.toast.set_child(root)
         self.set_content(self.toast)
-        for name in SECTIONS:
-            button = Gtk.Button(label=name)
-            button.connect("clicked", lambda _b, name=name: self.open_section(name))
-            side.append(button)
-            self.sidebar.append(button)
-            self.make_page(name)
+        for name in DESTINATIONS:
+            if name != "Addons":
+                self.make_page(name)
         self.build_page("Loading", [self.button("Retry", self.load_profiles)])
         self.nav.push_by_tag("Loading")
         self.nav.connect("notify::visible-page", self.on_page)
@@ -115,23 +111,21 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.connect("notify::focus-widget", self.remember_focus)
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         self.css = Gtk.CssProvider()
-        self.css.load_from_data(themed_css("""
-            window { background: #0B0E14; }
-            label, entry, button { font-size: 22px; }
-            button { padding: 12px; }
-            button:focus, entry:focus-within { outline: 3px solid #1E90FF; outline-offset: 2px; }
-            .profile-avatar { min-width: 68px; min-height: 68px; border-radius: 34px;
-                              font-size: 30px; color: white; }
-            .poster { background: rgba(16,20,28,1); border-radius: 12px; }
-            .section-title { font-size: 32px; font-weight: bold; }
-            .row-title { font-size: 23px; font-weight: bold; }
-            .playback-osd { background: #10141c; padding: 16px; border-radius: 8px; }
-            .episode-art { background: #10141c; }
-            .skeleton { background: alpha(currentColor, 0.12); border-radius: 8px; }
-        """).encode())
+        self.apply_appearance(self.appearance)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.load_profiles()
+
+    def apply_appearance(self, appearance: Appearance) -> None:
+        self.appearance = appearance
+        self.css.load_from_data(themed_css(appearance).encode())
+
+    def load_appearance(self, profile: ProfileData) -> None:
+        default = Appearance()
+        self.apply_appearance(default)
+        self.submit_browse(profile, lambda: self.appearance is default,
+                           lambda: Appearance.load(profile.get_setting("appearance")),
+                           self.apply_appearance, self.notify)
 
     def watch_surface(self, _window: Gtk.Window) -> None:
         surface = self.get_surface()
@@ -182,7 +176,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.trakt.start(None)
             if self.search is not None:
                 self.search.cancel()
-            self.side.set_visible(False)
+            self.apply_appearance(Appearance())
             buttons = [avatar(profile) for profile in profiles]
             for button, profile in zip(buttons, profiles):
                 button.connect("clicked", lambda _, profile=profile: self.switch_profile(profile))
@@ -193,12 +187,12 @@ class CinemaWindow(Adw.ApplicationWindow):
         if self.search is not None:
             self.search.cancel()
         self.active_profile = self.database.for_profile(profile.id)
+        self.load_appearance(self.active_profile)
         self.home_dirty = True
         self.last_focus.clear()
         self.prepare_home()
         self.prepare_collection_pages(self.active_profile)
         self.trakt.start(self.active_profile)
-        self.side.set_visible(True)
         self.nav.replace([self.pages["Home"]])
         self.restore_focus()
 
@@ -213,7 +207,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         if grid:
             body.append(profile_grid(buttons))
         else:
-            settings = name == "Settings"
+            settings = name in ("Settings", "Appearance")
             row = Gtk.Box(spacing=12, orientation=Gtk.Orientation.VERTICAL if settings
                           else Gtk.Orientation.HORIZONTAL)
             body.append(ScrollBody(row) if settings else row)
@@ -241,10 +235,14 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.button("Addons", self.open_addons),
                 self.button("Trakt", self.trakt.open),
                 self.button("About", self.open_about),
+                self.button("Appearance", self.open_appearance),
                 self.button("Clear image cache", self.clear_image_cache),
             ], note=f"Database backup file: {self.database.backup_path}")
             return
-        self.build_page(name, [])
+        if name == "Discover":
+            self.build_page(name, [self.button("Home", lambda: self.open_section("Home"))])
+        else:
+            self.build_page(name, [])
 
     def notify(self, message: str) -> None:
         self.toast.add_toast(Adw.Toast.new(message))
@@ -325,7 +323,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         if self.section() != section:
             return
         focus = self.page_focus()
-        if focus in self.sidebar and (section != "Home" or focus is not self.sidebar[0]):
+        if focus in self.rail.buttons.values() and (section != "Home" or section in self.last_focus):
             return
         if not any(focus in row for row in self.focus_rows(section)):
             self.restore_focus()
@@ -627,6 +625,67 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         self.submit_browse(profile, lambda: True, change, changed, failed)
 
+    def open_appearance(self) -> None:
+        self.render_appearance()
+        self.nav.push_by_tag("Appearance")
+
+    def render_appearance(self) -> None:
+        appearance = self.appearance
+        buttons = [
+            self.button(name, lambda name=name: self.save_appearance(replace(appearance, theme=name)))
+            for name in THEMES
+        ]
+        buttons[list(THEMES).index(appearance.theme)].add_css_class("suggested-action")
+        accent = self.button("Custom accent" + (f" · {appearance.accent}" if appearance.accent else ""),
+                             lambda: self.edit_accent(accent))
+        motion = "On" if appearance.reduce_motion else "Off"
+        buttons.extend([accent, self.button(f"Reduce motion · {motion}", lambda: self.save_appearance(
+            replace(appearance, reduce_motion=not appearance.reduce_motion)))])
+        self.build_page("Appearance", buttons)
+
+    def edit_accent(self, anchor: Gtk.Widget) -> None:
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        entry = Gtk.Entry(text=self.appearance.accent, placeholder_text="RRGGBB", max_length=7)
+        message = Gtk.Label(label="Six-digit hex color", xalign=0)
+        message.add_css_class("secondary")
+        body.append(message)
+        body.append(entry)
+        keys, first = entry_keys(entry, "", alphabet="ABCDEF", space=False)
+        body.append(keys)
+
+        def save() -> None:
+            value = accent_hex(entry.get_text())
+            if not value:
+                message.set_label("Enter six hexadecimal digits.")
+                return
+            self.close_popover()
+            self.save_appearance(replace(self.appearance, accent=value))
+
+        entry.connect("activate", lambda _: save())
+        body.append(self.button("Save", save))
+        body.append(self.button("Use theme accent", lambda: self.reset_accent()))
+        self.show_popover(anchor, body, first)
+
+    def reset_accent(self) -> None:
+        self.close_popover()
+        self.save_appearance(replace(self.appearance, accent=""))
+
+    def save_appearance(self, appearance: Appearance) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        focused = self.page_focus()
+        buttons = self.cards["Appearance"]
+        index = buttons.index(focused) if focused in buttons else 0
+
+        def saved(_: None) -> None:
+            self.apply_appearance(appearance)
+            if self.section() == "Appearance":
+                self.render_appearance()
+                self.cards["Appearance"][index].grab_focus()
+
+        self.run_db(lambda: profile.set_setting("appearance", asdict(appearance)), saved)
+
     def open_about(self) -> None:
         back = self.button("Back", self.handle_back)
         self.build_page("About", [back])
@@ -704,9 +763,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.run_db(load, show)
 
     def open_addons(self) -> None:
-        self.render_addons([], "Loading addons…", loading=True)
-        self.nav.push_by_tag("Addons")
-        self.load_addons()
+        self.open_section("Addons")
 
     def render_addons(self, addons: list[Addon], note: str = "", *,
                       retry: Callable[[], None] | None = None,
@@ -746,7 +803,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.last_focus["Addons"] = focus
         if "Addons" in self.pages:
             self.pages["Addons"].set_child(body)
-            if self.section() == "Addons":
+            if self.section() == "Addons" and self.page_focus() not in self.rail.buttons.values():
                 focus.grab_focus()
         else:
             page = Adw.NavigationPage.new(body, "Addons")
@@ -996,6 +1053,7 @@ class CinemaWindow(Adw.ApplicationWindow):
     def remember_focus(self, *_args: object) -> None:
         focus = self.page_focus()
         page = self.nav.get_visible_page()
+        self.rail.set_expanded(focus in self.rail.buttons.values() and self.rail.get_visible())
         if (focus is not None and page is not None and self.popover is None
                 and focus.is_ancestor(page)):
             self.last_focus[self.section()] = focus
@@ -1010,9 +1068,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             previous.grab_focus()
         elif rows:
             rows[0][0].grab_focus()
-        elif self.side.get_visible():
-            sidebar_name = name if name in SECTIONS else "Home"
-            self.sidebar[SECTIONS.index(sidebar_name)].grab_focus()
+        elif self.rail.get_visible():
+            self.rail.buttons[name].grab_focus()
 
     def on_page(self, *_args: object) -> None:
         self.reset_exit()
@@ -1021,7 +1078,11 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.trakt.cancel_sign_in()
         if section != "Playback" and self.playback is not None:
             self.stop_playback()
-        self.side.set_visible(self.active_profile is not None and section not in ("Streams", "Playback"))
+        show_rail = self.active_profile is not None and section in DESTINATIONS
+        self.rail.set_visible(show_rail)
+        self.rail.set_active(section)
+        if not show_rail:
+            self.rail.set_expanded(False)
         if section not in ("Streams", "Playback"):
             self.pending_playback = None
             self.streams = None
@@ -1041,12 +1102,28 @@ class CinemaWindow(Adw.ApplicationWindow):
             return
         if self.playback is not None:
             self.stop_playback()
-        if name != self.section():
-            if self.section() != "Home":
-                self.nav.pop_to_tag("Home")
-            if name != "Home":
-                self.nav.push_by_tag(name)
+        if name == self.section():
+            if name == "Home":
+                self.scroll_home_to_top()
+            return
+        if name == "Addons":
+            self.render_addons([], "Loading addons…", loading=True)
+        if self.section() != "Home":
+            self.nav.pop_to_tag("Home")
+        if name != "Home":
+            self.nav.push_by_tag(name)
+            if name == "Addons":
+                self.load_addons()
         self.restore_focus()
+
+    def scroll_home_to_top(self) -> None:
+        if self.home is None:
+            return
+        rows = self.home.focus_rows()
+        if rows:
+            rows[0][0].grab_focus()
+        adjustment = self.home.scroll.get_vadjustment()
+        adjustment.set_value(adjustment.get_lower())
 
     def reset_exit(self) -> None:
         self.policy.reset()
@@ -1117,35 +1194,26 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.submit_browse(profile, current, status, show, self.notify)
 
     def move_browse_focus(self, section: str, focus: Gtk.Widget | None, direction: str) -> bool:
-        sidebar = self.sidebar[SECTIONS.index(section if section in SECTIONS else "Home")]
-        if section in ("Home", "Search") and isinstance(focus, PosterCard):
-            if direction == "right":
-                next_card = focus.get_next_sibling()
-                if next_card is not None:
-                    next_card.grab_focus()
-                return True
-            if direction == "left":
-                (focus.get_prev_sibling() or sidebar).grab_focus()
-                return True
+        rail_button = self.rail.buttons.get(section)
+        if (section in ("Home", "Search") and isinstance(focus, PosterCard)
+                and direction in ("left", "right")):
+            target = (focus.get_next_sibling() if direction == "right"
+                      else focus.get_prev_sibling() or rail_button)
+            if target is not None:
+                target.grab_focus()
+            return True
         rows = self.focus_rows(section)
-        if focus in self.sidebar:
-            if direction == "right":
-                self.restore_focus()
-                return True
-            return False
         for row_index, row in enumerate(rows):
             try:
                 index = row.index(focus)
             except ValueError:
                 continue
-            if direction == "left" and index == 0:
-                sidebar.grab_focus()
+            if direction == "left" and index == 0 and rail_button is not None:
+                rail_button.grab_focus()
             elif direction in ("left", "right"):
-                offset = -1 if direction == "left" else 1
-                row[max(0, min(index + offset, len(row) - 1))].grab_focus()
+                row[next_index(index, direction, len(row))].grab_focus()
             else:
-                offset = -1 if direction == "up" else 1
-                target = rows[max(0, min(row_index + offset, len(rows) - 1))]
+                target = rows[next_index(row_index, direction, len(rows))]
                 target[min(index, len(target) - 1)].grab_focus()
             return True
         self.restore_focus()
@@ -1166,10 +1234,15 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def handle_back(self) -> None:
         pop = self.popover
+        section = self.section()
+        adjustment = self.home.scroll.get_vadjustment() if section == "Home" and self.home else None
         result = self.policy.decide(time.monotonic(), overlay=pop is not None or self.dialog is not None,
                                     playing=self.player_stop is not None,
-                                    depth=self.nav.get_navigation_stack().get_n_items())
-        if self.busy and result == Back.POP:
+                                    depth=self.nav.get_navigation_stack().get_n_items(),
+                                    root=section in DESTINATIONS and section != "Home",
+                                    scrolled_home=adjustment is not None
+                                    and adjustment.get_value() > adjustment.get_lower())
+        if self.busy and result in (Back.HOME, Back.POP):
             return
         if result == Back.CLOSE_OVERLAY:
             if pop is not None:
@@ -1181,6 +1254,11 @@ class CinemaWindow(Adw.ApplicationWindow):
             if stop is not None:
                 stop()
             self.restore_focus()
+        elif result == Back.HOME:
+            self.open_section("Home")
+        elif result == Back.TOP:
+            self.reset_exit()
+            self.scroll_home_to_top()
         elif result == Back.POP:
             self.nav.pop()
         elif result == Back.EXIT:
@@ -1215,36 +1293,32 @@ class CinemaWindow(Adw.ApplicationWindow):
                 (pop or root).child_focus(GTK_DIRECTIONS[direction])
                 return True
             section = self.section()
+            rail = list(self.rail.buttons.values())
+            if focus in rail:
+                if direction == "right":
+                    self.restore_focus()
+                elif direction in ("up", "down"):
+                    rail[next_index(rail.index(focus), direction, len(rail))].grab_focus()
+                return True
             if section == "Streams":
                 self.nav.get_visible_page().child_focus(GTK_DIRECTIONS[direction])
                 return True
-            if section in ("Home", "Details", "Search", "Library") and self.move_browse_focus(
-                    section, focus, direction):
-                return True
+            if section in ("Home", "Details", "Search", "Library", "Discover"):
+                return self.move_browse_focus(section, focus, direction)
             cards = self.cards.get(section, [])
-            if section in ("Profiles", "Choose a profile", "Loading") and focus not in self.sidebar:
-                index = cards.index(focus) if focus in cards else 0
-                if section == "Profiles" and direction == "left" and index % COLUMNS == 0:
-                    self.sidebar[SECTIONS.index("Settings")].grab_focus()
-                else:
-                    cards[grid_index(index, direction, len(cards))].grab_focus()
+            if not cards:
                 return True
-            if section in ("Settings", "Addons") and focus not in self.sidebar:
-                index = cards.index(focus) if focus in cards else 0
-                if direction == "left":
-                    self.sidebar[SECTIONS.index("Settings")].grab_focus()
-                elif direction in ("up", "down"):
-                    offset = -1 if direction == "up" else 1
-                    cards[max(0, min(index + offset, len(cards) - 1))].grab_focus()
+            index = cards.index(focus) if focus in cards else 0
+            if section in ("Profiles", "Choose a profile", "Loading"):
+                target = grid_index(index, direction, len(cards))
+            elif direction == "left" and section in ("Settings", "Addons"):
+                self.rail.buttons[section].grab_focus()
                 return True
-            zone = "sidebar" if focus in self.sidebar else "content"
-            items = self.sidebar if zone == "sidebar" else cards
-            index = items.index(focus) if focus in items else 0
-            sidebar_section = "Home" if section == "Details" else (
-                section if section in SECTIONS else "Settings")
-            zone, index = move_focus(zone, index, direction, len(cards),
-                                     SECTIONS.index(sidebar_section))
-            (self.sidebar if zone == "sidebar" else cards)[index].grab_focus()
+            elif section in ("Settings", "Addons", "Appearance"):
+                target = next_index(index, direction, len(cards)) if direction in ("up", "down") else index
+            else:
+                target = next_index(index, direction, len(cards)) if direction in ("left", "right") else index
+            cards[target].grab_focus()
             return True
         if action == Action.OK_SHORT:
             if isinstance(focus, Gtk.Button):

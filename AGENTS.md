@@ -46,10 +46,11 @@ multiview, Stalker/Xtream/M3U, timeshift) instead of carrying them along.
 ```
 src/
   main.py               Adw.Application entry, logging, single instance
-  window.py             Main window: sidebar + Adw.NavigationView page stack, back handling
+  window.py             Main window: side rail + Adw.NavigationView page stack, back handling
   remote_input.py       (seeded)
   player.py             (seeded) + progress/scrobble hooks
-  display.py, theme.py  (seeded)
+  display.py            (seeded)
+  theme.py              Color roles, appearance settings, generated GTK CSS
   db.py                 Schema, migrations, typed helpers
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
@@ -64,6 +65,7 @@ src/
     settings.py         Addons, profiles, player, about
     trakt.py            Trakt Settings, device QR code and background sync
     profiles.py         Profile picker
+    rail.py             Focus-driven navigation for root pages
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
 xcinemalab.spec
@@ -78,10 +80,27 @@ tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + n
 - **Back** comes from `remote_input.Action.BACK` (keyboard Escape/BackSpace when no entry is
   focused, XF86Back, CEC Back). Never handle raw keys for Back in views.
 - Back order: close the open popover/dialog → if the player is showing, stop it and return to the
-  page you came from → pop the navigation stack → on Home: toast "Press Back again to exit",
-  a second Back within 2 s quits the app.
+  page you came from → pop the navigation stack or return from another root page to Home →
+  scroll Home to the top if needed → toast "Press Back again to exit", then quit on a second
+  Back within 2 s.
 - OK long-press (`OK_LONG`) opens a context menu on posters (Add/Remove Library, Mark watched).
 - Window starts fullscreen; minimum text size per `theme.py`; posters 2:3; 5 % safe-area padding.
+
+## Visual design
+
+- Themes define seven roles in `src/theme.py`: `background`, `card`, `accent`, `focus_ring`,
+  `focus_bg`, `text_primary`, and `text_secondary`. Use these roles through the single generated
+  GTK CSS provider. Keep interface color values in the theme module.
+- Cobalt is the default. Emerald, Sunset, and Mono are built in. Store the theme, optional
+  six-digit custom accent, and Reduce motion preference per profile.
+- Give focused buttons and posters a high-contrast 2–3 px ring and tinted fill. Focused buttons and
+  posters scale to 1.02× with a transition of at most 120 ms when Reduce motion is off.
+- Show the left rail on Home, Discover, Search, Library, Addons, and Settings. Use a 72 px
+  symbolic icon strip with the current destination accented. Left from the first content column
+  enters the rail, which expands to 260 px and reveals labels. Right restores content focus and
+  collapses the rail. Hide it on nested pages, including Details, Streams, and playback.
+- Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,
+  where Back scrolls to the top before arming the exit prompt.
 
 ## Stremio addon protocol (what to implement in `src/addons.py`)
 

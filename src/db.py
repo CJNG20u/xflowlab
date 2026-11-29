@@ -11,8 +11,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import RLock
 
+from .theme import LEGACY_PROFILE_COLORS
+
 CINEMETA = "https://v3-cinemeta.strem.io/manifest.json"
-COLORS = ("#2864b7", "#9554a9", "#277b61", "#b15338", "#826516", "#426d7e")
 
 MIGRATIONS = ((
     """CREATE TABLE profiles (
@@ -151,7 +152,7 @@ class Database:
         count = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
         row = conn.execute(
             "INSERT INTO profiles (name, color) VALUES (?, ?) RETURNING id, name, color, created_at",
-            (name, COLORS[count % len(COLORS)]),
+            (name, LEGACY_PROFILE_COLORS[count % len(LEGACY_PROFILE_COLORS)]),
         ).fetchone()
         conn.execute("INSERT INTO addons (profile_id, url, position) VALUES (?, ?, 0)",
                      (row[0], CINEMETA))

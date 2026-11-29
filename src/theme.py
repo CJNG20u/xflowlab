@@ -1,74 +1,101 @@
-"""Appearance settings: accent / background colour, font size and panel transparency.
-
-The app's CSS is written once with the default palette (accent ``#1E90FF``,
-background ``#0B0E14`` / ``rgba(11,14,20,a)``, panels ``rgba(16,20,28,a)``);
-:func:`themed_css` rewrites those values, scales every ``font-size: Npx`` and
-adjusts the panels' opacity, so changing a setting just reloads one provider.
-"""
-
+"""Color roles and generated stylesheet for the TV interface."""
 from __future__ import annotations
 
 import re
-
-RGB = tuple[int, int, int]
-
-DEFAULT_ACCENT = "#1E90FF"
-DEFAULT_BG = (11, 14, 20)
-DEFAULT_PANEL = (16, 20, 28)
-
-ACCENTS = (
-    ("#1E90FF", "Blue"),
-    ("#4F7CAC", "Slate blue"),
-    ("#14A3A3", "Teal"),
-    ("#2EB872", "Green"),
-    ("#8E6CEF", "Purple"),
-    ("#F08A24", "Orange"),
-    ("#E5484D", "Red"),
-)
-BACKGROUNDS = (
-    ("midnight", "Midnight blue", (11, 14, 20), (16, 20, 28)),
-    ("slate", "Dark slate", (30, 36, 43), (37, 44, 52)),
-    ("charcoal", "Charcoal", (18, 18, 18), (26, 26, 26)),
-    ("oled", "Pure black (OLED)", (0, 0, 0), (10, 10, 10)),
-)
-FONT_SCALES = ((0.85, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Extra large"))
-TRANSPARENCY = (("less", "Less see-through"), ("normal", "Normal"), ("more", "More see-through"))
-
-_RGBA_BG = re.compile(r"rgba\(\s*11\s*,\s*14\s*,\s*20\s*,\s*([0-9.]+)\s*\)")
-_RGBA_PANEL = re.compile(r"rgba\(\s*16\s*,\s*20\s*,\s*28\s*,\s*([0-9.]+)\s*\)")
-_FONT = re.compile(r"font-size:\s*(\d+(?:\.\d+)?)px")
+from dataclasses import dataclass
 
 
-def _hex(rgb: RGB) -> str:
-    return "#%02X%02X%02X" % tuple(rgb)
+@dataclass(frozen=True)
+class Palette:
+    background: str
+    card: str
+    accent: str
+    focus_ring: str
+    focus_bg: str
+    text_primary: str
+    text_secondary: str
 
 
-def _alpha(a: float, mode: str) -> float:
-    if mode == "less":
-        a = a + (1 - a) * 0.7
-    elif mode == "more":
-        a = a * 0.78
-    return round(min(1.0, max(0.3, a)), 3)
+THEMES = {
+    "Cobalt": Palette("#0B0E14", "#161D2A", "#79AEFF", "#BEDAFF", "#243D61", "#FFFFFF", "#B4BDC9"),
+    "Emerald": Palette("#090F0D", "#14251F", "#63D9A5", "#A5F1CC", "#1C4434", "#FFFFFF", "#B1C5BB"),
+    "Sunset": Palette("#140D11", "#291923", "#FF9C82", "#FFCBBB", "#542D38", "#FFFFFF", "#CEB9C2"),
+    "Mono": Palette("#101010", "#232323", "#D0D0D0", "#F1F1F1", "#3A3A3A", "#FFFFFF", "#BFBFBF"),
+}
+DEFAULT_THEME = "Cobalt"
+# Preserve the values stored for newly created profiles by earlier releases.
+LEGACY_PROFILE_COLORS = ("#2864b7", "#9554a9", "#277b61", "#b15338", "#826516", "#426d7e")
 
 
-def background(key: str) -> tuple[RGB, RGB]:
-    for k, _name, bg, panel in BACKGROUNDS:
-        if k == key:
-            return bg, panel
-    return DEFAULT_BG, DEFAULT_PANEL
+def accent_hex(value: object) -> str:
+    if isinstance(value, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", value.strip()):
+        return "#" + value.strip().lstrip("#").upper()
+    return ""
 
 
-def themed_css(css: str, accent: str = DEFAULT_ACCENT, bg_key: str = "midnight",
-               font_scale: float = 1.0, transparency: str = "normal") -> str:
-    bg, panel = background(bg_key)
-    accent = accent if re.fullmatch(r"#[0-9A-Fa-f]{6}", accent or "") else DEFAULT_ACCENT
-    out = css.replace(DEFAULT_ACCENT, accent).replace("#0B0E14", _hex(bg))
-    out = _RGBA_BG.sub(lambda m: "rgba(%d, %d, %d, %s)" % (*bg, _alpha(float(m.group(1)), transparency)), out)
-    out = _RGBA_PANEL.sub(lambda m: "rgba(%d, %d, %d, %s)" % (*panel, _alpha(float(m.group(1)), transparency)),
-                          out)
-    if font_scale != 1.0:
-        out = _FONT.sub(lambda m: f"font-size: {round(float(m.group(1)) * font_scale)}px", out)
-    # Tint libadwaita's own widgets (dialogs, switches, suggested buttons) too.
-    out += (f"\n@define-color accent_bg_color {accent};\n@define-color accent_color {accent};\n"
-            f":root {{ --accent-bg-color: {accent}; --accent-color: {accent}; }}\n")
-    return out
+@dataclass(frozen=True)
+class Appearance:
+    theme: str = DEFAULT_THEME
+    accent: str = ""
+    reduce_motion: bool = False
+
+    @classmethod
+    def load(cls, stored: object) -> Appearance:
+        if not isinstance(stored, dict):
+            return cls()
+        theme = stored.get("theme")
+        return cls(theme if isinstance(theme, str) and theme in THEMES else DEFAULT_THEME,
+                   accent_hex(stored.get("accent")), stored.get("reduce_motion") is True)
+
+
+def themed_css(appearance: Appearance) -> str:
+    palette = THEMES[appearance.theme]
+    accent = appearance.accent or palette.accent
+    motion = "" if appearance.reduce_motion else """
+        button { transition: transform 110ms ease-out; }
+        button:focus { transform: scale(1.02); }
+    """
+    return f"""
+        @define-color background {palette.background};
+        @define-color card {palette.card};
+        @define-color accent {accent};
+        @define-color focus_ring {palette.focus_ring};
+        @define-color focus_bg {palette.focus_bg};
+        @define-color text_primary {palette.text_primary};
+        @define-color text_secondary {palette.text_secondary};
+        :root {{
+            --accent-bg-color: @accent;
+            --accent-color: @accent;
+            --accent-fg-color: @background;
+        }}
+        window {{ background-color: @background; color: @text_primary; }}
+        label, entry, button {{ font-size: 22px; }}
+        button, entry {{ background-color: @card; color: @text_primary; border-radius: 12px; }}
+        button {{ padding: 12px; }}
+        button:focus, entry:focus-within, .playback:focus {{
+            outline: 3px solid @focus_ring;
+            outline-offset: -3px;
+            background-color: @focus_bg;
+        }}
+        button.suggested-action, button:checked, switch:checked {{
+            background-color: @accent;
+            color: @background;
+        }}
+        button.suggested-action:focus, button:checked:focus {{
+            background-color: @focus_bg;
+            color: @text_primary;
+        }}
+        .profile-avatar {{ min-width: 68px; min-height: 68px; border-radius: 34px;
+                           font-size: 30px; background-color: @accent; color: @background; }}
+        .section-title {{ font-size: 32px; font-weight: bold; }}
+        .row-title {{ font-size: 23px; font-weight: bold; }}
+        .secondary {{ color: @text_secondary; }}
+        .playback-osd {{ background-color: @card; padding: 16px; border-radius: 8px; }}
+        .episode-art {{ background-color: @card; }}
+        .skeleton {{ background-color: @card; border-radius: 8px; }}
+        .side-rail {{ background-color: @card; border-radius: 12px; }}
+        .side-rail button {{ background-color: transparent; min-height: 48px; padding: 0; border: 0; }}
+        .side-rail button:focus {{ background-color: @focus_bg; }}
+        .side-rail button.active {{ color: @accent; }}
+        {motion}
+    """

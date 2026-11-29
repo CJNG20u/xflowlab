@@ -1,7 +1,7 @@
 """Remote-friendly profile widgets."""
 from collections.abc import Callable
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gtk
 
 from ..db import Profile
 
@@ -13,12 +13,6 @@ def avatar(profile: Profile, *, active: bool = False) -> Gtk.Button:
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     initial = Gtk.Label(label=profile.name[:1].upper(), halign=Gtk.Align.CENTER)
     initial.add_css_class("profile-avatar")
-    color = Gdk.RGBA()
-    if color.parse(profile.color):
-        attrs = initial.get_style_context()
-        css = Gtk.CssProvider()
-        css.load_from_data(f"label {{ background-color: {color.to_string()}; }}".encode())
-        attrs.add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     body.append(initial)
     label = Gtk.Label(label=profile.name, wrap=True, max_width_chars=16)
     body.append(label)
@@ -68,7 +62,7 @@ def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "P
 
 
 def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
-               space: bool = True) -> tuple[Gtk.Grid, Gtk.Button]:
+               space: bool = True, alphabet: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ") -> tuple[Gtk.Grid, Gtk.Button]:
     keys = Gtk.Grid(column_homogeneous=True, column_spacing=4, row_spacing=4)
     letters: list[Gtk.Button] = []
     caps = uppercase
@@ -85,7 +79,6 @@ def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
             text = key.get_label()
             key.set_label(text.upper() if caps else text.lower())
 
-    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     characters = (alphabet if caps else alphabet.lower()) + "0123456789" + symbols
     for index, char in enumerate(characters):
         key = Gtk.Button(label=char)
