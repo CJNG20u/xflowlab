@@ -1,18 +1,27 @@
 """Fullscreen remote-first application shell."""
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from typing import TypeVar
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from .db import Database, Profile, ProfileData  # noqa: E402
 from .navigation import Back, BackPolicy, move_focus  # noqa: E402
 from .remote_input import Action, RemoteInput, iter_popovers  # noqa: E402
 from .theme import themed_css  # noqa: E402
+
+from .views.profiles import COLUMNS, avatar, grid_index, name_editor, profile_grid  # noqa: E402
+
+Result = TypeVar("Result")
+log = logging.getLogger(__name__)
 
 SECTIONS = ("Home", "Search", "Library", "Settings")
 DIRECTIONS = {Action.DPAD_UP: "up", Action.DPAD_DOWN: "down",
@@ -22,10 +31,17 @@ GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
 
 
 class CinemaWindow(Adw.ApplicationWindow):
-    def __init__(self, application: Adw.Application, *, enable_cec: bool = True) -> None:
+    def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
+                 database: Database | None = None) -> None:
         super().__init__(application=application, title="xCinemaLab")
         self.set_default_size(1280, 720)
         self.fullscreen()
+        self.database = database if database is not None else Database()
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.busy = False
+        self.closed = False
+        self.profiles: list[Profile] = []
+        self.active_profile: ProfileData | None = None
         self.policy = BackPolicy()
         self.player_stop: Callable[[], None] | None = None
         self.dialog: Gtk.Window | None = None
@@ -44,6 +60,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             getattr(root, "set_margin_" + edge)(36)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         side.set_size_request(180, -1)
+        self.side = side
+        side.set_visible(False)
         root.append(side)
         root.append(self.nav)
         self.toast.set_child(root)
@@ -54,7 +72,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             side.append(button)
             self.sidebar.append(button)
             self.make_page(name)
-        self.nav.push(self.pages["Home"])
+        self.build_page("Loading", [self.button("Retry", self.load_profiles)])
+        self.nav.push_by_tag("Loading")
         self.nav.connect("notify::visible-page", self.on_page)
         self.remote = RemoteInput(self, self.handle_action, enable_cec=enable_cec)
         self.connect("close-request", self.on_close)
@@ -66,33 +85,209 @@ class CinemaWindow(Adw.ApplicationWindow):
             window { background: #0B0E14; }
             button { font-size: 22px; padding: 12px; }
             button:focus { outline: 3px solid #1E90FF; outline-offset: 2px; }
+            .profile-avatar { min-width: 68px; min-height: 68px; border-radius: 34px;
+                              font-size: 30px; color: white; }
             .poster { background: rgba(16,20,28,1); border-radius: 12px; }
             .section-title { font-size: 32px; font-weight: bold; }
         """).encode())
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.load_profiles()
 
-    def make_page(self, name: str) -> None:
+    @staticmethod
+    def button(label: str, callback: Callable[[], None]) -> Gtk.Button:
+        button = Gtk.Button(label=label)
+        button.connect("clicked", lambda _: callback())
+        return button
+
+    def run_db(self, job: Callable[[], Result], done: Callable[[Result], None]) -> None:
+        if self.busy:
+            return
+        self.busy = True
+
+        def finish(future: Future[Result]) -> bool:
+            if self.closed:
+                return GLib.SOURCE_REMOVE
+            self.busy = False
+            try:
+                result = future.result()
+            except Exception as error:
+                log.exception("Database operation failed")
+                self.toast.add_toast(Adw.Toast.new(str(error)))
+            else:
+                done(result)
+            return GLib.SOURCE_REMOVE
+
+        self.worker.submit(job).add_done_callback(lambda future: GLib.idle_add(finish, future))
+
+    def load_profiles(self) -> None:
+        self.run_db(self.database.initialize, self.choose_initial_profile)
+
+    def choose_initial_profile(self, profiles: list[Profile]) -> None:
+        self.profiles = profiles
+        if len(profiles) == 1:
+            self.switch_profile(profiles[0])
+        else:
+            self.active_profile = None
+            self.side.set_visible(False)
+            buttons = [avatar(profile) for profile in profiles]
+            for button, profile in zip(buttons, profiles):
+                button.connect("clicked", lambda _, profile=profile: self.switch_profile(profile))
+            self.build_page("Choose a profile", buttons, grid=True)
+            self.nav.replace([self.pages["Choose a profile"]])
+
+    def switch_profile(self, profile: Profile) -> None:
+        self.active_profile = self.database.for_profile(profile.id)
+        self.last_focus.clear()
+        self.side.set_visible(True)
+        self.nav.replace([self.pages["Home"]])
+        self.restore_focus()
+
+    def build_page(self, name: str, buttons: list[Gtk.Button], *, grid: bool = False,
+                   note: str = "") -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         title = Gtk.Label(label=name, xalign=0)
         title.add_css_class("section-title")
         body.append(title)
-        row = Gtk.Box(spacing=18)
-        body.append(row)
+        if note:
+            body.append(Gtk.Label(label=note, xalign=0, wrap=True, selectable=False))
+        if grid:
+            body.append(profile_grid(buttons))
+        else:
+            row = Gtk.Box(spacing=18)
+            body.append(row)
+            for button in buttons:
+                row.append(button)
+        self.cards[name] = buttons
+        self.last_focus.pop(name, None)
+        if name in self.pages:
+            self.pages[name].set_child(body)
+            if self.section() == name:
+                self.restore_focus()
+        else:
+            page = Adw.NavigationPage.new(body, name)
+            page.set_tag(name)
+            self.pages[name] = page
+            self.nav.add(page)
+
+    def make_page(self, name: str) -> None:
+        if name == "Settings":
+            self.build_page(name, [
+                self.button("Profiles", self.open_profiles),
+                self.button("Back up", self.backup),
+                self.button("Restore", self.confirm_restore),
+            ], note=f"Database backup file: {self.database.backup_path}")
+            return
         buttons = []
-        for label in (("Movie 1", "Movie 2", "Series 1") if name == "Home" else ("Coming soon",)):
-            card = Gtk.Button(label=label)
+        labels = ("Movie 1", "Movie 2", "Series 1") if name == "Home" else ("Coming soon",)
+        for label in labels:
+            card = self.button(label, lambda: self.toast.add_toast(Adw.Toast.new("Coming soon")))
             if name == "Home":
                 card.set_size_request(140, 210)
                 card.add_css_class("poster")
-            card.connect("clicked", lambda *_: self.toast.add_toast(Adw.Toast.new("Coming soon")))
-            row.append(card)
             buttons.append(card)
-        self.cards[name] = buttons
-        page = Adw.NavigationPage.new(body, name)
-        page.set_tag(name)
-        self.pages[name] = page
-        self.nav.add(page)
+        self.build_page(name, buttons)
+
+    def open_profiles(self) -> None:
+        self.refresh_profiles(self.profiles)
+        self.nav.push_by_tag("Profiles")
+
+    def refresh_profiles(self, profiles: list[Profile]) -> None:
+        self.profiles = profiles
+        active_id = self.active_profile.profile_id if self.active_profile is not None else None
+        if not any(profile.id == active_id for profile in profiles):
+            active_id = profiles[0].id
+            self.active_profile = self.database.for_profile(active_id)
+            self.last_focus.clear()
+        buttons = [self.button("Add profile", self.add_profile)]
+        for profile in profiles:
+            button = avatar(profile, active=profile.id == active_id)
+            button.connect("clicked", self.profile_actions, profile)
+            buttons.append(button)
+        self.build_page("Profiles", buttons, grid=True)
+
+    def show_popover(self, anchor: Gtk.Widget, content: Gtk.Widget, focus: Gtk.Widget) -> None:
+        pop = Gtk.Popover(child=content)
+        pop.set_parent(anchor)
+        pop.connect("closed", lambda *_: (pop.unparent(), anchor.grab_focus()))
+        pop.popup()
+        focus.grab_focus()
+
+    def close_popover(self) -> None:
+        pop = next((p for p in iter_popovers(self) if p.get_visible()), None)
+        if pop is not None:
+            pop.popdown()
+
+    def profile_actions(self, anchor: Gtk.Button, profile: Profile) -> None:
+        if self.busy:
+            return
+
+        def switch_to_profile() -> None:
+            self.close_popover()
+            self.switch_profile(profile)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        switch = self.button("Switch to " + profile.name, switch_to_profile)
+        body.append(switch)
+        body.append(self.button("Rename", lambda: self.edit_profile(
+            anchor, profile.name, lambda name: self.database.rename_profile(profile.id, name)
+        )))
+        if len(self.profiles) > 1:
+            body.append(self.button("Delete", lambda: self.confirm(
+                anchor, f"Delete {profile.name} and their data?", "Delete",
+                lambda: self.change_profiles(lambda: self.database.delete_profile(profile.id))
+            )))
+        self.show_popover(anchor, body, switch)
+
+    def add_profile(self) -> None:
+        self.edit_profile(self.cards["Profiles"][0], "", self.database.add_profile)
+
+    def edit_profile(self, anchor: Gtk.Widget, name: str,
+                     change: Callable[[str], object]) -> None:
+        if self.busy:
+            return
+        self.close_popover()
+        body, focus = name_editor(name, lambda value: self.change_profiles(lambda: change(value)))
+        self.show_popover(anchor, body, focus)
+
+    def change_profiles(self, change: Callable[[], object]) -> None:
+        def job() -> list[Profile]:
+            change()
+            return self.database.list_profiles()
+
+        def done(profiles: list[Profile]) -> None:
+            self.close_popover()
+            self.refresh_profiles(profiles)
+
+        self.run_db(job, done)
+
+    def confirm(self, anchor: Gtk.Widget, message: str, label: str,
+                action: Callable[[], None]) -> None:
+        if self.busy:
+            return
+        self.close_popover()
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.append(Gtk.Label(label=message, wrap=True, max_width_chars=38))
+        cancel = self.button("Cancel", self.close_popover)
+        body.append(cancel)
+        body.append(self.button(label, action))
+        self.show_popover(anchor, body, cancel)
+
+    def backup(self) -> None:
+        self.confirm(self.cards["Settings"][1], "Save a backup of all profiles to the backup file?",
+                     "Back up", self.save_backup)
+
+    def save_backup(self) -> None:
+        self.close_popover()
+        self.run_db(self.database.backup, lambda _: self.toast.add_toast(Adw.Toast.new("Backup saved")))
+
+    def confirm_restore(self) -> None:
+        self.confirm(self.cards["Settings"][2], "Replace all current profiles and data with the backup?",
+                     "Restore", self.restore_backup)
+
+    def restore_backup(self) -> None:
+        self.close_popover()
+        self.run_db(self.database.restore, self.choose_initial_profile)
 
     def section(self) -> str:
         return self.nav.get_visible_page().get_tag()
@@ -112,6 +307,8 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def open_section(self, name: str) -> None:
         self.reset_exit()
+        if self.active_profile is None or self.busy:
+            return
         if name != self.section():
             if self.section() != "Home":
                 self.nav.pop_to_tag("Home")
@@ -156,6 +353,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         result = self.policy.decide(time.monotonic(), overlay=pop is not None or self.dialog is not None,
                                     playing=self.player_stop is not None,
                                     depth=self.nav.get_navigation_stack().get_n_items())
+        if self.busy and result == Back.POP:
+            return
         if result == Back.CLOSE_OVERLAY:
             if pop is not None:
                 pop.popdown()
@@ -182,6 +381,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.handle_back()
             return True
         self.reset_exit()
+        if self.busy:
+            return True
         root = self.dialog or self
         focus = root.get_focus()
         pop = next((p for p in iter_popovers(self) if p.get_visible()), None)
@@ -190,11 +391,21 @@ class CinemaWindow(Adw.ApplicationWindow):
             if pop is not None or self.dialog is not None:
                 (pop or root).child_focus(GTK_DIRECTIONS[direction])
                 return True
-            cards = self.cards[self.section()]
+            section = self.section()
+            cards = self.cards[section]
+            if section in ("Profiles", "Choose a profile", "Loading") and focus not in self.sidebar:
+                index = cards.index(focus) if focus in cards else 0
+                if section == "Profiles" and direction == "left" and index % COLUMNS == 0:
+                    self.sidebar[SECTIONS.index("Settings")].grab_focus()
+                else:
+                    cards[grid_index(index, direction, len(cards))].grab_focus()
+                return True
             zone = "sidebar" if focus in self.sidebar else "content"
             items = self.sidebar if zone == "sidebar" else cards
             index = items.index(focus) if focus in items else 0
-            zone, index = move_focus(zone, index, direction, len(cards), SECTIONS.index(self.section()))
+            sidebar_section = section if section in SECTIONS else "Settings"
+            zone, index = move_focus(zone, index, direction, len(cards),
+                                     SECTIONS.index(sidebar_section))
             (self.sidebar if zone == "sidebar" else cards)[index].grab_focus()
             return True
         if action == Action.OK_SHORT:
@@ -208,6 +419,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         return False
 
     def on_close(self, *_args: object) -> bool:
+        self.closed = True
+        self.worker.shutdown(wait=False, cancel_futures=True)
         self.remote.close()
         Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
         return False

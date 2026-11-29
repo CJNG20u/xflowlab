@@ -1,0 +1,333 @@
+"""SQLite storage. Capture a ProfileData handle before scheduling profile work."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import astuple, dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import RLock
+
+CINEMETA = "https://v3-cinemeta.strem.io/manifest.json"
+COLORS = ("#2864b7", "#9554a9", "#277b61", "#b15338", "#826516", "#426d7e")
+
+MIGRATIONS = ((
+    """CREATE TABLE profiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, color TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""",
+    """CREATE TABLE addons (
+        id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
+        url TEXT NOT NULL, manifest_json TEXT, position INTEGER NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1, UNIQUE (profile_id, url)
+    )""",
+    """CREATE TABLE progress (
+        profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
+        type TEXT NOT NULL, meta_id TEXT NOT NULL, video_id TEXT NOT NULL DEFAULT '',
+        position_s REAL NOT NULL, duration_s REAL NOT NULL, watched INTEGER NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (profile_id, type, meta_id, video_id)
+    )""",
+    """CREATE TABLE library (
+        profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
+        type TEXT NOT NULL, meta_id TEXT NOT NULL, meta_json TEXT NOT NULL,
+        added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (profile_id, type, meta_id)
+    )""",
+    """CREATE TABLE settings (
+        profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
+        key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (profile_id, key)
+    )""",
+    """CREATE TABLE trakt_auth (
+        profile_id INTEGER PRIMARY KEY REFERENCES profiles ON DELETE CASCADE,
+        access_token TEXT NOT NULL, refresh_token TEXT NOT NULL, expires_at INTEGER NOT NULL,
+        username TEXT NOT NULL
+    )""",
+),)
+
+
+@dataclass(frozen=True)
+class Profile:
+    id: int
+    name: str
+    color: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class Addon:
+    id: int
+    url: str
+    manifest_json: str | None
+    position: int
+    enabled: bool
+
+
+@dataclass(frozen=True)
+class Progress:
+    type: str
+    meta_id: str
+    video_id: str
+    position_s: float
+    duration_s: float
+    watched: bool
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class LibraryItem:
+    type: str
+    meta_id: str
+    meta_json: str
+    added_at: str
+
+
+@dataclass(frozen=True)
+class TraktAuth:
+    access_token: str
+    refresh_token: str
+    expires_at: int
+    username: str
+
+
+def default_path() -> Path:
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return data / "xcinemalab" / "xcinemalab.sqlite3"
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    # The owner holds a write transaction so schema and version commit together.
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if not 0 <= version <= len(MIGRATIONS):
+        raise ValueError(f"Unsupported database version {version}")
+    for number, migration in enumerate(MIGRATIONS[version:], start=version + 1):
+        for statement in migration:
+            conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {number}")
+
+
+class Database:
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = default_path() if path is None else Path(path)
+        self.backup_path = self.path.with_name("xcinemalab-backup.sqlite3")
+        self._lock = RLock()
+        self._generation = 0
+
+    @contextmanager
+    def _open(self) -> Iterator[sqlite3.Connection]:
+        with self._lock, closing(sqlite3.connect(self.path)) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            yield conn
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._open() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+
+    def initialize(self) -> list[Profile]:
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path.touch(mode=0o600, exist_ok=True)
+        with self._transaction() as conn:
+            migrate(conn)
+            if not self._profiles(conn):
+                self._add_profile(conn, "Default")
+            return self._profiles(conn)
+
+    @staticmethod
+    def _profiles(conn: sqlite3.Connection) -> list[Profile]:
+        return [Profile(*row) for row in conn.execute(
+            "SELECT id, name, color, created_at FROM profiles ORDER BY id"
+        )]
+
+    def list_profiles(self) -> list[Profile]:
+        with self._open() as conn:
+            return self._profiles(conn)
+
+    @staticmethod
+    def _add_profile(conn: sqlite3.Connection, name: str) -> Profile:
+        count = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
+        row = conn.execute(
+            "INSERT INTO profiles (name, color) VALUES (?, ?) RETURNING id, name, color, created_at",
+            (name, COLORS[count % len(COLORS)]),
+        ).fetchone()
+        conn.execute("INSERT INTO addons (profile_id, url, position) VALUES (?, ?, 0)",
+                     (row[0], CINEMETA))
+        return Profile(*row)
+
+    @staticmethod
+    def _name(name: str) -> str:
+        name = name.strip()
+        if not name:
+            raise ValueError("Enter a profile name.")
+        return name
+
+    def add_profile(self, name: str) -> Profile:
+        with self._transaction() as conn:
+            return self._add_profile(conn, self._name(name))
+
+    def rename_profile(self, profile_id: int, name: str) -> None:
+        with self._transaction() as conn:
+            if not conn.execute("UPDATE profiles SET name = ? WHERE id = ?",
+                                (self._name(name), profile_id)).rowcount:
+                raise ValueError("Profile no longer exists.")
+
+    def delete_profile(self, profile_id: int) -> None:
+        with self._transaction() as conn:
+            if len(self._profiles(conn)) <= 1:
+                raise ValueError("Keep at least one profile.")
+            conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+
+    def for_profile(self, profile_id: int) -> ProfileData:
+        with self._lock:
+            return ProfileData(self, profile_id, self._generation)
+
+    @staticmethod
+    def _snapshot(source: sqlite3.Connection, destination: sqlite3.Connection) -> None:
+        source.backup(destination)
+        destination.execute("PRAGMA journal_mode = DELETE")
+
+    def backup(self, destination: Path | None = None) -> Path:
+        destination = self.backup_path if destination is None else Path(destination)
+        if destination.resolve() == self.path.resolve():
+            raise ValueError("Choose a different backup path.")
+        with self._lock, NamedTemporaryFile(dir=destination.parent, delete=False) as temp:
+            staged = Path(temp.name)
+            try:
+                with self._open() as source, closing(sqlite3.connect(staged)) as target:
+                    self._snapshot(source, target)
+                staged.replace(destination)
+            finally:
+                staged.unlink(missing_ok=True)
+        return destination
+
+    def restore(self, source: Path | None = None) -> list[Profile]:
+        source = self.backup_path if source is None else Path(source)
+        if source.resolve() == self.path.resolve():
+            raise ValueError("Choose a different restore path.")
+        with self._lock, closing(sqlite3.connect(":memory:")) as staged:
+            with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as backup:
+                self._snapshot(backup, staged)
+            with staged:
+                staged.execute("PRAGMA trusted_schema = OFF")
+                if staged.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise ValueError("The backup failed its integrity check.")
+                if not staged.execute("PRAGMA user_version").fetchone()[0]:
+                    raise ValueError("This file is not an xCinemaLab backup.")
+                staged.execute("BEGIN IMMEDIATE")
+                migrate(staged)
+                schema = "SELECT type, name, sql FROM sqlite_master ORDER BY name"
+                with closing(sqlite3.connect(":memory:")) as expected:
+                    migrate(expected)
+                    if staged.execute(schema).fetchall() != expected.execute(schema).fetchall():
+                        raise ValueError("The backup has an unexpected database schema.")
+                if staged.execute("PRAGMA foreign_key_check").fetchone():
+                    raise ValueError("The backup contains invalid profile references.")
+                profiles = self._profiles(staged)
+                if not profiles:
+                    raise ValueError("The backup contains no profiles.")
+            with self._open() as live:
+                staged.backup(live)
+            self._generation += 1
+            return profiles
+
+
+@dataclass(frozen=True)
+class ProfileData:
+    _database: Database
+    profile_id: int
+    _generation: int
+
+    def _query(self, sql: str, *params: object) -> list[tuple]:
+        with self._database._open() as conn, conn:
+            if self._generation != self._database._generation:
+                raise ValueError("The database was restored. Select a profile again.")
+            return conn.execute(sql, (self.profile_id, *params)).fetchall()
+
+    def list_addons(self) -> list[Addon]:
+        rows = self._query(
+            "SELECT id, url, manifest_json, position, enabled FROM addons "
+            "WHERE profile_id = ? ORDER BY position, id"
+        )
+        return [Addon(id_, url, manifest, position, bool(enabled))
+                for id_, url, manifest, position, enabled in rows]
+
+    def put_addon(self, url: str, manifest_json: str | None, position: int,
+                  enabled: bool = True) -> None:
+        self._query("""
+            INSERT INTO addons (profile_id, url, manifest_json, position, enabled)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT (profile_id, url) DO UPDATE SET
+            manifest_json = excluded.manifest_json, position = excluded.position,
+            enabled = excluded.enabled
+        """, url, manifest_json, position, enabled)
+
+    def delete_addon(self, url: str) -> None:
+        self._query("DELETE FROM addons WHERE profile_id = ? AND url = ?", url)
+
+    def list_progress(self) -> list[Progress]:
+        rows = self._query(
+            "SELECT type, meta_id, video_id, position_s, duration_s, watched, updated_at "
+            "FROM progress WHERE profile_id = ? ORDER BY updated_at DESC, type, meta_id, video_id"
+        )
+        return [Progress(type_, meta, video, pos, duration, bool(watched), updated)
+                for type_, meta, video, pos, duration, watched, updated in rows]
+
+    def put_progress(self, progress: Progress) -> None:
+        self._query("""
+            INSERT INTO progress
+            (profile_id, type, meta_id, video_id, position_s, duration_s, watched, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (profile_id, type, meta_id, video_id) DO UPDATE SET
+            position_s = excluded.position_s, duration_s = excluded.duration_s,
+            watched = excluded.watched, updated_at = excluded.updated_at
+        """, *astuple(progress))
+
+    def delete_progress(self, type_: str, meta_id: str, video_id: str = "") -> None:
+        self._query("DELETE FROM progress WHERE profile_id = ? AND type = ? "
+                    "AND meta_id = ? AND video_id = ?", type_, meta_id, video_id)
+
+    def list_library(self) -> list[LibraryItem]:
+        return [LibraryItem(*row) for row in self._query(
+            "SELECT type, meta_id, meta_json, added_at FROM library "
+            "WHERE profile_id = ? ORDER BY added_at DESC, type, meta_id"
+        )]
+
+    def put_library(self, type_: str, meta_id: str, meta_json: str) -> None:
+        self._query("""
+            INSERT INTO library (profile_id, type, meta_id, meta_json) VALUES (?, ?, ?, ?)
+            ON CONFLICT (profile_id, type, meta_id) DO UPDATE SET meta_json = excluded.meta_json
+        """, type_, meta_id, meta_json)
+
+    def delete_library(self, type_: str, meta_id: str) -> None:
+        self._query("DELETE FROM library WHERE profile_id = ? AND type = ? AND meta_id = ?",
+                    type_, meta_id)
+
+    def get_setting(self, key: str, default: object = None) -> object:
+        rows = self._query("SELECT value FROM settings WHERE profile_id = ? AND key = ?", key)
+        return json.loads(rows[0][0]) if rows else default
+
+    def set_setting(self, key: str, value: object) -> None:
+        self._query("""
+            INSERT INTO settings (profile_id, key, value) VALUES (?, ?, ?)
+            ON CONFLICT (profile_id, key) DO UPDATE SET value = excluded.value
+        """, key, json.dumps(value))
+
+    def get_trakt_auth(self) -> TraktAuth | None:
+        rows = self._query(
+            "SELECT access_token, refresh_token, expires_at, username "
+            "FROM trakt_auth WHERE profile_id = ?"
+        )
+        return TraktAuth(*rows[0]) if rows else None
+
+    def set_trakt_auth(self, auth: TraktAuth | None) -> None:
+        if auth is None:
+            self._query("DELETE FROM trakt_auth WHERE profile_id = ?")
+        else:
+            self._query("""
+                INSERT INTO trakt_auth (profile_id, access_token, refresh_token, expires_at, username)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT (profile_id) DO UPDATE SET
+                access_token = excluded.access_token, refresh_token = excluded.refresh_token,
+                expires_at = excluded.expires_at, username = excluded.username
+            """, *astuple(auth))

@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -80,5 +80,8 @@ update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.2.0-1
+- Add profile-scoped SQLite storage, profile management, and database backups
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.1.0-1
 - Initial remote-first application shell

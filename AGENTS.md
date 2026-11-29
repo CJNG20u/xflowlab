@@ -122,6 +122,8 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - `settings(profile_id, key, value)`
 - `trakt_auth(profile_id, access_token, refresh_token, expires_at, username)`
 - Everything is per profile. A default profile is created on first run.
+- Capture the active `ProfileData` handle before queuing background work. A profile switch gives
+  the UI a new handle. A restore invalidates existing handles and reselects the profile.
 - Versioned migrations (`PRAGMA user_version`); backup/restore of the DB from Settings.
 
 ## Trakt (`src/trakt.py`)
