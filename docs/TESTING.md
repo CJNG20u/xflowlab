@@ -1,3 +1,17 @@
+# xCinemaLab 1.4.0 player HUD
+
+- [ ] Start a stream. Press OK: playback pauses and the HUD appears (title, episode, seek bar,
+  times, actions). OK on the seek bar resumes; the HUD hides after 4 s of no keys.
+- [ ] With the HUD hidden, Left/Right seek 10 s; hold one to speed up to 30 s and 60 s steps.
+  Up/Down jump 60 s.
+- [ ] HUD → Audio / Subtitles switch tracks; Aspect cycles Auto, 16:9, 4:3, 2.35:1 and Fill.
+- [ ] Series: HUD → Episodes lists every episode with the current one marked; choosing another
+  opens its streams with the same addon preselected. HUD → Streams returns to the stream list;
+  picking another stream resumes at the same position.
+- [ ] A file with chapter markers (anime with OP/ED, Blu-ray rips with "Intro"/"Credits") shows
+  Skip intro / Skip credits during that chapter; OK on it jumps past.
+- [ ] Back closes an open menu, then the HUD, then stops playback.
+
 # xCinemaLab 1.3.0 details and stream picker
 
 - [ ] Open a movie: the backdrop banner fills the width with the logo/title over a dark fade.

@@ -603,19 +603,39 @@ class CinemaWindow(Adw.ApplicationWindow):
             position, watched, alang, slang, sub_scale, next_enabled = settings
             next_id = self.details.next_episode(request.video_id) if self.details else None
 
-            def advance() -> None:
-                if next_id is None:
-                    return
+            def play_episode(video_id: str) -> None:
                 self.stop_playback()
-                self.nav.pop()
-                self.request_playback(Playback(request.type, request.meta_id, next_id, 0),
+                if self.section() == "Streams":
+                    self.nav.pop()
+                self.request_playback(Playback(request.type, request.meta_id, video_id, 0),
                                       preferred_addon=addon_id)
+
+            def advance() -> None:
+                if next_id is not None:
+                    play_episode(next_id)
+
+            details = self.details
+            episodes: list[tuple[str, str]] = []
+            heading = title(details.meta) if details is not None else ""
+            subheading = ""
+            if details is not None:
+                for season, videos in details.seasons.items():
+                    for video in videos:
+                        number = episode_number(video, "episode")
+                        name = str(video.get("title") or video.get("name") or "").strip()
+                        code = f"S{season:02d}E{number:02d}"
+                        episodes.append((video["id"], f"{code} · {name}" if name else code))
+                        if video["id"] == request.video_id:
+                            subheading = episodes[-1][1]
 
             try:
                 view = PlaybackView(request, save, fail,
                                     advance if next_enabled and next_id else None,
                                     self.show_popover,
-                                    lambda event, item: self.trakt.event(profile, event, item))
+                                    lambda event, item: self.trakt.event(profile, event, item),
+                                    heading=heading, subheading=subheading,
+                                    episodes=episodes if request.type == "series" else None,
+                                    play_episode=play_episode, switch_stream=self.stop_playback)
                 self.playback = view
                 self.player_stop = self.stop_playback
                 page = Adw.NavigationPage.new(view, "Playback")
@@ -1429,6 +1449,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         return False
 
     def handle_back(self) -> None:
+        if (self.playback is not None and self.popover is None and self.dialog is None
+                and self.playback.hide_hud()):
+            self.reset_exit()
+            return
         pop = self.popover
         section = self.section()
         adjustment = self.home.scroll.get_vadjustment() if section == "Home" and self.home else None

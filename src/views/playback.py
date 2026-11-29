@@ -9,9 +9,13 @@ from time import monotonic
 from gi.repository import GLib, Gtk
 
 from ..db import Progress
-from ..remote_input import Action
+from ..playback_logic import Scrubber, format_time, skip_target
+from ..remote_input import Action, iter_popovers
 from .details import Playback
 from .streams import Stream
+
+HUD_TIMEOUT_S = 4
+ASPECTS = ("Auto", "16:9", "4:3", "2.35:1", "Fill")
 
 SEEKS = {Action.DPAD_LEFT: -10, Action.DPAD_RIGHT: 10,
          Action.DPAD_UP: 60, Action.DPAD_DOWN: -60}
@@ -21,7 +25,11 @@ class PlaybackView(Gtk.Overlay):
     def __init__(self, request: Playback, save: Callable[[Progress], None],
                  failed: Callable[[str], None], next_episode: Callable[[], None] | None,
                  show_menu: Callable[[Gtk.Widget, Gtk.Widget, Gtk.Widget], None],
-                 scrobble: Callable[[str, Progress], None] | None = None) -> None:
+                 scrobble: Callable[[str, Progress], None] | None = None, *,
+                 heading: str = "", subheading: str = "",
+                 episodes: list[tuple[str, str]] | None = None,
+                 play_episode: Callable[[str], None] | None = None,
+                 switch_stream: Callable[[], None] | None = None) -> None:
         super().__init__(focusable=True)
         self.add_css_class("playback")
         from ..player import Player
@@ -61,6 +69,196 @@ class PlaybackView(Gtk.Overlay):
         self.player.connect("codec-missing", lambda _, codec:
                             self.on_error(f"No working decoder for {codec}."))
         self.player.connect("eof", self.on_end)
+        self.episodes = episodes or []
+        self.play_episode = play_episode
+        self.switch_stream = switch_stream
+        self.scrubber = Scrubber()
+        self.hud_timer = self.clock_timer = 0
+        self.skip_seek: float | None = None
+        self.build_hud(heading, subheading)
+
+    # -- HUD ----------------------------------------------------------------- #
+
+    def build_hud(self, heading: str, subheading: str) -> None:
+        self.hud = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, visible=False,
+                           valign=Gtk.Align.END, hexpand=True)
+        self.hud.add_css_class("player-hud")
+        self.add_overlay(self.hud)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        name = Gtk.Label(label=heading, xalign=0)
+        name.add_css_class("row-title")
+        titles.append(name)
+        if subheading:
+            line = Gtk.Label(label=subheading, xalign=0)
+            line.add_css_class("secondary")
+            titles.append(line)
+        self.hud.append(titles)
+        self.seekbar = Gtk.Button()
+        self.seekbar.add_css_class("seekbar")
+        bar = Gtk.Box(spacing=14)
+        self.elapsed = Gtk.Label(label="0:00")
+        self.progress = Gtk.ProgressBar(hexpand=True, valign=Gtk.Align.CENTER)
+        self.remaining = Gtk.Label(label="--:--")
+        for widget in (self.elapsed, self.progress, self.remaining):
+            bar.append(widget)
+        self.seekbar.set_child(bar)
+        self.seekbar.update_property([Gtk.AccessibleProperty.LABEL], ["Seek"])
+        self.seekbar.connect("clicked", lambda _: self.toggle_pause())
+        self.hud.append(self.seekbar)
+        self.actions = Gtk.Box(spacing=10)
+        self.hud.append(self.actions)
+        self.action_buttons: list[Gtk.Button] = []
+        self.play_pause = self.action("Pause", self.toggle_pause)
+        self.action("Audio", lambda: self.open_tracks(("audio",)))
+        self.action("Subtitles", lambda: self.open_tracks(("sub",)))
+        self.aspect_button = self.action("Aspect · Auto", self.open_aspect)
+        if self.episodes and self.play_episode is not None:
+            self.action("Episodes", self.open_episodes)
+        if self.switch_stream is not None:
+            self.action("Streams", self.switch_stream)
+        self.skip_button = Gtk.Button(label="Skip intro", visible=False,
+                                      halign=Gtk.Align.END, valign=Gtk.Align.END,
+                                      margin_end=40, margin_bottom=40)
+        self.skip_button.add_css_class("suggested-action")
+        self.skip_button.connect("clicked", lambda _: self.skip())
+        self.add_overlay(self.skip_button)
+
+    def action(self, label: str, callback: Callable[[], None]) -> Gtk.Button:
+        button = Gtk.Button(label=label)
+        button.connect("clicked", lambda _: callback())
+        self.actions.append(button)
+        self.action_buttons.append(button)
+        return button
+
+    @property
+    def hud_visible(self) -> bool:
+        return self.hud.get_visible()
+
+    def show_hud(self, focus: Gtk.Widget | None = None) -> None:
+        if self.closed:
+            return
+        self.hud.set_visible(True)
+        self.update_hud()
+        (focus or self.seekbar).grab_focus()
+        self.touch_hud()
+        if not self.clock_timer:
+            self.clock_timer = GLib.timeout_add(500, self.clock)
+
+    def touch_hud(self) -> None:
+        """Restart the auto-hide countdown (any key while the HUD is up)."""
+        self.clear_timer("hud_timer")
+        if not self.player.is_paused():
+            self.hud_timer = GLib.timeout_add_seconds(HUD_TIMEOUT_S, self.auto_hide)
+
+    def auto_hide(self) -> bool:
+        self.hud_timer = 0
+        if any(pop.get_visible() for pop in iter_popovers(self)):
+            self.touch_hud()  # keep the HUD while a track/aspect/episode menu is open
+        else:
+            self.hide_hud()
+        return GLib.SOURCE_REMOVE
+
+    def hide_hud(self) -> bool:
+        """Returns True if the HUD was showing (so Back only closes it)."""
+        if not self.hud.get_visible():
+            return False
+        self.hud.set_visible(False)
+        self.clear_timer("hud_timer")
+        self.grab_focus()
+        return True
+
+    def clock(self) -> bool:
+        if self.closed:
+            self.clock_timer = 0
+            return GLib.SOURCE_REMOVE
+        self.update_hud()
+        self.update_skip()
+        return GLib.SOURCE_CONTINUE
+
+    def update_hud(self) -> None:
+        pos, duration = self.player.time_pos(), self.player.duration()
+        self.elapsed.set_label(format_time(pos))
+        if duration and pos is not None and duration > 0:
+            self.progress.set_fraction(max(0.0, min(1.0, pos / duration)))
+            self.remaining.set_label("-" + format_time(max(0.0, duration - pos)))
+        self.play_pause.set_label("Play" if self.player.is_paused() else "Pause")
+
+    def update_skip(self) -> None:
+        target = None
+        if self.started and not self.ended:
+            target = skip_target(self.player.chapters(), self.player.time_pos(),
+                                 self.player.duration())
+        if target is None:
+            if self.skip_button.get_visible():
+                had_focus = self.skip_button.has_focus()
+                self.skip_button.set_visible(False)
+                self.skip_seek = None
+                if had_focus:
+                    self.grab_focus()
+            return
+        label, seek = target
+        self.skip_seek = seek
+        self.skip_button.set_label(label)
+        if not self.skip_button.get_visible():
+            self.skip_button.set_visible(True)
+            if not self.hud_visible and not self.prompt.get_visible():
+                self.skip_button.grab_focus()
+
+    def skip(self) -> None:
+        if self.skip_seek is not None:
+            self.player.seek_absolute(self.skip_seek)
+            self.show_osd(self.skip_button.get_label().replace("Skip", "Skipped"))
+        self.skip_button.set_visible(False)
+        self.skip_seek = None
+        self.grab_focus()
+
+    def toggle_pause(self) -> None:
+        paused = self.player.toggle_pause()
+        self.send_scrobble("pause" if paused else "start", self.snapshot(persist=paused))
+        self.play_pause.set_label("Play" if paused else "Pause")
+        if self.hud_visible:
+            self.touch_hud()
+        else:
+            self.show_osd("Paused" if paused else "Playing")
+
+    def open_aspect(self) -> None:
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        current = self.aspect_button.get_label().removeprefix("Aspect · ")
+        first = None
+        for mode in ASPECTS:
+            button = Gtk.Button(label=f"✓ {mode}" if mode == current else mode)
+            button.connect("clicked", self.choose_aspect, mode)
+            body.append(button)
+            if first is None or mode == current:
+                first = button
+        self.show_menu(self.aspect_button, body, first)
+
+    def choose_aspect(self, button: Gtk.Button, mode: str) -> None:
+        self.player.set_aspect(mode)
+        self.aspect_button.set_label(f"Aspect · {mode}")
+        button.get_ancestor(Gtk.Popover).popdown()
+
+    def open_episodes(self) -> None:
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        first = None
+        for video_id, name in self.episodes:
+            current = video_id == self.request.video_id
+            button = Gtk.Button(label=f"▶ {name}" if current else name)
+            button.connect("clicked", self.choose_episode, video_id)
+            body.append(button)
+            if first is None or current:
+                first = button
+        scroll = Gtk.ScrolledWindow(propagate_natural_height=True, max_content_height=480,
+                                    min_content_width=420)
+        scroll.set_child(Gtk.Viewport(child=body, scroll_to_focus=True))
+        anchor = next(button for button in self.action_buttons
+                      if button.get_label() == "Episodes")
+        self.show_menu(anchor, scroll, first)
+
+    def choose_episode(self, button: Gtk.Button, video_id: str) -> None:
+        button.get_ancestor(Gtk.Popover).popdown()
+        if video_id != self.request.video_id and self.play_episode is not None:
+            self.play_episode(video_id)
 
     def start(self, stream: Stream, position: float, watched: bool,
               alang: str, slang: str, sub_scale: float = 1.0) -> None:
@@ -79,6 +277,8 @@ class PlaybackView(Gtk.Overlay):
         self.osd.set_visible(False)
         self.send_scrobble("start", self.snapshot(persist=False))
         self.progress_timer = GLib.timeout_add(5000, self.tick)
+        if not self.clock_timer:
+            self.clock_timer = GLib.timeout_add(500, self.clock)
 
     def snapshot(self, *, ended: bool = False, persist: bool = True) -> Progress | None:
         if not self.started:
@@ -169,23 +369,71 @@ class PlaybackView(Gtk.Overlay):
                 focus.emit("clicked")
             elif action in SEEKS:
                 (self.stay if action == Action.DPAD_RIGHT else self.next_button).grab_focus()
-        elif self.started and not self.ended:
+            return True
+        if not self.started or self.ended:
+            return True
+        if self.hud_visible:
+            return self.hud_action(action, focus)
+        if focus is self.skip_button and self.skip_button.get_visible():
             if action == Action.OK_SHORT:
-                paused = self.player.toggle_pause()
-                self.send_scrobble("pause" if paused else "start", self.snapshot(persist=paused))
-                self.show_osd("Paused" if paused else "Playing")
-            elif action in SEEKS:
-                seconds = SEEKS[action]
-                self.player.seek(seconds)
-                self.show_osd(f"{seconds:+d} s")
-            elif action == Action.OK_LONG:
-                self.open_tracks()
+                self.skip()
+                return True
+            if action in (Action.DPAD_UP, Action.DPAD_DOWN):
+                self.grab_focus()  # move off the skip button; the next press seeks
+                return True
+        if action == Action.OK_SHORT:
+            self.toggle_pause()
+            self.show_hud()
+        elif action in (Action.DPAD_LEFT, Action.DPAD_RIGHT):
+            self.seek_step(1 if action == Action.DPAD_RIGHT else -1)
+        elif action in SEEKS:
+            seconds = SEEKS[action]
+            self.player.seek(seconds)
+            self.show_osd(f"{seconds:+d} s")
+        elif action == Action.OK_LONG:
+            self.open_tracks()
         return True
 
-    def open_tracks(self) -> None:
+    def seek_step(self, direction: int) -> None:
+        seconds = self.scrubber.step(monotonic(), direction)
+        self.player.seek(seconds)
+        if self.hud_visible:
+            self.update_hud()
+        else:
+            self.show_osd(f"{seconds:+d} s")
+
+    def hud_action(self, action: Action, focus: Gtk.Widget | None) -> bool:
+        self.touch_hud()
+        if focus is self.seekbar or focus not in self.action_buttons:
+            if action in (Action.DPAD_LEFT, Action.DPAD_RIGHT):
+                self.seek_step(1 if action == Action.DPAD_RIGHT else -1)
+            elif action == Action.DPAD_DOWN:
+                self.action_buttons[0].grab_focus()
+            elif action == Action.DPAD_UP:
+                self.player.seek(60)
+                self.update_hud()
+            elif action == Action.OK_SHORT:
+                self.toggle_pause()
+            elif action == Action.OK_LONG:
+                self.open_tracks()
+            return True
+        index = self.action_buttons.index(focus)
+        if action == Action.DPAD_LEFT:
+            self.action_buttons[max(0, index - 1)].grab_focus()
+        elif action == Action.DPAD_RIGHT:
+            self.action_buttons[min(len(self.action_buttons) - 1, index + 1)].grab_focus()
+        elif action == Action.DPAD_UP:
+            self.seekbar.grab_focus()
+        elif action == Action.OK_SHORT:
+            focus.emit("clicked")
+        return True
+
+    def open_tracks(self, kinds: tuple[str, ...] = ("audio", "sub")) -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         first = None
         for kind, heading in (("audio", "Audio"), ("sub", "Subtitles")):
+            if kind not in kinds:
+                continue
             body.append(Gtk.Label(label=heading, xalign=0))
             tracks: list[tuple[int | str, str, bool]] = self.player.tracks(kind)
             if kind == "sub":
@@ -200,7 +448,9 @@ class PlaybackView(Gtk.Overlay):
         scroll = Gtk.ScrolledWindow(propagate_natural_height=True, max_content_height=420,
                                     min_content_width=300)
         scroll.set_child(Gtk.Viewport(child=body, scroll_to_focus=True))
-        self.show_menu(self, scroll, first)
+        anchor = self.action_buttons[1 if kinds == ("audio",) else 2] \
+            if self.hud_visible and len(kinds) == 1 else self
+        self.show_menu(anchor, scroll, first)
 
     def choose_track(self, button: Gtk.Button, kind: str, track_id: int | str) -> None:
         self.player.select_track(kind, track_id)
@@ -210,7 +460,8 @@ class PlaybackView(Gtk.Overlay):
         if self.closed:
             return
         self.closed = True
-        for name in ("progress_timer", "osd_timer", "countdown_timer"):
+        for name in ("progress_timer", "osd_timer", "countdown_timer", "hud_timer",
+                     "clock_timer"):
             self.clear_timer(name)
         try:
             if not self.ended:

@@ -276,6 +276,26 @@ class Player(Gtk.GLArea):
         except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError) as e:
             log.warning("could not apply player settings: %s", e)
 
+    ASPECTS = {"Auto": ("no", 0.0), "16:9": ("16:9", 0.0), "4:3": ("4:3", 0.0),
+               "2.35:1": ("2.35:1", 0.0), "Fill": ("no", 1.0)}
+
+    def set_aspect(self, mode: str) -> None:
+        """Aspect override and pan-and-scan ("Fill" crops the bars away)."""
+        aspect, panscan = self.ASPECTS.get(mode, self.ASPECTS["Auto"])
+        try:
+            self.mpv["video-aspect-override"] = aspect
+            self.mpv["panscan"] = panscan
+        except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError) as e:
+            log.warning("could not set aspect: %s", e)
+
+    def chapters(self) -> list[tuple[float, str]]:
+        """(start time, title) for every chapter of the current file."""
+        result = []
+        for chapter in self._prop("chapter-list") or []:
+            if isinstance(chapter, dict) and isinstance(chapter.get("time"), (int, float)):
+                result.append((float(chapter["time"]), str(chapter.get("title") or "")))
+        return result
+
     def seek_absolute(self, seconds: float) -> None:
         try:
             self.mpv.seek(seconds, reference="absolute", precision="keyframes")

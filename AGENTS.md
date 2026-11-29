@@ -54,6 +54,7 @@ src/
   db.py                 Schema, migrations, typed helpers
   home_rows.py          Per-profile Home row order and visibility (pure logic)
   stream_badges.py      Resolution/HDR/audio/codec/size/cached badges parsed from stream text
+  playback_logic.py     Chapter skips, time labels and scrub acceleration (pure logic)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -153,8 +154,16 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - Reuse `src/player.py`. Start position from saved progress; audio/sub language from settings
   (`alang`, `slang`); `http-header-fields` from the stream's behaviorHints.
 - While playing, every 5 s save `time-pos`/`duration` to `progress`; on stop save again,
-  mark watched at ≥ 90 %. Remote: OK = pause/show OSD, Left/Right = ±10 s, Up/Down = ±60 s,
-  OK long = audio/subtitle track menu, Back = stop.
+  mark watched at ≥ 90 %.
+- HUD hidden: OK = pause + show HUD, Left/Right = seek (holding speeds up 10 → 30 → 60 s),
+  Up/Down = ±60 s, OK long = audio/subtitle menu, Back = stop.
+- HUD (auto-hides after 4 s unless paused or a menu is open): title + episode line, seek bar
+  (focused: Left/Right scrub, Up +60 s, Down to actions, OK play/pause), elapsed/remaining, and
+  actions Play/Pause, Audio, Subtitles, Aspect (Auto/16:9/4:3/2.35:1/Fill via mpv
+  `video-aspect-override` and `panscan`), Episodes (series) and Streams (back to the picker,
+  position is kept through saved progress). Back hides the HUD before stopping playback.
+- Skip intro / Skip credits: chapters titled Intro/Opening/OP/Recap or Credits/Ending/ED show a
+  focusable button for the rest of that chapter (`src/playback_logic.py`).
 - Series: at the end, offer "Next episode" with a 10 s countdown (setting, default on).
 
 ## Data model (SQLite, `src/db.py`)

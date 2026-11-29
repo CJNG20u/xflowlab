@@ -132,6 +132,14 @@ def themed_css(appearance: Appearance) -> str:
         .hero-hint {{ font-size: 18px; }}
         button.pill {{ border-radius: 999px; padding: 8px 18px; }}
         .stream-card {{ padding: 14px 18px; }}
+        .player-hud {{ padding: 28px 40px 32px 40px;
+                       background-image: linear-gradient(to top, alpha(black, 0.85) 0%,
+                                                         alpha(black, 0) 100%); }}
+        .player-hud button {{ background-color: alpha(@card, 0.85); }}
+        .player-hud button:focus {{ background-color: @focus_bg; }}
+        .seekbar {{ padding: 10px 16px; }}
+        .seekbar progressbar trough, .seekbar progressbar progress {{ min-height: 8px; }}
+        .seekbar progressbar progress {{ background-color: @accent; }}
         .badge {{ font-size: 16px; font-weight: bold; padding: 2px 10px; border-radius: 6px;
                   background-color: alpha(@accent, 0.22); color: @text_primary; }}
         {motion}
