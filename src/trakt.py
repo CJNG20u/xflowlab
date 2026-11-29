@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import requests
 
+from .app_info import VERSION
 from .db import ProfileData, Progress, TraktAuth
 
 try:
@@ -105,7 +106,7 @@ class TraktClient:
         if not self.configured:
             raise TraktError("Trakt is not configured in this build")
         headers = {"trakt-api-version": "2", "trakt-api-key": self.client_id,
-                   "Content-Type": "application/json"}
+                   "Content-Type": "application/json", "User-Agent": f"xCinemaLab/{VERSION}"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
