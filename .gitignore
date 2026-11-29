@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+.venv/
+build/
+RPMBUILD/
+dist/
+src/build_config.py
+dist/

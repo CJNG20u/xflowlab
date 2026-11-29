@@ -1,0 +1,161 @@
+# xCinemaLab (repo `xlab-cinema`) — agent guide
+
+A remote-first, Nuvio/Stremio-style movies & series app for a Linux HTPC (Fedora KDE / Plasma
+Bigscreen), shipped as a native **noarch RPM**. It browses catalogs and finds streams through
+**Stremio addons**, plays them in an **embedded libmpv** player, and syncs history / progress /
+watchlist with **Trakt**. No account server: all data is local, Trakt is the only sync.
+
+It is the sibling of **xStreamLab** (`CJNG20u/xlab-tv`, IPTV player) and must feel and be built
+the same way. The modules copied from xStreamLab into this repo (see "Seeded from xStreamLab")
+are proven on the real HTPC and remote — reuse and adapt them, do not rewrite them.
+
+Read this whole file before every task. Keep it up to date when you change architecture.
+
+## Stack (do not change without being asked)
+
+| Layer | Choice |
+|---|---|
+| Language | Python ≥ 3.10, standard library first |
+| UI | GTK 4 + libadwaita via PyGObject (`python3-gobject`) |
+| Playback | libmpv embedded in a `Gtk.GLArea` through `python-mpv` (vendored wheel, as in xStreamLab) |
+| Remote input | `src/remote_input.py` (keyboard, USB/BT IR/RF remotes, HDMI-CEC via libcec) |
+| HTTP | `requests` with a shared `Session`, run off the UI thread |
+| Storage | SQLite (`sqlite3`), one DB in `$XDG_DATA_HOME/xcinemalab/` |
+| Packaging | `xcinemalab.spec` + `packaging/build-rpm.sh` in `fedora:latest`; GitHub Actions release |
+
+Never block the GTK main loop: network and disk work go to a worker thread
+(`concurrent.futures.ThreadPoolExecutor`) and results come back with `GLib.idle_add`.
+Target hardware is weak (i3 8th gen mini PC): lazy-load and cache poster images
+(`$XDG_CACHE_HOME/xcinemalab/images`, size-limited), keep rows lazy, no heavy animation.
+
+## Seeded from xStreamLab
+
+These files arrive in the first commit, copied from `CJNG20u/xlab-tv`:
+
+- `src/remote_input.py` — unified `Action` input (arrows, OK short/long, BACK, digits, CEC).
+- `src/player.py` — libmpv in `Gtk.GLArea` via the render API.
+- `src/display.py`, `src/theme.py` — fullscreen/display helpers and the 10-foot theme.
+- `packaging/` (launcher script, `.desktop`, icon, `build-rpm.sh`), `*.spec`, `.github/workflows/`.
+
+Rename everything from `xstreamlab` / xStreamLab to `xcinemalab` / xCinemaLab
+(app id `io.github.cjng20u.xcinemalab`). Strip IPTV-only parts (EPG, channels, recorder,
+multiview, Stalker/Xtream/M3U, timeshift) instead of carrying them along.
+
+## Folder layout
+
+```
+src/
+  main.py               Adw.Application entry, logging, single instance
+  window.py             Main window: sidebar + Adw.NavigationView page stack, back handling
+  remote_input.py       (seeded)
+  player.py             (seeded) + progress/scrobble hooks
+  display.py, theme.py  (seeded)
+  db.py                 Schema, migrations, typed helpers
+  addons.py             Stremio addon client
+  trakt.py              Trakt device auth, sync, scrobble
+  images.py             Async poster/backdrop loader + disk cache
+  views/
+    home.py             Rows (Continue Watching, Trakt Watchlist, addon catalogs)
+    details.py          Movie / series details, seasons, episodes
+    streams.py          Stream picker
+    search.py           On-screen keyboard + results
+    library.py          My Library grid
+    settings.py         Addons, profiles, Trakt, player, about
+    profiles.py         Profile picker
+    common.py           PosterCard, Row, focus helpers, toasts, error/empty states
+packaging/              launcher, desktop file, icon, build-rpm.sh
+xcinemalab.spec
+tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + navigation
+```
+
+## 10-foot UI and remote rules (core requirement)
+
+- Everything is reachable with **arrows + OK + Back**. Mouse works but is never required.
+- One clearly visible focused widget at all times. Every page sets initial focus when shown and
+  restores the last focused widget when you return to it.
+- **Back** comes from `remote_input.Action.BACK` (keyboard Escape/BackSpace when no entry is
+  focused, XF86Back, CEC Back). Never handle raw keys for Back in views.
+- Back order: close the open popover/dialog → if the player is showing, stop it and return to the
+  page you came from → pop the navigation stack → on Home: toast "Press Back again to exit",
+  a second Back within 2 s quits the app.
+- OK long-press (`OK_LONG`) opens a context menu on posters (Add/Remove Library, Mark watched).
+- Window starts fullscreen; minimum text size per `theme.py`; posters 2:3; 5 % safe-area padding.
+
+## Stremio addon protocol (what to implement in `src/addons.py`)
+
+An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json`
+(`stremio://` URLs become `https://`).
+
+- `GET {base}/manifest.json` → `{ id, name, version, resources, types, catalogs, idPrefixes? }`.
+  `resources` items are strings or `{ name, types, idPrefixes }`.
+- `GET {base}/catalog/{type}/{catalogId}.json`; with extras
+  `GET {base}/catalog/{type}/{catalogId}/{extra}.json`, extra = `search=…&skip=…&genre=…`
+  (values URL-encoded) → `{ metas: [...] }`.
+- `GET {base}/meta/{type}/{id}.json` → `{ meta }`; series have `videos[]` with `season`,
+  `episode`, `id` like `tt123:1:2`.
+- `GET {base}/stream/{type}/{id}.json` → `{ streams: [...] }`; a stream has one of `url`, `ytId`,
+  `infoHash` (+`fileIdx`), `externalUrl`, plus `name`, `title`/`description`, `behaviorHints`
+  (`proxyHeaders.request` → pass as mpv `http-header-fields`).
+- Ask every enabled addon that declares the resource for the type and matching `idPrefixes`,
+  in parallel; show results as they arrive in addon order, labelled with the addon name.
+- **Cinemeta** (`https://v3-cinemeta.strem.io/manifest.json`) is installed by default.
+- V1 plays `url` streams (and `ytId` via mpv's yt-dlp hook if yt-dlp is installed). `infoHash`
+  streams are listed but disabled with "Torrent – needs a debrid addon". No torrent engine.
+- 10 s timeout per request; cache responses in memory (catalogs 30 min, meta 6 h, streams 5 min).
+  One slow or broken addon must never block a page.
+
+## Player
+
+- Reuse `src/player.py`. Start position from saved progress; audio/sub language from settings
+  (`alang`, `slang`); `http-header-fields` from the stream's behaviorHints.
+- While playing, every 5 s save `time-pos`/`duration` to `progress`; on stop save again,
+  mark watched at ≥ 90 %. Remote: OK = pause/show OSD, Left/Right = ±10 s, Up/Down = ±60 s,
+  OK long = audio/subtitle track menu, Back = stop.
+- Series: at the end, offer "Next episode" with a 10 s countdown (setting, default on).
+
+## Data model (SQLite, `src/db.py`)
+
+- `profiles(id, name, color, created_at)`
+- `addons(id, profile_id, url, manifest_json, position, enabled)`
+- `progress(profile_id, type, meta_id, video_id, position_s, duration_s, watched, updated_at)`
+- `library(profile_id, type, meta_id, meta_json, added_at)`
+- `settings(profile_id, key, value)`
+- `trakt_auth(profile_id, access_token, refresh_token, expires_at, username)`
+- Everything is per profile. A default profile is created on first run.
+- Versioned migrations (`PRAGMA user_version`); backup/restore of the DB from Settings.
+
+## Trakt (`src/trakt.py`)
+
+- **OAuth device flow** (no redirect URI): `POST /oauth/device/code` → show `user_code`,
+  `verification_url` and a QR code → poll `POST /oauth/device/token` every `interval` s until
+  approved/expired. Refresh tokens automatically before expiry.
+- Client ID/secret: environment `TRAKT_CLIENT_ID` / `TRAKT_CLIENT_SECRET` at **build time**
+  (GitHub secrets). `build-rpm.sh` writes them into `src/build_config.py`, which is git-ignored.
+  If empty, Settings shows "Trakt is not configured in this build" and the app works without it.
+  Never commit keys.
+- Headers: `trakt-api-version: 2`, `trakt-api-key: <client id>`.
+- Scrobble start / pause / stop with progress %.
+- On start and every 15 min: pull `/sync/playback` (Continue Watching), `/sync/watched/movies`,
+  `/sync/watched/shows`, `/sync/watchlist`. Newer timestamp wins when merging with local progress.
+- Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`.
+
+## Packaging and release
+
+- `xcinemalab.spec`, `BuildArch: noarch`. Requires: `python3`, `python3-gobject`, `gtk4`,
+  `libadwaita`, `mpv-libs`, `python3-requests`, `libcec`, `hicolor-icon-theme`;
+  Recommends: `yt-dlp`. Vendored `python-mpv` wheel exactly as xStreamLab does.
+- `packaging/build-rpm.sh` runs in `fedora:latest` with the repo at `/src` and writes `dist/`.
+- `.github/workflows/release.yml`: on tag `v*` build and publish the release with both the versioned
+  RPM and a fixed-name copy `xcinemalab.noarch.rpm`, so this always works on the HTPC:
+  `sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xcinemalab.noarch.rpm`
+- `.github/workflows/tests.yml`: pytest on every push to main.
+
+## Coding rules
+
+- Type hints everywhere; `ruff` clean; small modules; no new dependencies without a reason in the
+  commit message (prefer what Fedora ships as RPMs).
+- Every network call shows loading, empty and error states with a focusable **Retry**.
+- Log to `$XDG_STATE_HOME/xcinemalab/xcinemalab.log`; `--debug` flag for verbose logs.
+- Run `pytest` before committing. Commit and push straight to `main`; messages start with `M<n>:`.
+- Bump `Version:` in the spec and `pyproject.toml` together at the end of each milestone and add
+  what to test on the HTPC to `docs/TESTING.md`.
