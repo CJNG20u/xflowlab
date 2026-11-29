@@ -1,3 +1,15 @@
+# xCinemaLab 1.3.0 details and stream picker
+
+- [ ] Open a movie: the backdrop banner fills the width with the logo/title over a dark fade.
+  Play, Add to Library and Mark watched are reachable with the D-pad; Mark watched shows
+  "Watched" and the item leaves Continue Watching (and appears in Trakt history if signed in).
+- [ ] Open a series: episodes show air dates, watched marks and progress bars.
+- [ ] Streams: the left panel shows artwork and info; the right shows chips "All (n)" plus one per
+  addon. Up from the first card reaches the chips; Left/Right moves between chips. Pick an addon
+  chip, leave, open another title: the same chip is selected once that addon answers.
+- [ ] Stream cards show badges (4K / 1080p, HDR / Dolby Vision, Atmos / 5.1, HEVC, size, Cached)
+  and are ordered by addon then resolution. Torrent-only entries are greyed out.
+
 # xCinemaLab 1.2.0 hero, Discover and Home rows
 
 - [ ] On the TV (1080p), Home shows a hero above the rows. Move along a row: the hero follows the

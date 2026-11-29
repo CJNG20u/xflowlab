@@ -55,7 +55,8 @@ def text(value: object) -> str:
 
 class DetailsView(ScrollBody):
     def __init__(self, meta: Json, images: ImageLoader, play: Callable[[Playback], None],
-                 toggle_library: Callable[[], None], focus_ready: Callable[[], None]) -> None:
+                 toggle_library: Callable[[], None], focus_ready: Callable[[], None],
+                 mark_watched: Callable[[], None] | None = None) -> None:
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         super().__init__(self.body)
         self.meta = meta
@@ -89,6 +90,11 @@ class DetailsView(ScrollBody):
         self.library_button.set_sensitive(False)
         self.library_button.connect("clicked", lambda _: toggle_library())
         actions.append(self.library_button)
+        self.mark_button = Gtk.Button(label="Mark watched", visible=False)
+        if mark_watched is not None:
+            self.mark_button.connect("clicked", lambda _: mark_watched())
+        self.can_mark = mark_watched is not None
+        actions.append(self.mark_button)
         self.retry_button = Gtk.Button(label="Retry")
         self.retry_button.set_visible(False)
         actions.append(self.retry_button)
@@ -99,7 +105,8 @@ class DetailsView(ScrollBody):
         self.render_hero()
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
-        actions = [button for button in (self.play_button, self.library_button, self.retry_button)
+        actions = [button for button in (self.play_button, self.library_button,
+                                         self.mark_button, self.retry_button)
                    if button.get_visible() and button.get_sensitive()]
         return [row for row in [actions, list(self.season_buttons.values()),
                                 *([button] for button in self.episode_buttons)] if row]
@@ -110,18 +117,29 @@ class DetailsView(ScrollBody):
         meta = self.meta
         name = title(meta)
         backdrop = string(meta.get("background")) or string(meta.get("backdrop"))
+        top: Gtk.Box = self.hero
+        heading = label(name, "section-title")
         if backdrop:
-            art = picture(0, 235)
-            frame = Gtk.Overlay(child=Gtk.Box(height_request=235))
+            # Full-width banner; size comes only from the spacer so the image can't grow it.
+            frame = Gtk.Overlay(child=Gtk.Box(height_request=420, hexpand=True))
+            frame.add_css_class("hero")
+            frame.set_overflow(Gtk.Overflow.HIDDEN)
+            art = picture(-1, -1)
             frame.add_overlay(art)
+            fade = Gtk.Box(hexpand=True, vexpand=True, can_target=False)
+            fade.add_css_class("hero-fade")
+            frame.add_overlay(fade)
+            top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.END,
+                          margin_start=32, margin_bottom=24)
+            frame.add_overlay(top)
             self.hero.append(frame)
             self.images.show(art, backdrop, 1280, 720)
-        heading = label(name, "section-title")
+            heading.add_css_class("hero-title")
         if string(meta.get("logo")):
             logo = picture(240, 84, cover=False)
             logo.set_halign(Gtk.Align.START)
             logo.set_visible(False)
-            self.hero.append(logo)
+            top.append(logo)
 
             def logo_ready(*_: object) -> None:
                 logo.set_visible(True)
@@ -129,17 +147,18 @@ class DetailsView(ScrollBody):
 
             logo.connect("notify::paintable", logo_ready)
             self.images.show(logo, meta["logo"], 480, 168)
-        self.hero.append(heading)
+        top.append(heading)
         year = text(meta.get("releaseInfo")) or text(meta.get("year"))
         runtime = meta.get("runtime")
         duration = f"{runtime} min" if isinstance(runtime, (int, float)) else string(runtime)
         rating = text(meta.get("imdbRating")) or text(meta.get("rating"))
+        certification = text(meta.get("certification")) or text(meta.get("mpaa"))
         info = "  ·  ".join(filter(None, [
-            year, duration, names(meta.get("genres") or meta.get("genre")),
-            f"Rating {rating}" if rating else "",
+            year, duration, certification, names(meta.get("genres") or meta.get("genre")),
+            f"★ {rating}" if rating else "",
         ]))
         if info:
-            self.hero.append(label(info))
+            top.append(label(info))
         if description := string(meta.get("description")):
             self.hero.append(label(description))
         if cast := names(meta.get("cast") or meta.get("actors")):
@@ -174,7 +193,9 @@ class DetailsView(ScrollBody):
         self.progress = {item.video_id: item for item in progress}
         available = {video["id"] for videos in self.seasons.values() for video in videos}
         is_series = self.meta["type"] == "series"
-        self.watched_label.set_visible(not is_series and any(item.watched for item in progress))
+        watched = not is_series and any(item.watched for item in progress)
+        self.watched_label.set_visible(watched)
+        self.mark_button.set_visible(self.can_mark and not is_series and not watched)
         self.resume = next((item for item in progress if resumable(item)
                             and (not is_series or item.video_id in available)), None)
         self.play_button.set_label("Resume" if self.resume else "Play")
@@ -253,6 +274,9 @@ class DetailsView(ScrollBody):
         caption = f"Episode {number}" if number else "Episode"
         if name:
             caption += f" · {name}"
+        released = string(video.get("released"))[:10]
+        if len(released) == 10 and released[4] == "-":
+            caption += f" · {released}"
         if item and item.watched:
             caption += " · ✓ Watched"
         summary.get_first_child().set_label(caption)

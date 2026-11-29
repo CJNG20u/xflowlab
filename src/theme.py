@@ -131,5 +131,8 @@ def themed_css(appearance: Appearance) -> str:
         .hero-title {{ font-size: 44px; font-weight: bold; }}
         .hero-hint {{ font-size: 18px; }}
         button.pill {{ border-radius: 999px; padding: 8px 18px; }}
+        .stream-card {{ padding: 14px 18px; }}
+        .badge {{ font-size: 16px; font-weight: bold; padding: 2px 10px; border-radius: 6px;
+                  background-color: alpha(@accent, 0.22); color: @text_primary; }}
         {motion}
     """

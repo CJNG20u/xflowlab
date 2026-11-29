@@ -69,6 +69,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.home_dirty = True
         self.search: SearchView | None = None
         self.discover: DiscoverView | None = None
+        self.stream_chip = "All"
         self.window_height = 0
         self.tint_timer = 0
         self.tint_key = ""
@@ -239,6 +240,14 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.search.cancel()
         self.active_profile = self.database.for_profile(profile.id)
         self.load_appearance(self.active_profile)
+        self.stream_chip = "All"
+        active = self.active_profile
+
+        def chip_loaded(name: object) -> None:
+            self.stream_chip = name if isinstance(name, str) and name else "All"
+
+        self.submit_browse(active, lambda: True, lambda: active.get_setting("stream_chip", "All"),
+                           chip_loaded, lambda _: None)
         self.home_dirty = True
         self.last_focus.clear()
         self.prepare_home()
@@ -412,8 +421,31 @@ class CinemaWindow(Adw.ApplicationWindow):
 
             self.set_library(view.meta, not view.saved, done, failed)
 
+        def mark_watched() -> None:
+            progress = Progress(type_, item_id, "", 0, 0, True,
+                                datetime.now(timezone.utc).isoformat())
+            view.mark_button.set_sensitive(False)
+
+            def change() -> None:
+                profile.put_progress(progress)
+
+            def done(_: None) -> None:
+                view.mark_button.set_sensitive(True)
+                view.record_progress(progress)
+                self.trakt.mark(profile, progress)
+                self.refresh_continue_watching()
+                self.notify("Marked watched")
+                self.content_ready("Details")
+
+            def failed(error: str) -> None:
+                view.mark_button.set_sensitive(True)
+                self.notify(error)
+
+            self.submit_browse(profile, current, change, done, failed)
+
         view = DetailsView(card.meta, self.images, self.request_playback, toggle,
-                           lambda: self.content_ready("Details"))
+                           lambda: self.content_ready("Details"),
+                           mark_watched if type_ == "movie" else None)
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
@@ -503,14 +535,26 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.start_playback(profile, view, request, stream, addon_id)
 
         heading = f"Streams · {title(details.meta)}"
+        episode_line = ""
         for season, videos in details.seasons.items():
             episode = next((video for video in videos if video["id"] == request.video_id), None)
             if episode is not None:
                 number = episode_number(episode, "episode")
                 heading += f" · S{season:02d}E{number:02d}"
+                episode_line = f"S{season:02d}E{number:02d}"
+                name = str(episode.get("title") or episode.get("name") or "").strip()
+                if name:
+                    episode_line += f" · {name}"
                 break
+
+        def chip_changed(name: str) -> None:
+            self.stream_chip = name
+            self.worker.submit(lambda: profile.set_setting("stream_chip", name))
+
         view = StreamsView(heading, play, load, self.handle_back,
-                           lambda: self.content_ready("Streams"))
+                           lambda: self.content_ready("Streams"), meta=details.meta,
+                           images=self.images, episode=episode_line, chip=self.stream_chip,
+                           chip_changed=chip_changed)
         self.streams = view
         self.last_focus.pop("Streams", None)
         page = Adw.NavigationPage.new(view, "Streams")
@@ -1452,10 +1496,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 elif direction in ("up", "down"):
                     rail[next_index(rail.index(focus), direction, len(rail))].grab_focus()
                 return True
-            if section == "Streams":
-                self.nav.get_visible_page().child_focus(GTK_DIRECTIONS[direction])
-                return True
-            if section in ("Home", "Details", "Search", "Library", "Discover"):
+            if section in ("Home", "Details", "Search", "Library", "Discover", "Streams"):
                 return self.move_browse_focus(section, focus, direction)
             cards = self.cards.get(section, [])
             if not cards:

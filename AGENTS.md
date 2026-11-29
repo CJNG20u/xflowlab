@@ -53,6 +53,7 @@ src/
   theme.py              Color roles, appearance settings, generated GTK CSS
   db.py                 Schema, migrations, typed helpers
   home_rows.py          Per-profile Home row order and visibility (pure logic)
+  stream_badges.py      Resolution/HDR/audio/codec/size/cached badges parsed from stream text
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -61,7 +62,7 @@ src/
     hero.py             Display-only banner that follows the focused Home poster
     discover.py         Catalog browser with type/catalog/genre pills and a paged grid
     details.py          Movie / series details, seasons, episodes
-    streams.py          Incremental stream picker
+    streams.py          Split stream picker: info panel, addon chips, badge cards
     playback.py         Playback overlay, remote controls, and progress snapshots
     search.py           On-screen keyboard + results
     library.py          My Library grid
@@ -114,6 +115,13 @@ tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + n
 - Settings → Home rows reorders and shows/hides every Home row; stored per profile as
   `home_rows` = `{"order": [...], "hidden": [...]}` with keys `continue`, `watchlist` and
   `<addon url>|<type>|<catalog id>`. New catalogs appear after the saved ones.
+- Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
+  certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
+  Mark watched for movies) and the season/episode list with air dates and progress bars.
+- Streams is a split screen: 40 % info panel (backdrop, logo, episode, synopsis) and 60 % with
+  addon filter chips ("All (n)", one per answering addon) above stream cards. Cards show badges
+  from `src/stream_badges.py`; order is addon order, then resolution, then the addon's order.
+  The last chosen chip is remembered per profile (`stream_chip`).
 - Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,
   where Back scrolls to the top before arming the exit prompt.
 
