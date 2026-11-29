@@ -12,6 +12,8 @@ from threading import Event, Lock
 from typing import Any, Literal
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
+import logging
+
 import requests
 
 from .db import Addon
@@ -19,6 +21,7 @@ from .db import Addon
 Json = dict[str, Any]
 Resource = Literal["catalog", "meta", "stream"]
 Extras = Mapping[str, str | int]
+log = logging.getLogger(__name__)
 TIMEOUT = 10
 TTL = {"catalog": 30 * 60, "meta": 6 * 3600, "stream": 5 * 60}
 MANIFEST_PATH = "/manifest.json"
@@ -26,6 +29,28 @@ MANIFEST_PATH = "/manifest.json"
 
 class AddonError(ValueError):
     """A user-facing addon protocol or transport error."""
+
+
+# Some addon hosts sit behind bot protection that rejects library user agents
+# ("python-requests/x"), so identify as a regular client.
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0 Safari/537.36 xCinemaLab",
+    "Accept": "application/json, text/plain, */*",
+}
+
+
+def http_error(host: str, status: int) -> str:
+    if status in (401, 403):
+        return (f"{host} refused the request (HTTP {status}). If the link contains an API key or "
+                "configuration, copy it again from the addon's configure page.")
+    if status == 404:
+        return f"{host} has no addon at this address (HTTP 404). Check the link."
+    if status == 429:
+        return f"{host} is rate-limiting requests (HTTP 429). Try again in a minute."
+    if status >= 500:
+        return f"{host} is having problems (HTTP {status}). Try again later."
+    return f"{host} answered HTTP {status}."
 
 
 def manifest_url(value: str) -> str:
@@ -147,6 +172,8 @@ class AddonClient:
     def __init__(self, session: requests.Session | None = None, *,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._session = session if session is not None else requests.Session()
+        if session is None:
+            self._session.headers.update(HEADERS)
         self._clock = clock
         self._cache: OrderedDict[str, tuple[float, Any]] = OrderedDict()
         self._lock = Lock()
@@ -157,12 +184,27 @@ class AddonClient:
         self._session.close()
 
     def _get(self, url: str) -> Json:
+        host = urlsplit(url).hostname or "the addon"
         try:
             response = self._session.get(url, timeout=TIMEOUT)
-            response.raise_for_status()
+        except requests.Timeout as error:
+            log.warning("Addon request to %s timed out", host)
+            raise AddonError(f"{host} didn't answer within {TIMEOUT} seconds. "
+                             "Try again in a moment.") from error
+        except requests.RequestException as error:
+            log.warning("Addon request to %s failed: %s", host, error)
+            raise AddonError(f"Couldn't reach {host}. Check the address and the "
+                             "internet connection.") from error
+        if not response.ok:
+            log.warning("Addon %s answered HTTP %s", host, response.status_code)
+            raise AddonError(http_error(host, response.status_code))
+        try:
             data = response.json()
-        except (requests.RequestException, ValueError) as error:
-            raise AddonError("Could not load the addon response. Check the URL and connection.") from error
+        except ValueError as error:
+            log.warning("Addon %s returned non-JSON (%s)", host,
+                        response.headers.get("Content-Type", "unknown type"))
+            raise AddonError(f"{host} sent a web page instead of addon data. Use the addon's "
+                             "install link that ends in /manifest.json.") from error
         if not isinstance(data, dict):
             raise AddonError("The addon returned an invalid response.")
         return data

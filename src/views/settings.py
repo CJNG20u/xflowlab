@@ -41,7 +41,8 @@ def addon_editor(save: Callable[[str], None], value: str = "") -> tuple[Gtk.Box,
     entry = Gtk.Entry(text=value, placeholder_text="https://…/manifest.json", width_chars=38)
     body.append(Gtk.Label(label="Addon manifest URL", xalign=0))
     body.append(entry)
-    keys, first = entry_keys(entry, ":/.-_%~!$&'()*+,;=@[]", uppercase=False, space=False)
+    # "|" and "?" appear in configured addon links (e.g. provider lists).
+    keys, first = entry_keys(entry, ":/.-_%~!$&'()*+,;=@[]|?", uppercase=False, space=False)
     body.append(keys)
     actions = Gtk.Box(spacing=8)
     body.append(actions)

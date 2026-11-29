@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
@@ -46,7 +47,6 @@ def test_manifest_fetch_and_normalization(client: AddonClient, http: Mock) -> No
     http.get.return_value = response(MANIFEST)
     assert client.fetch_manifest("  stremio://EXAMPLE.test/config/manifest.json  ") == MANIFEST
     http.get.assert_called_once_with(URL, timeout=10)
-    http.get.return_value.raise_for_status.assert_called_once()
 
 
 @pytest.mark.parametrize("value", ["ftp://example.test/manifest.json", BASE,
@@ -231,3 +231,39 @@ def test_search_queries_all_eligible_catalogs(client: AddonClient, http: Mock) -
         BASE + "/catalog/series/series/search=a%20%26%20b.json",
         BASE + "/catalog/movie/legacy/search=a%20%26%20b.json",
     }
+
+
+@pytest.mark.parametrize("status,text", [
+    (403, "refused the request (HTTP 403)"), (404, "no addon at this address"),
+    (429, "rate-limiting"), (503, "having problems"), (418, "answered HTTP 418"),
+])
+def test_http_errors_are_specific(status, text):
+    http = Mock(spec=requests.Session)
+    http.get.return_value = Mock(ok=False, status_code=status)
+    with pytest.raises(AddonError, match=re.escape(text)):
+        AddonClient(http).fetch_manifest("https://addon.example/abc/manifest.json")
+
+
+def test_transport_and_html_errors():
+    http = Mock(spec=requests.Session)
+    http.get.side_effect = requests.ConnectionError("dns")
+    with pytest.raises(AddonError, match="Couldn't reach addon.example"):
+        AddonClient(http).fetch_manifest("https://addon.example/manifest.json")
+    http.get.side_effect = requests.Timeout()
+    with pytest.raises(AddonError, match="didn't answer within 10 seconds"):
+        AddonClient(http).fetch_manifest("https://addon.example/manifest.json")
+    http.get.side_effect = None
+    page = Mock(ok=True, status_code=200, headers={"Content-Type": "text/html"})
+    page.json.side_effect = ValueError("not json")
+    http.get.return_value = page
+    with pytest.raises(AddonError, match="web page instead of addon data"):
+        AddonClient(http).fetch_manifest("https://addon.example/configure/manifest.json")
+
+
+def test_default_session_sends_a_client_user_agent():
+    client = AddonClient()
+    try:
+        assert "xCinemaLab" in client._session.headers["User-Agent"]
+        assert "python-requests" not in client._session.headers["User-Agent"]
+    finally:
+        client.close()
