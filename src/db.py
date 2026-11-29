@@ -240,10 +240,16 @@ class ProfileData:
     profile_id: int
     _generation: int
 
-    def _query(self, sql: str, *params: object) -> list[tuple]:
-        with self._database._open() as conn, conn:
+    @contextmanager
+    def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        connection = self._database._transaction if write else self._database._open
+        with connection() as conn, conn:
             if self._generation != self._database._generation:
                 raise ValueError("The database was restored. Select a profile again.")
+            yield conn
+
+    def _query(self, sql: str, *params: object) -> list[tuple]:
+        with self._connection() as conn:
             return conn.execute(sql, (self.profile_id, *params)).fetchall()
 
     def list_addons(self) -> list[Addon]:
@@ -262,6 +268,41 @@ class ProfileData:
             manifest_json = excluded.manifest_json, position = excluded.position,
             enabled = excluded.enabled
         """, url, manifest_json, position, enabled)
+
+    def install_addon(self, url: str, manifest_json: str) -> None:
+        self._query("""
+            INSERT INTO addons (profile_id, url, manifest_json, position)
+            SELECT ?1, ?2, ?3, COALESCE(MAX(position) + 1, 0)
+            FROM addons WHERE profile_id = ?1
+            ON CONFLICT (profile_id, url) DO UPDATE SET manifest_json = excluded.manifest_json
+        """, url, manifest_json)
+
+    def update_addon_manifest(self, addon: Addon, manifest_json: str) -> None:
+        self._query("""
+            UPDATE addons SET manifest_json = ?2 WHERE profile_id = ?1
+            AND id = ?3 AND url = ?4 AND manifest_json IS ?5
+        """, manifest_json, addon.id, addon.url, addon.manifest_json)
+
+    def toggle_addon(self, addon_id: int) -> None:
+        self._query("UPDATE addons SET enabled = NOT enabled WHERE profile_id = ? AND id = ?",
+                    addon_id)
+
+    def move_addon(self, addon_id: int, offset: int) -> None:
+        with self._connection(write=True) as conn:
+            ids = [row[0] for row in conn.execute(
+                "SELECT id FROM addons WHERE profile_id = ? ORDER BY position, id",
+                (self.profile_id,),
+            )]
+            if addon_id not in ids:
+                return
+            index = ids.index(addon_id)
+            target = index + offset
+            if 0 <= target < len(ids):
+                ids.insert(target, ids.pop(index))
+                conn.executemany(
+                    "UPDATE addons SET position = ? WHERE id = ?",
+                    enumerate(ids),
+                )
 
     def delete_addon(self, url: str) -> None:
         self._query("DELETE FROM addons WHERE profile_id = ? AND url = ?", url)
@@ -291,7 +332,7 @@ class ProfileData:
     def list_library(self) -> list[LibraryItem]:
         return [LibraryItem(*row) for row in self._query(
             "SELECT type, meta_id, meta_json, added_at FROM library "
-            "WHERE profile_id = ? ORDER BY added_at DESC, type, meta_id"
+            "WHERE profile_id = ? ORDER BY added_at DESC, rowid DESC"
         )]
 
     def put_library(self, type_: str, meta_id: str, meta_json: str) -> None:

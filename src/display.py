@@ -8,6 +8,8 @@ the original mode is restored when playback stops or xCinemaLab exits.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import logging
 import os
@@ -42,10 +44,10 @@ def pick_rate(fps: float, available: list[float], tol: float = 0.06) -> float | 
 class _KScreen:
     tool = "kscreen-doctor"
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.original: tuple[str, str] | None = None   # (output name, mode id)
 
-    def _outputs(self) -> list[dict]:
+    def _outputs(self) -> list[dict[str, Any]]:
         out = subprocess.run([self.tool, "-j"], capture_output=True, text=True, timeout=10).stdout
         data = json.loads(out[out.index("{"):]) if "{" in out else {}
         return [o for o in data.get("outputs", []) if o.get("enabled") and o.get("connected", True)]
@@ -83,7 +85,7 @@ class _XRandr:
     tool = "xrandr"
     _MODE = re.compile(r"^\s+(\d+x\d+)\S*\s+(.*)$")
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.original: tuple[str, str, str] | None = None   # (output, size, rate)
 
     def switch(self, fps: float) -> str | None:
@@ -136,8 +138,8 @@ class _XRandr:
 
 
 class FrameRateMatcher:
-    def __init__(self):
-        self.backend = None
+    def __init__(self) -> None:
+        self.backend: _KScreen | _XRandr | None = None
         if shutil.which("kscreen-doctor") and os.environ.get("WAYLAND_DISPLAY"):
             self.backend = _KScreen()
         elif shutil.which("xrandr") and os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):

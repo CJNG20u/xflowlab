@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        0.2.0
+Version:        1.0.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -17,11 +17,14 @@ BuildRequires:  python3
 BuildRequires:  python3-pip
 BuildRequires:  desktop-file-utils
 BuildRequires:  python3-pytest
+BuildRequires:  python3-requests
 BuildRequires:  python3-gobject
 BuildRequires:  gtk4
 BuildRequires:  libadwaita
 BuildRequires:  xorg-x11-server-Xvfb
 BuildRequires:  xauth
+BuildRequires:  dbus-daemon
+BuildRequires:  ruff
 
 Requires:       python3
 Requires:       python3-gobject
@@ -29,10 +32,9 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       mpv-libs
 Requires:       python3-requests
-Requires:       python3-pip
+Requires:       qrencode
 Requires:       libcec
 Requires:       hicolor-icon-theme
-Recommends:     /usr/bin/ffmpeg
 Recommends:     yt-dlp
 
 %description
@@ -58,20 +60,11 @@ install -Dm0644 packaging/%{appid}.desktop %{buildroot}%{_datadir}/applications/
 install -Dm0644 packaging/%{appid}.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %check
-xvfb-run -a python3 -m pytest -q
+ruff check src tests
+GTK_A11Y=none xvfb-run -a dbus-run-session -- python3 -m pytest -q
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
 PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" \
     %{buildroot}%{_datadir}/%{name}/vendor/mpv.py
-
-%post
-touch --no-create %{_datadir}/icons/hicolor &>/dev/null || :
-gtk-update-icon-cache -q %{_datadir}/icons/hicolor &>/dev/null || :
-update-desktop-database -q %{_datadir}/applications &>/dev/null || :
-
-%postun
-touch --no-create %{_datadir}/icons/hicolor &>/dev/null || :
-gtk-update-icon-cache -q %{_datadir}/icons/hicolor &>/dev/null || :
-update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 
 %files
 %{_bindir}/xcinemalab
@@ -80,6 +73,27 @@ update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.0.0-1
+- Finalize the HTPC release and verify the installed RPM lifecycle.
+
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.8.0-1
+- Add player preferences, build information, cache clearing, and browse loading states.
+
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.7.0-1
+- Add Trakt device sign-in, playback scrobbling and account sync.
+
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.6.0-1
+- Add remote Search and Library pages.
+
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.5.0-1
+- Add stream selection and embedded playback.
+
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.4.0-1
+- Add lazy Home catalogs, cached artwork, and movie and series details
+
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.3.0-1
+- Add the Stremio client and per-profile addon management
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.2.0-1
 - Add profile-scoped SQLite storage, profile management, and database backups
 

@@ -53,14 +53,26 @@ def grid_index(index: int, direction: str, count: int) -> int:
     return index
 
 
-def name_editor(name: str, save: Callable[[str], None]) -> tuple[Gtk.Box, Gtk.Button]:
+def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "Profile name",
+                comma: bool = False) -> tuple[Gtk.Box, Gtk.Button]:
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    entry = Gtk.Entry(text=name, placeholder_text="Profile name", max_length=40)
+    entry = Gtk.Entry(text=name, placeholder_text=placeholder, max_length=40)
     body.append(entry)
-    keys = Gtk.Grid(column_homogeneous=True, column_spacing=4, row_spacing=4)
+    keys, first = entry_keys(entry, "," if comma else "")
     body.append(keys)
-    letters = []
-    caps = True
+    submit = Gtk.Button(label="Save")
+    submit.connect("clicked", lambda _: save(entry.get_text()))
+    entry.connect("activate", lambda _: save(entry.get_text()))
+    body.append(submit)
+    return body, first
+
+
+def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
+               space: bool = True) -> tuple[Gtk.Grid, Gtk.Button]:
+    keys = Gtk.Grid(column_homogeneous=True, column_spacing=4, row_spacing=4)
+    letters: list[Gtk.Button] = []
+    caps = uppercase
+    entry.set_position(-1)
 
     def insert(value: str) -> None:
         position = entry.get_position()
@@ -73,25 +85,25 @@ def name_editor(name: str, save: Callable[[str], None]) -> tuple[Gtk.Box, Gtk.Bu
             text = key.get_label()
             key.set_label(text.upper() if caps else text.lower())
 
-    for index, char in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"):
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    characters = (alphabet if caps else alphabet.lower()) + "0123456789" + symbols
+    for index, char in enumerate(characters):
         key = Gtk.Button(label=char)
         key.connect("clicked", lambda button: insert(button.get_label()))
-        keys.attach(key, index % 9, index // 9, 1, 1)
+        keys.attach(key, index % 12, index // 12, 1, 1)
         if char.isalpha():
             letters.append(key)
 
-    for label, column, width, callback in (
-        ("Shift", 0, 2, shift),
-        ("Space", 2, 4, lambda _: insert(" ")),
-        ("Delete", 6, 3, lambda _: entry.delete_text(max(0, entry.get_position() - 1),
-                                                     entry.get_position())),
-    ):
-        key = Gtk.Button(label=label)
-        key.connect("clicked", callback)
-        keys.attach(key, column, 4, width, 1)
-    submit = Gtk.Button(label="Save")
-    submit.connect("clicked", lambda _: save(entry.get_text()))
-    entry.connect("activate", lambda _: save(entry.get_text()))
-    body.append(submit)
-    entry.set_position(-1)
-    return body, letters[0]
+    row = (len(characters) + 11) // 12
+    shift_key = Gtk.Button(label="Shift")
+    shift_key.connect("clicked", shift)
+    keys.attach(shift_key, 0, row, 3, 1)
+    if space:
+        space_key = Gtk.Button(label="Space")
+        space_key.connect("clicked", lambda _: insert(" "))
+        keys.attach(space_key, 3, row, 4, 1)
+    delete = Gtk.Button(label="Delete")
+    delete.connect("clicked", lambda _: entry.delete_text(max(0, entry.get_position() - 1),
+                                                        entry.get_position()))
+    keys.attach(delete, 7, row, 5, 1)
+    return keys, letters[0]

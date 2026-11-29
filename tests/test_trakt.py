@@ -1,0 +1,168 @@
+"""Trakt behavior against mocked HTTP responses and a real profile database."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import requests
+
+from src.db import Database, Progress, TraktAuth
+from src.trakt import API, Pending, TraktClient, TraktError, cached_snapshot, list_progress
+
+OLD = "2026-11-28T21:30:00-05:00"
+NEW = "2026-11-29T02:31:00Z"
+MOVIE = {"title": "Movie", "ids": {"imdb": "tt01"}, "runtime": 100}
+SHOW = {"title": "Show", "ids": {"imdb": "tt02"}}
+
+
+def response(status: int, body: object = None, **headers: str) -> Mock:
+    result = Mock(spec=requests.Response)
+    result.status_code = status
+    result.headers = headers
+    result.json.return_value = body
+    return result
+
+
+class TraktTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Database(Path(tmp.name) / "cinema.db")
+        self.profile = self.db.for_profile(self.db.initialize()[0].id)
+        self.session = Mock(spec=requests.Session)
+        self.client = TraktClient("client-id", "client-secret", self.session)
+
+    def authorize(self, expires: int = 4_000_000_000) -> None:
+        self.profile.set_trakt_auth(TraktAuth("access", "refresh", expires, "viewer"))
+
+    def test_device_code_and_polling(self) -> None:
+        self.session.request.side_effect = [
+            response(200, {"device_code": "private", "user_code": "ABCD1234",
+                           "verification_url": "https://trakt.tv/activate",
+                           "interval": 5, "expires_in": 90}),
+            response(400),
+            response(429, **{"Retry-After": "15"}),
+            response(200, {"access_token": "access", "refresh_token": "refresh",
+                           "created_at": 1_800_000_000, "expires_in": 3600}),
+            response(200, {"user": {"username": "viewer"}}),
+        ]
+        device = self.client.device_code()
+        self.assertEqual(device.qr_url, "https://trakt.tv/activate/ABCD1234")
+        self.assertEqual(self.client.poll(device), Pending(5))
+        self.assertEqual(self.client.poll(device), Pending(15))
+        self.assertEqual(self.client.poll(device),
+                         TraktAuth("access", "refresh", 1_800_003_600, "viewer"))
+        calls = self.session.request.call_args_list
+        self.assertEqual(calls[0].args, ("POST", API + "/oauth/device/code"))
+        self.assertEqual(calls[0].kwargs["headers"]["trakt-api-version"], "2")
+        self.assertEqual(calls[0].kwargs["headers"]["trakt-api-key"], "client-id")
+        self.assertEqual(calls[1].kwargs["json"]["code"], "private")
+        self.assertEqual(calls[-1].kwargs["headers"]["Authorization"], "Bearer access")
+        with self.assertRaisesRegex(TraktError, "expired"):
+            self.client.poll(replace(device, deadline=0))
+        self.assertEqual(self.session.request.call_count, 5)
+
+    def test_device_denied_and_unconfigured(self) -> None:
+        self.session.request.side_effect = [
+            response(200, {"device_code": "private", "user_code": "ABCD1234",
+                           "verification_url": "https://trakt.tv/activate",
+                           "interval": 5, "expires_in": 90}), response(418),
+        ]
+        device = self.client.device_code()
+        with self.assertRaisesRegex(TraktError, "denied"):
+            self.client.poll(device)
+        empty = TraktClient("", "", self.session)
+        self.assertFalse(empty.sync(self.profile))
+        with self.assertRaisesRegex(TraktError, "not configured"):
+            empty.device_code()
+        self.assertEqual(self.session.request.call_count, 2)
+
+    @patch("src.trakt.time", return_value=1_800_000_000)
+    def test_refresh_before_expiry_and_on_unauthorized(self, _time: Mock) -> None:
+        for expires, stale_rejected in [(1_800_000_030, False), (1_800_000_300, True)]:
+            with self.subTest(stale_rejected=stale_rejected):
+                self.authorize(expires)
+                self.session.request.reset_mock()
+                self.session.request.side_effect = [
+                    *([response(401)] if stale_rejected else []),
+                    response(200, {"access_token": "rotated", "refresh_token": "rotated-refresh",
+                                   "created_at": 1_800_000_000, "expires_in": 3600}),
+                    response(200, []),
+                ]
+                self.client.authenticated(self.profile, "GET", "/sync/playback")
+                self.assertEqual(self.profile.get_trakt_auth(),
+                                 TraktAuth("rotated", "rotated-refresh", 1_800_003_600, "viewer"))
+                refresh, pull = self.session.request.call_args_list[-2:]
+                self.assertEqual(refresh.args, ("POST", API + "/oauth/token"))
+                self.assertEqual(refresh.kwargs["json"]["refresh_token"], "refresh")
+                self.assertEqual(pull.kwargs["headers"]["Authorization"], "Bearer rotated")
+
+    def test_sync_paginates_and_merges_newer_progress_per_title(self) -> None:
+        self.authorize()
+        self.profile.put_progress(Progress("movie", "tt01", "tt01", 15, 6000, False, OLD))
+        self.profile.put_progress(Progress("series", "tt02", "tt02:1:3", 99, 100, True, NEW))
+        self.session.request.side_effect = [
+            response(200, [{"movie": MOVIE, "progress": 30, "paused_at": NEW},
+                           {"show": SHOW, "episode": {"season": 1, "number": 2, "runtime": 30},
+                            "progress": 50, "paused_at": NEW}]),
+            response(200, [{"movie": {"ids": {"imdb": "tt03"}}, "last_watched_at": OLD}]),
+            response(200, [{"show": SHOW, "seasons": [{"number": 1, "episodes": [
+                {"number": 1, "last_watched_at": NEW},
+                {"number": 3, "last_watched_at": OLD},
+            ]}]}]),
+            response(200, [{"movie": MOVIE}], **{"X-Pagination-Page-Count": "2"}),
+            response(200, [{"show": SHOW}], **{"X-Pagination-Page-Count": "2"}),
+        ]
+        self.assertTrue(self.client.sync(self.profile))
+        self.assertEqual([call.args[1].removeprefix(API) for call in self.session.request.call_args_list],
+                         ["/sync/playback", "/sync/watched/movies", "/sync/watched/shows",
+                          "/sync/watchlist", "/sync/watchlist"])
+        self.assertEqual(self.session.request.call_args.kwargs["params"]["page"], 2)
+        items = {(item.meta_id, item.video_id): item for item in list_progress(self.profile)}
+        self.assertEqual(len(items), 5)
+        self.assertEqual(items["tt01", ""].position_s, 1800)
+        self.assertEqual(items["tt02", "tt02:1:2"].position_s, 900)
+        self.assertTrue(items["tt03", ""].watched)
+        self.assertTrue(items["tt02", "tt02:1:1"].watched)
+        self.assertEqual(items["tt02", "tt02:1:3"].position_s, 99)
+        self.assertEqual([meta["id"] for meta in cached_snapshot(self.profile)[1]], ["tt01", "tt02"])
+        self.profile.set_trakt_auth(None)
+        self.assertEqual(cached_snapshot(self.profile), ([], []))
+        self.assertEqual(len(list_progress(self.profile)), 2)
+
+    def test_failed_pull_keeps_previous_snapshot(self) -> None:
+        self.authorize()
+        self.profile.set_setting("trakt_snapshot", {"watchlist": [{"id": "tt01"}]})
+        self.session.request.side_effect = [response(200, []), response(503)]
+        with self.assertRaisesRegex(TraktError, "503"):
+            self.client.sync(self.profile)
+        self.assertEqual(cached_snapshot(self.profile)[1], [{"id": "tt01"}])
+
+    def test_scrobbles_and_history_payloads(self) -> None:
+        self.authorize()
+        movie = Progress("movie", "tt01", "", 60, 100, False, NEW)
+        episode = Progress("series", "tt02", "tt02:1:4", 100, 100, True, NEW)
+        self.session.request.side_effect = [
+            response(201, {}), response(201, {}), response(200, {"ids": {"trakt": 321}}),
+            response(409), response(201, {"not_found": {"movies": []}}), response(201, {}),
+        ]
+        self.client.scrobble(self.profile, "start", movie)
+        self.client.scrobble(self.profile, "pause", movie)
+        self.client.scrobble(self.profile, "stop", episode)
+        self.client.push_watched(self.profile, movie)
+        self.client.push_watched(self.profile, episode)
+        start, pause, lookup, stop, movie_mark, episode_mark = self.session.request.call_args_list
+        self.assertEqual(start.args, ("POST", API + "/scrobble/start"))
+        self.assertEqual(pause.args, ("POST", API + "/scrobble/pause"))
+        self.assertEqual(pause.kwargs["json"]["progress"], 60)
+        self.assertEqual(lookup.args, ("GET", API + "/shows/tt02/seasons/1/episodes/4"))
+        self.assertEqual(stop.args, ("POST", API + "/scrobble/stop"))
+        self.assertEqual(stop.kwargs["json"]["episode"], {"ids": {"trakt": 321}})
+        self.assertEqual(stop.kwargs["json"]["progress"], 100)
+        self.assertEqual(movie_mark.args, ("POST", API + "/sync/history"))
+        self.assertEqual(movie_mark.kwargs["json"]["movies"][0]["watched_at"], NEW)
+        season = episode_mark.kwargs["json"]["shows"][0]["seasons"][0]
+        self.assertEqual(season["episodes"], [{"number": 4, "watched_at": NEW}])

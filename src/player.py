@@ -12,6 +12,8 @@ import ctypes.util
 import logging
 import os
 import re
+from collections.abc import Callable
+from typing import Any
 
 import gi
 
@@ -30,7 +32,7 @@ GL_DRAW_FRAMEBUFFER_BINDING = 0x8CA6
 # to GLX for older X11 setups.
 # --------------------------------------------------------------------------- #
 
-def _load_proc_address():
+def _load_proc_address() -> Callable[[bytes], int | None]:
     for name, fn_name in (("EGL", "eglGetProcAddress"), ("GL", "glXGetProcAddress")):
         path = ctypes.util.find_library(name)
         if not path:
@@ -50,7 +52,7 @@ def _load_proc_address():
 _get_proc = _load_proc_address()
 
 
-def _mpv_get_proc_address(_ctx, name):
+def _mpv_get_proc_address(_ctx: object, name: bytes) -> int:
     return _get_proc(name) or 0
 
 
@@ -69,7 +71,7 @@ class Player(Gtk.GLArea):
         "codec-missing": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.set_hexpand(True)
         self.set_vexpand(True)
@@ -114,30 +116,34 @@ class Player(Gtk.GLArea):
 
     # -- GL plumbing -------------------------------------------------------- #
 
-    def _on_realize(self, _area):
+    def _on_realize(self, _area: Gtk.GLArea) -> None:
         self.make_current()
         if self.get_error():
             log.error("GLArea error: %s", self.get_error().message)
             return
-        self._ctx = mpv.MpvRenderContext(
-            self.mpv, "opengl",
-            opengl_init_params={"get_proc_address": self._proc_fn},
-        )
+        try:
+            self._ctx = mpv.MpvRenderContext(
+                self.mpv, "opengl",
+                opengl_init_params={"get_proc_address": self._proc_fn},
+            )
+        except Exception:
+            log.exception("Could not initialize libmpv rendering")
+            return
         # Called from an mpv thread: hop to the GTK main loop before touching GL.
         self._ctx.update_cb = lambda: GLib.idle_add(self._queue_frame)
         log.info("libmpv render context ready (GL %s)", ".".join(map(str, self.get_context().get_version())))
 
-    def _queue_frame(self):
+    def _queue_frame(self) -> bool:
         self.queue_render()
         return GLib.SOURCE_REMOVE
 
-    def _on_unrealize(self, _area):
+    def _on_unrealize(self, _area: Gtk.GLArea) -> None:
         if self._ctx is not None:
             self.make_current()
             self._ctx.free()
             self._ctx = None
 
-    def _on_render(self, _area, _gl_ctx):
+    def _on_render(self, _area: Gtk.GLArea, _gl_ctx: object) -> bool:
         if self._ctx is None:
             return False
         fbo = ctypes.c_int(0)
@@ -149,11 +155,11 @@ class Player(Gtk.GLArea):
 
     # -- mpv callbacks (mpv threads) --------------------------------------- #
 
-    def _emit(self, name, *args):
+    def _emit(self, name: str, *args: object) -> bool:
         self.emit(name, *args)
         return GLib.SOURCE_REMOVE
 
-    def _on_end_file(self, event):
+    def _on_end_file(self, event: mpv.MpvEvent) -> None:
         data = event.data
         reason = getattr(data, "reason", None)
         err = getattr(data, "error", 0)
@@ -163,28 +169,28 @@ class Player(Gtk.GLArea):
         elif reason == mpv.MpvEventEndFile.EOF:
             GLib.idle_add(self._emit, "eof")
 
-    def _on_file_loaded(self, _event):
+    def _on_file_loaded(self, _event: mpv.MpvEvent) -> None:
         GLib.idle_add(self._emit, "playback-started")
         GLib.timeout_add(1500, self._log_video_state)
 
-    def _log_video_state(self):
+    def _log_video_state(self) -> bool:
         vp = self._prop("video-params") or {}
         log.info("video: %sx%s codec=%s hwdec=%s renderer=%s widget=%sx%s",
                  vp.get("w"), vp.get("h"), self._prop("video-codec"), self._prop("hwdec-current"),
                  os.environ.get("GSK_RENDERER", "default"), self.get_width(), self.get_height())
         return GLib.SOURCE_REMOVE
 
-    def _on_eof_reached(self, _name, value):
+    def _on_eof_reached(self, _name: str, value: bool) -> None:
         if value:
             GLib.idle_add(self._emit, "eof")
 
-    def _on_idle(self, _name, idle):
+    def _on_idle(self, _name: str, idle: bool) -> None:
         if idle:
             GLib.idle_add(self._queue_frame)  # clear last frame
 
     _DECODER_FAIL = re.compile(r"Failed to initialize a decoder for codec '([^']+)'")
 
-    def _on_mpv_log(self, level, prefix, text):
+    def _on_mpv_log(self, level: str, prefix: str, text: str) -> None:
         m = self._DECODER_FAIL.search(text)
         if m:
             GLib.idle_add(self._emit, "codec-missing", m.group(1))
@@ -193,14 +199,17 @@ class Player(Gtk.GLArea):
 
     # -- public API ---------------------------------------------------------- #
 
-    def play(self, url: str, start: float | None = None, ytdl: bool = False) -> None:
-        """Play ``url``, optionally from ``start`` seconds (VOD resume). ``ytdl``: let mpv
-        resolve a web page (YouTube trailer) through yt-dlp."""
-        log.info("play %s%s", url, f" @ {start:.0f}s" if start else "")
-        try:
-            self.mpv["ytdl"] = bool(ytdl)
-        except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError):
-            pass
+    def play(self, url: str, start: float | None = None, ytdl: bool = False, *,
+             alang: str = "", slang: str = "", sub_scale: float = 1.0,
+             headers: tuple[str, ...] = ()) -> None:
+        """Load a stream with profile language preferences and addon request headers."""
+        if self._ctx is None:
+            raise RuntimeError("The video renderer could not be initialized.")
+        self.mpv["ytdl"] = ytdl
+        self.mpv["alang"] = [lang.strip() for lang in alang.split(",") if lang.strip()]
+        self.mpv["slang"] = [lang.strip() for lang in slang.split(",") if lang.strip()]
+        self.mpv["sub-scale"] = sub_scale
+        self.mpv["http-header-fields"] = list(headers)
         self.current_url = url
         self.mpv.pause = False
         if start:
@@ -208,9 +217,17 @@ class Player(Gtk.GLArea):
         else:
             self.mpv.play(url)
 
-    # -- position (VOD / catch-up) ------------------------------------------- #
+    def tracks(self, kind: str) -> list[tuple[int | str, str, bool]]:
+        return [(track["id"], self._track_label(kind, track["id"]),
+                 bool(track.get("selected")))
+                for track in self._prop("track-list") or [] if track.get("type") == kind]
 
-    def _prop(self, name):
+    def select_track(self, kind: str, track_id: int | str) -> None:
+        self.mpv._set_property("aid" if kind == "audio" else "sid", track_id)
+
+    # -- position ------------------------------------------- #
+
+    def _prop(self, name: str) -> Any:
         try:
             return self.mpv._get_property(name)
         except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError):
@@ -300,7 +317,7 @@ class Player(Gtk.GLArea):
         self.mpv.cycle("sid")
         return self._track_label("sub", self.mpv.sid)
 
-    def _track_label(self, kind: str, tid) -> str:
+    def _track_label(self, kind: str, tid: int | str | None) -> str:
         if tid in (False, None, "no"):
             return "Off"
         for t in self.mpv.track_list or []:
@@ -312,7 +329,7 @@ class Player(Gtk.GLArea):
     def video_fps(self) -> float | None:
         return self._prop("container-fps") or self._prop("estimated-vf-fps")
 
-    def get_stream_info(self) -> dict:
+    def get_stream_info(self) -> dict[str, Any]:
         """Snapshot of what is playing — safe to call any time (missing values are None)."""
         prop = self._prop
 

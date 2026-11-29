@@ -1,19 +1,72 @@
-# M1 — 0.1.0 HTPC checklist
+# xCinemaLab 1.0.0 verification
 
-- Install the RPM alongside xStreamLab; verify neither replaces the other.
-- Launch from Plasma Bigscreen; verify fullscreen and visible focus.
-- Navigate sidebar and Home posters using keyboard and physical remote.
-- Hold OK on a poster; Back closes the menu and restores focus.
-- Open Search, Library or Settings; Back returns to Home and restores the poster.
-- Back on Home shows the exit toast; wait over two seconds and verify it prompts again.
-- Press Back twice within two seconds to exit.
-- Check the state directory log and test HDMI-CEC where available.
-- Playback stop policy is unit-tested; actual playback integration is a later milestone.
+Record the RPM version and build commit, Fedora and Plasma versions, session type, TV resolution and scaling, remote models, and stream fixtures with each run. Mark each check pass, fail, or skipped with a reason. Use a disposable profile and a Trakt test account for watch history and restore checks.
 
-# M2 — 0.2.0 HTPC checklist
+## Clean Fedora container
 
-- Start with a fresh XDG data directory. Verify that the Default profile opens Home.
-- In Settings → Profiles, add and rename profiles using the D-pad keyboard. Use Back to cancel an edit.
-- Restart with five or more profiles. Verify focus starts at the first avatar, moves between rows, and OK opens Home in the selected profile.
-- In Settings → Profiles, switch profiles and verify the Active label follows the selection. Delete the current profile and verify a remaining profile becomes active. Verify the final profile has no Delete action.
-- Back up from Settings, then add or rename a profile. Restore, confirm replacement, and verify the original names and profiles reappear. The backup file path is shown in Settings.
+From the repo root, build and test in separate containers. Use a checkout with an empty `dist/` so the glob selects one versioned binary RPM.
+
+```bash
+docker run --rm -v "$PWD:/src" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+  fedora:latest bash /src/packaging/build-rpm.sh
+
+rpm=(dist/xcinemalab-1.0.0-*.noarch.rpm)
+docker run --rm -v "$PWD:/src:ro" fedora:latest \
+  bash /src/packaging/test-rpm.sh "/src/${rpm[0]}"
+```
+
+- [ ] RPM build runs the pytest suite under Xvfb. The spec and Python version both report 1.0.0.
+- [ ] DNF installs the noarch RPM into a fresh Fedora container. RPM verification passes before and after launch.
+- [ ] GIO discovers the desktop entry and GTK resolves its installed icon. Launching from the desktop entry maps an xCinemaLab window, creates the Default profile and log, and exits on double Back.
+- [ ] DNF removes xCinemaLab and all RPM paths, including the whole application directory. The user database and log remain.
+
+## Fedora KDE and Plasma Bigscreen
+
+### Package and remote
+
+- [ ] Install with DNF alongside xStreamLab. Check each app has its own launcher, icon, and data directory. Launch xCinemaLab from Plasma Bigscreen and from the terminal. A second launch activates the existing window.
+- [ ] Verify fullscreen, readable type from the couch, visible focus, 2:3 posters, and the 5% safe area at 720p, 1080p, and the target TV's resolution and scaling. Check the URL keyboard and playback controls fit.
+- [ ] With keyboard, USB/Bluetooth remote, and HDMI-CEC where available, reach every sidebar section, row, action, and dialog using arrows, OK, and Back. Check short and held OK, key repeat, and XF86Back. Confirm Backspace edits text in an entry.
+- [ ] Hold OK on a poster, press Back, and check focus returns to the poster. Open Details and return to the same row and poster. On Home, press Back, wait past two seconds, and check that the next Back prompts again. Press twice within two seconds to exit.
+- [ ] In Settings → About, check 1.0.0, the RPM build commit and log path. Start with `--debug` and check key and CEC diagnostics in the log.
+
+### Profiles and storage
+
+- [ ] Start with fresh XDG directories and check the Default profile opens Home. Add and rename profiles with the D-pad keyboard. Cancel an edit with Back.
+- [ ] Restart with at least five profiles. Move between avatar rows, choose a profile, and verify the correct profile opens. Switch profiles in Settings and check the Active label. Delete the active profile and check a remaining profile becomes active. Verify the final profile has no Delete action.
+- [ ] Verify addon order, library, progress, player settings, and Trakt account are isolated per profile. Change profiles while a request is pending and confirm its result stays with the initiating profile.
+- [ ] Back up in Settings, edit profiles and library, restore after confirmation, and check the original records reappear. Retry with a missing or invalid backup and confirm the live data still opens.
+- [ ] Upgrade from an older RPM with profiles, addons, library, and progress. Check those records persist. Remove the 1.0.0 RPM, verify its menu entry and icon disappear, and reinstall to confirm the same user data opens.
+
+### Addons, catalogs, Search, and Library
+
+- [ ] Verify Cinemeta is enabled by default and exposes its version and types when loaded. Install an HTTP(S) or Stremio manifest URL with the D-pad keyboard, then try Paste and a physical keyboard. Try an invalid URL and an unavailable server and use Retry.
+- [ ] Reorder, disable, enable, and remove addons. Restart and check the order and states persist. Press Back during an addon request and verify browsing remains responsive.
+- [ ] Browse multiple addons. Catalog rows follow addon and catalog order. Catalogs with required extras stay out of Home. Scroll down to reveal lazy rows and across a long row to verify focus keeps each poster in view.
+- [ ] Use a slow addon and a fast addon together. Check loading placeholders, empty messages, and focusable Retry in Home, Search, Details, Streams, Addons, and configured Trakt Settings. Make content available and retry an empty catalog to check that the cached result is bypassed.
+- [ ] Confirm cached artwork survives restart and missing images show a title. Clear the image cache in Settings and confirm new artwork is cached again. On the target i3, try holding Left and Right with a cold cache and a slow addon. Focus scrolling and Back should remain responsive.
+- [ ] On Search, enter letters, digits and a space with the D-pad. Verify Delete and Clear. Type with a physical keyboard and change queries quickly. Check Movies and Series results follow the latest query and Back from Details restores its poster.
+- [ ] Add a movie and a series to Library from Details and a poster menu. Verify All, Movies, Series and both sort modes. Remove a saved item and check the page reflects the change.
+- [ ] Check movie metadata and series artwork, season switching, episode order, thumbnails, watched indicators, and Resume selecting the in-progress episode. Mark a movie and an in-progress episode watched from a poster menu.
+
+A development-machine run exercised 998 remote moves across 500 mocked cards with a browse
+worker pending. The 99th-percentile focus handler time was 0.055 ms and the longest gap in a
+1 ms GLib timer was 2.299 ms. Measure rendered scrolling and input on the target HTPC using
+the checks above.
+
+### Stream picker and embedded playback
+
+- [ ] Open movie and episode streams with several matching addons and an addon with a mismatched type or ID prefix. Check fast groups appear while the slow addon is pending and groups settle in installed order with addon names. Check torrent-only and external entries are disabled, and test Retry after errors and empty results.
+- [ ] Play an HTTP stream that requires addon headers, a YouTube stream with yt-dlp, and a broken stream. Check resume position, embedded video and sound, and return to the picker with an error after the broken stream.
+- [ ] Set audio/subtitle language, subtitle size, and next-episode autoplay in Settings. Restart, check persistence for the profile, and play a stream with multiple tracks to verify selection and sizing.
+- [ ] Use OK to pause and resume, Left/Right to seek 10 seconds, and Up/Down to seek 60 seconds. Hold OK to select audio/subtitles. Check Back closes that menu first, then stops playback and returns focus to the stream.
+- [ ] Check progress is saved during playback every five seconds and on stop. Check the watched threshold at 90%, Continue Watching sorted by recency, and completed or zero-position items absent from that row.
+- [ ] Finish an episode. Check the 10-second next-episode countdown, immediate Next episode, Stay here, auto-selection from the same addon, the picker fallback, and the disabled-autoplay setting.
+
+### Trakt
+
+- [ ] In an unconfigured build, check that Settings displays “Trakt is not configured in this build.”
+- [ ] In a configured build, start device sign-in with the remote. Verify the shown code and link, scan the QR code, approve on a phone, and check the username. Test canceling with Back, expiry and Retry.
+- [ ] Start with a test account containing paused titles, watched titles and episodes, and watchlist items. Verify Continue Watching, Details indicators, and Trakt Watchlist. Change data from a second device and verify it appears on the next 15-minute sync. Test token refresh and a network failure.
+- [ ] Play, pause, resume, and stop a movie and episode. Check the account's progress and watch history. Mark a title watched from the poster menu and check the history update.
+- [ ] Verify a newer timestamp wins when local and remote progress differ. Switch between profiles with different accounts. Sign out and verify the synced progress and watchlist disappear while local progress remains.

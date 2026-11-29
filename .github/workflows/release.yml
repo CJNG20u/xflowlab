@@ -14,7 +14,6 @@ permissions:
 jobs:
   rpm:
     runs-on: ubuntu-latest
-    container: fedora:latest
     steps:
       - uses: actions/checkout@v4
 
@@ -32,11 +31,19 @@ jobs:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
           TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
         run: |
-          ln -s "$GITHUB_WORKSPACE" /src
-          bash packaging/build-rpm.sh
+          docker run --rm -v "$PWD:/src" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e GITHUB_SHA -e TRAKT_CLIENT_ID -e TRAKT_CLIENT_SECRET \
+            fedora:latest bash /src/packaging/build-rpm.sh
           # A copy with a fixed name, so /releases/latest/download/xcinemalab.noarch.rpm always works.
           cp dist/xcinemalab-*.noarch.rpm dist/xcinemalab.noarch.rpm
           ls -l dist
+
+      - name: Verify the RPM in a clean Fedora container
+        run: |
+          rpm=(dist/xcinemalab-*.noarch.rpm)
+          test "${#rpm[@]}" -eq 1
+          docker run --rm -v "$PWD:/src:ro" fedora:latest \
+            bash /src/packaging/test-rpm.sh "/src/${rpm[0]}"
 
       - name: Publish the release
         if: github.ref_type == 'tag'
