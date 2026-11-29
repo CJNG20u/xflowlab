@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from ..addons import Json
 from ..images import ImageLoader
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+
+
+Job = Callable[[Callable, Callable, Callable[[str], None]], None]
 
 
 def label(value: str, css: str = "") -> Gtk.Label:
@@ -13,6 +17,18 @@ def label(value: str, css: str = "") -> Gtk.Label:
     if css:
         widget.add_css_class(css)
     return widget
+
+
+def skeleton(*, posters: bool = False) -> Gtk.Box:
+    """Static loading placeholders kept out of the focus order."""
+    group = Gtk.Box(spacing=12, orientation=Gtk.Orientation.HORIZONTAL if posters
+                    else Gtk.Orientation.VERTICAL, accessible_role=Gtk.AccessibleRole.PRESENTATION)
+    for width in ((140, 140, 140) if posters else (260, 200, 230)):
+        block = Gtk.Box(width_request=width, height_request=210 if posters else 18,
+                        halign=Gtk.Align.START)
+        block.add_css_class("skeleton")
+        group.append(block)
+    return group
 
 
 def string(value: object) -> str:
@@ -121,3 +137,46 @@ class PosterCard(Gtk.Button):
             self.set_child(frame)
         if string(meta.get("poster")):
             row.when_visible(art, lambda: images.show(art, meta["poster"], 280, 420))
+
+
+@dataclass
+class Row:
+    box: Gtk.Box
+    items: Gtk.Box
+    scroll: ScrollBody
+    buttons: list[Gtk.Button]
+    status: Gtk.Label
+    placeholder: Gtk.Box
+
+    def clear(self) -> None:
+        while child := self.items.get_first_child():
+            self.items.remove(child)
+        self.buttons.clear()
+
+    def append(self, button: Gtk.Button) -> None:
+        self.items.append(button)
+        self.buttons.append(button)
+
+    def loading(self, text: str) -> None:
+        self.message(text)
+        self.placeholder.set_visible(True)
+
+    def message(self, text: str) -> None:
+        self.placeholder.set_visible(False)
+        self.status.set_label(text)
+        self.status.set_visible(bool(text))
+
+
+def make_row(name: str, parent: Gtk.Box) -> Row:
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    box.append(label(name, "row-title"))
+    status = label("")
+    box.append(status)
+    placeholder = skeleton(posters=True)
+    placeholder.set_visible(False)
+    box.append(placeholder)
+    items = Gtk.Box(spacing=12, margin_start=5, margin_end=5, margin_top=5, margin_bottom=5)
+    scroll = ScrollBody(items, horizontal=True)
+    box.append(scroll)
+    parent.append(box)
+    return Row(box, items, scroll, [], status, placeholder)

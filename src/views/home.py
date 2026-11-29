@@ -3,16 +3,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
-from ..addons import AddonClient, AddonError, Json, home_catalogs, stored_manifest
+from ..addons import AddonClient, Json, home_catalogs, stored_manifest
 from ..db import Addon, ProfileData, Progress
 from ..images import ImageLoader
-from .common import PosterCard, ScrollBody, label, string
-
-Job = Callable[[Callable, Callable, Callable[[str], None]], None]
+from ..trakt import cached_snapshot, merge_progress
+from .common import Job, PosterCard, Row, ScrollBody, label, make_row, string
 
 
 def resumable(progress: Progress) -> bool:
@@ -27,8 +25,9 @@ def continue_items(progress: Iterable[Progress]) -> list[Progress]:
     return list(latest.values())
 
 
-def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str) -> Json:
-    results = client.query(addons, "meta", type_, item_id)
+def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str,
+              *, refresh: bool = False) -> Json:
+    results = client.query(addons, "meta", type_, item_id, refresh=refresh)
     error = None
     try:
         for result in results:
@@ -43,32 +42,10 @@ def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str
     return {}
 
 
-@dataclass
-class Row:
-    box: Gtk.Box
-    items: Gtk.Box
-    scroll: ScrollBody
-    buttons: list[Gtk.Button]
-    status: Gtk.Label
-
-    def clear(self) -> None:
-        while child := self.items.get_first_child():
-            self.items.remove(child)
-        self.buttons.clear()
-
-    def append(self, button: Gtk.Button) -> None:
-        self.items.append(button)
-        self.buttons.append(button)
-
-    def message(self, text: str) -> None:
-        self.status.set_label(text)
-        self.status.set_visible(bool(text))
-
-
 class HomeView(Gtk.Box):
     def __init__(self, profile: ProfileData, client: AddonClient, images: ImageLoader,
                  submit: Job, open_details: Callable[[PosterCard], None],
-                 focus_ready: Callable[[], None]) -> None:
+                 focus_ready: Callable[[], None], *, trakt_configured: bool = False) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.profile = profile
         self.client = client
@@ -82,20 +59,16 @@ class HomeView(Gtk.Box):
         self.scroll = ScrollBody(self.body)
         self.append(self.scroll)
         self.continue_row = self.make_row("Continue Watching", self.body)
+        self.watchlist_row = self.make_row("Trakt Watchlist", self.body) if trakt_configured else None
+        self.watchlist: list[Json] | None = None
+        self.watchlist_retry: Gtk.Button | None = None
+        self.watchlist_status = ""
         self.catalogs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self.body.append(self.catalogs)
         self.load()
 
     def make_row(self, name: str, parent: Gtk.Box) -> Row:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.append(label(name, "row-title"))
-        status = label("")
-        box.append(status)
-        items = Gtk.Box(spacing=12, margin_start=5, margin_end=5, margin_top=5, margin_bottom=5)
-        scroll = ScrollBody(items, horizontal=True)
-        box.append(scroll)
-        parent.append(box)
-        row = Row(box, items, scroll, [], status)
+        row = make_row(name, parent)
         self.rows.append(row)
         return row
 
@@ -103,6 +76,8 @@ class HomeView(Gtk.Box):
         # Traverse the display order, including manifests that completed out of order.
         buttons = {row.box: row.buttons for row in self.rows if row.buttons}
         rows = [self.continue_row.buttons]
+        if self.watchlist_row is not None:
+            rows.append(self.watchlist_row.buttons)
         group = self.catalogs.get_first_child()
         while group is not None:
             child = group.get_first_child()
@@ -115,12 +90,20 @@ class HomeView(Gtk.Box):
 
     def load(self) -> None:
         self.continue_row.clear()
-        self.continue_row.message("Loading progress…")
-        self.submit(lambda: (self.profile.list_addons(), self.profile.list_progress()),
-                    self.populate, lambda error: self.retry(self.continue_row, error, self.load))
+        self.continue_row.loading("Loading progress…")
+        if self.watchlist_row is not None:
+            self.render_watchlist_status()
 
-    def populate(self, result: tuple[list[Addon], list[Progress]]) -> None:
-        addons, progress = result
+        def snapshot() -> tuple[list[Addon], list[Progress], list[Json]]:
+            remote, watchlist = cached_snapshot(self.profile)
+            return self.profile.list_addons(), merge_progress(self.profile.list_progress(), remote), watchlist
+
+        self.submit(snapshot, self.populate,
+                    lambda error: self.retry(self.continue_row, error, self.load))
+
+    def populate(self, result: tuple[list[Addon], list[Progress], list[Json]]) -> None:
+        addons, progress, watchlist = result
+        self.update_watchlist(addons, watchlist)
         self.update_continue(addons, progress)
         enabled = [addon for addon in addons if addon.enabled]
         if not enabled:
@@ -137,7 +120,7 @@ class HomeView(Gtk.Box):
 
     def load_manifest(self, addon: Addon, group: Gtk.Box, row: Row) -> None:
         row.clear()
-        row.message("Loading addon catalogs…")
+        row.loading("Loading addon catalogs…")
 
         def fetch() -> Json:
             manifest = self.client.fetch_manifest(addon.url)
@@ -154,7 +137,10 @@ class HomeView(Gtk.Box):
             row, error, lambda: self.load_manifest(addon, group, row)))
 
     def add_catalogs(self, addon: Addon, group: Gtk.Box, manifest: Json) -> None:
-        for catalog in home_catalogs(manifest):
+        catalogs = list(home_catalogs(manifest))
+        if not catalogs:
+            self.make_row(manifest["name"], group).message("No browsable catalogs.")
+        for catalog in catalogs:
             name = string(catalog.get("name")) or catalog["id"]
             row = self.make_row(f"{name} · {manifest['name']}", group)
             row.box.set_size_request(-1, 280)
@@ -165,19 +151,20 @@ class HomeView(Gtk.Box):
             def start(row: Row = row, catalog: Json = catalog,
                       pending: Gtk.Button = pending) -> None:
                 if pending.get_label() == "Load catalog":
-                    pending.set_label("Loading catalog…")
                     self.load_catalog(row, addon, catalog)
 
             pending.connect("clicked", lambda _, start=start: start())
             self.scroll.when_visible(row.box, start)
         self.focus_ready()
 
-    def load_catalog(self, row: Row, addon: Addon, catalog: Json) -> None:
+    def load_catalog(self, row: Row, addon: Addon, catalog: Json, *,
+                     refresh: bool = False) -> None:
         if not row.buttons:
             row.append(Gtk.Button(label="Loading catalog…"))
         waiting = row.buttons[0]
+        row.box.set_size_request(-1, 280)
         waiting.set_label("Loading catalog…")
-        row.message("")
+        row.loading("")
 
         def replace() -> bool:
             focused = waiting.has_focus()
@@ -185,26 +172,40 @@ class HomeView(Gtk.Box):
             return focused
 
         def loaded(metas: list[Json]) -> None:
+            items = ({**meta, "id": item_id, "type": catalog["type"]}
+                     for meta in metas if (item_id := string(meta.get("id"))))
+            first = next(items, None)
+            if first is None:
+                failed("This catalog is empty.")
+                return
             focused = replace()
-            for meta in metas:
-                item_id = string(meta.get("id"))
-                if item_id:
-                    self.poster(row, {**meta, "id": item_id, "type": catalog["type"]})
-            row.message("" if row.buttons else "This catalog is empty.")
-            if not row.buttons:
-                row.box.set_size_request(-1, -1)
-            if focused and row.buttons:
-                row.buttons[0].grab_focus()
+            row.message("")
+            first_card = self.poster(row, first)
+            if focused:
+                first_card.grab_focus()
             self.focus_ready()
+
+            def add_batch() -> bool:
+                if self.get_root() is None:
+                    return GLib.SOURCE_REMOVE
+                for _ in range(8):
+                    meta = next(items, None)
+                    if meta is None:
+                        return GLib.SOURCE_REMOVE
+                    self.poster(row, meta)
+                return GLib.SOURCE_CONTINUE
+
+            GLib.idle_add(add_batch)
 
         def failed(error: str) -> None:
             focused = replace()
+            row.box.set_size_request(-1, -1)
             row.message(error)
             button = Gtk.Button(label="Retry")
 
             def retry(_button: Gtk.Button) -> None:
                 button.disconnect(handler)
-                self.load_catalog(row, addon, catalog)
+                self.load_catalog(row, addon, catalog, refresh=True)
 
             handler = button.connect("clicked", retry)
             row.append(button)
@@ -212,7 +213,8 @@ class HomeView(Gtk.Box):
                 button.grab_focus()
             self.focus_ready()
 
-        self.submit(lambda: self.client.catalog(addon.url, catalog["type"], catalog["id"]),
+        self.submit(lambda: self.client.catalog(addon.url, catalog["type"], catalog["id"],
+                                                refresh=refresh),
                     loaded, failed)
 
     def update_continue(self, addons: list[Addon], progress: list[Progress]) -> None:
@@ -225,16 +227,62 @@ class HomeView(Gtk.Box):
             if item.duration_s > 0:
                 subtitle += f" · {min(99, round(100 * item.position_s / item.duration_s))}%"
             card = self.poster(row, {"id": item.meta_id, "type": item.type}, subtitle)
-            self.hydrate_poster(addons, row, card, item, subtitle)
+            self.hydrate_poster(addons, row, card, subtitle)
         self.focus_ready()
 
+    def update_watchlist(self, addons: list[Addon], watchlist: list[Json]) -> None:
+        row = self.watchlist_row
+        if row is None or self.watchlist == watchlist:
+            return
+        self.watchlist = watchlist
+        selected = next((button.meta["id"] for button in row.buttons
+                         if isinstance(button, PosterCard) and button.has_focus()), None)
+        row.clear()
+        for meta in watchlist:
+            card = self.poster(row, meta)
+            self.hydrate_poster(addons, row, card, "")
+            if meta["id"] == selected:
+                card.grab_focus()
+        if self.watchlist_retry is not None:
+            row.append(self.watchlist_retry)
+        self.render_watchlist_status()
+        self.focus_ready()
+
+    def set_watchlist_status(self, message: str, retry: Callable[[], None] | None = None) -> None:
+        row = self.watchlist_row
+        if row is None:
+            return
+        if self.watchlist_retry is not None:
+            row.items.remove(self.watchlist_retry)
+            row.buttons.remove(self.watchlist_retry)
+            self.watchlist_retry = None
+        if retry is not None:
+            button = Gtk.Button(label="Retry")
+            button.connect("clicked", lambda _: retry())
+            row.append(button)
+            self.watchlist_retry = button
+        self.watchlist_status = message
+        self.render_watchlist_status()
+        self.focus_ready()
+
+    def render_watchlist_status(self) -> None:
+        if self.watchlist_row is not None:
+            if self.watchlist_status == "Syncing Trakt…" or (
+                    self.watchlist is None and not self.watchlist_status):
+                self.watchlist_row.loading(self.watchlist_status or "Loading Trakt Watchlist…")
+            else:
+                self.watchlist_row.message(self.watchlist_status or (
+                    "" if self.watchlist else "No Trakt watchlist titles."))
+
     def hydrate_poster(self, addons: list[Addon], row: Row, card: PosterCard,
-                       item: Progress, subtitle: str) -> None:
+                       subtitle: str) -> None:
+        type_, item_id = card.meta["type"], card.meta["id"]
+
         def loaded(meta: Json) -> None:
             card.update(meta, subtitle, self.images, row.scroll)
 
         row.scroll.when_visible(card, lambda: self.submit(
-            lambda: find_meta(self.client, addons, item.type, item.meta_id), loaded, lambda _: None))
+            lambda: find_meta(self.client, addons, type_, item_id), loaded, lambda _: None))
 
     def poster(self, row: Row, meta: Json, subtitle: str = "") -> PosterCard:
         card = PosterCard(meta, self.images, row.scroll, subtitle=subtitle)

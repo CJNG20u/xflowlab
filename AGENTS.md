@@ -57,10 +57,12 @@ src/
   views/
     home.py             Rows (Continue Watching, Trakt Watchlist, addon catalogs)
     details.py          Movie / series details, seasons, episodes
-    streams.py          Stream picker
+    streams.py          Incremental stream picker
+    playback.py         Playback overlay, remote controls, and progress snapshots
     search.py           On-screen keyboard + results
     library.py          My Library grid
-    settings.py         Addons, profiles, Trakt, player, about
+    settings.py         Addons, profiles, player, about
+    trakt.py            Trakt Settings, device QR code and background sync
     profiles.py         Profile picker
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
@@ -136,19 +138,22 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   If empty, Settings shows "Trakt is not configured in this build" and the app works without it.
   Never commit keys.
 - Headers: `trakt-api-version: 2`, `trakt-api-key: <client id>`.
-- Scrobble start / pause / stop with progress %.
+- Scrobble start / pause / stop with progress %. Push manual watched marks to Trakt history.
 - On start and every 15 min: pull `/sync/playback` (Continue Watching), `/sync/watched/movies`,
   `/sync/watched/shows`, `/sync/watchlist`. Newer timestamp wins when merging with local progress.
-- Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`.
+- Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`. Cache the latest Trakt snapshot
+  separately from local progress so sign-out can remove the synced data from the UI.
 
 ## Packaging and release
 
 - `xcinemalab.spec`, `BuildArch: noarch`. Requires: `python3`, `python3-gobject`, `gtk4`,
-  `libadwaita`, `mpv-libs`, `python3-requests`, `libcec`, `hicolor-icon-theme`;
+  `libadwaita`, `mpv-libs`, `python3-requests`, `libcec`, `hicolor-icon-theme`, `qrencode`;
   Recommends: `yt-dlp`. Vendored `python-mpv` wheel exactly as xStreamLab does.
 - `packaging/build-rpm.sh` runs in `fedora:latest` with the repo at `/src` and writes `dist/`.
 - `.github/workflows/release.yml`: on tag `v*` build and publish the release with both the versioned
-  RPM and a fixed-name copy `xcinemalab.noarch.rpm`, so this always works on the HTPC:
+  RPM and a fixed-name copy `xcinemalab.noarch.rpm`. Both workflows run
+  `packaging/test-rpm.sh` in a second Fedora container to verify the installed package before
+  publication. Install on the HTPC with:
   `sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xcinemalab.noarch.rpm`
 - `.github/workflows/tests.yml`: pytest on every push to main.
 

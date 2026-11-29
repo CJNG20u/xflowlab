@@ -6,7 +6,18 @@ from collections.abc import Callable
 from gi.repository import Gdk, GLib, Gtk
 
 from ..addons import stored_manifest
-from ..db import CINEMETA, Addon
+from ..db import CINEMETA, Addon, ProfileData
+from .profiles import entry_keys
+
+
+SUBTITLE_SIZES = {0.75: "Small", 1.0: "Default", 1.25: "Large", 1.5: "Extra large"}
+
+
+def subtitle_scale(profile: ProfileData) -> float:
+    value = profile.get_setting("sub_scale", 1.0)
+    if isinstance(value, (int, float)) and value in SUBTITLE_SIZES:
+        return float(value)
+    return 1.0
 
 
 def addon_row(addon: Addon) -> Gtk.Button:
@@ -24,11 +35,15 @@ def addon_row(addon: Addon) -> Gtk.Button:
     return button
 
 
-def addon_editor(save: Callable[[str], None], value: str = "") -> tuple[Gtk.Box, Gtk.Entry]:
+def addon_editor(save: Callable[[str], None], value: str = "") -> tuple[Gtk.Box, Gtk.Button]:
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     entry = Gtk.Entry(text=value, placeholder_text="https://…/manifest.json", width_chars=38)
     body.append(Gtk.Label(label="Addon manifest URL", xalign=0))
     body.append(entry)
+    keys, first = entry_keys(entry, ":/.-_%~!$&'()*+,;=@[]", uppercase=False, space=False)
+    body.append(keys)
+    actions = Gtk.Box(spacing=8)
+    body.append(actions)
     paste = Gtk.Button(label="Paste")
 
     def pasted(clipboard: Gdk.Clipboard, result: object) -> None:
@@ -38,13 +53,12 @@ def addon_editor(save: Callable[[str], None], value: str = "") -> tuple[Gtk.Box,
             return
         if value is not None and entry.get_root() is not None:
             entry.set_text(value.strip())
-            entry.grab_focus()
             entry.set_position(-1)
 
     paste.connect("clicked", lambda *_: entry.get_clipboard().read_text_async(None, pasted))
-    body.append(paste)
+    actions.append(paste)
     install = Gtk.Button(label="Install")
     install.connect("clicked", lambda *_: save(entry.get_text()))
     entry.connect("activate", lambda *_: save(entry.get_text()))
-    body.append(install)
-    return body, entry
+    actions.append(install)
+    return body, first

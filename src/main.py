@@ -4,7 +4,8 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from pathlib import Path
+from logging.handlers import QueueHandler, QueueListener
+from queue import SimpleQueue
 
 os.environ.setdefault("GSK_RENDERER", "gl")
 import gi  # noqa: E402
@@ -13,6 +14,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio  # noqa: E402
 
+from .app_info import log_path  # noqa: E402
 from .window import CinemaWindow  # noqa: E402
 
 APP_ID = "io.github.cjng20u.xcinemalab"
@@ -31,12 +33,23 @@ class CinemaApplication(Adw.Application):
 
 def main() -> int:
     debug = "--debug" in sys.argv
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "xcinemalab"
-    state.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(filename=state / "xcinemalab.log",
-                        level=logging.DEBUG if debug else logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    return CinemaApplication().run([arg for arg in sys.argv if arg != "--debug"])
+    path = log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    messages = SimpleQueue()
+    logger = logging.getLogger()
+    queue_handler = QueueHandler(messages)
+    logger.addHandler(queue_handler)
+    logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    file_handler = logging.FileHandler(path)
+    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    listener = QueueListener(messages, file_handler)
+    listener.start()
+    try:
+        return CinemaApplication().run([arg for arg in sys.argv if arg != "--debug"])
+    finally:
+        logger.removeHandler(queue_handler)
+        listener.stop()
+        file_handler.close()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,321 @@
+"""Profile-scoped Trakt authentication, playback events and sync."""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from math import isfinite
+from time import monotonic, sleep, time
+from typing import Any
+from urllib.parse import quote
+
+import requests
+
+from .db import ProfileData, Progress, TraktAuth
+
+try:
+    from .build_config import TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET
+except ImportError:
+    TRAKT_CLIENT_ID = TRAKT_CLIENT_SECRET = ""
+
+API = "https://api.trakt.tv"
+SYNC_INTERVAL = 15 * 60
+CACHE = "trakt_snapshot"
+IMDB = re.compile(r"tt[0-9]+")
+
+
+class TraktError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class DeviceCode:
+    code: str
+    user_code: str
+    url: str
+    interval: int
+    deadline: float
+
+    @property
+    def qr_url(self) -> str:
+        return self.url.rstrip("/") + "/" + quote(self.user_code, safe="")
+
+
+@dataclass(frozen=True)
+class Pending:
+    interval: int
+
+
+def timestamp(value: str | None) -> float:
+    if value is None:
+        return float("-inf")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=parsed.tzinfo or timezone.utc).timestamp()
+    except (AttributeError, ValueError, OverflowError):
+        return float("-inf")
+
+
+def imdb(media: dict[str, Any]) -> str:
+    item_id = (media.get("ids") or {}).get("imdb") or ""
+    return item_id if isinstance(item_id, str) and IMDB.fullmatch(item_id) else ""
+
+
+def progress_key(item: Progress) -> tuple[str, str, str]:
+    return item.type, item.meta_id, item.video_id if item.type == "series" else ""
+
+
+def merge_progress(local: list[Progress], remote: list[Progress]) -> list[Progress]:
+    merged: dict[tuple[str, str, str], Progress] = {}
+    for item in (*local, *remote):
+        key = progress_key(item)
+        if key not in merged or timestamp(item.updated_at) > timestamp(merged[key].updated_at):
+            merged[key] = item
+    return sorted(merged.values(), key=lambda item: timestamp(item.updated_at), reverse=True)
+
+
+def cached_snapshot(profile: ProfileData) -> tuple[list[Progress], list[dict[str, Any]]]:
+    snapshot = profile.get_setting(CACHE, {})
+    if not isinstance(snapshot, dict) or not profile.get_trakt_auth():
+        return [], []
+    return [Progress(**item) for item in snapshot.get("progress", [])], snapshot.get("watchlist", [])
+
+
+def list_progress(profile: ProfileData) -> list[Progress]:
+    return merge_progress(profile.list_progress(), cached_snapshot(profile)[0])
+
+
+class TraktClient:
+    """Use one instance from a serialized worker to keep token rotation ordered."""
+
+    def __init__(self, client_id: str = TRAKT_CLIENT_ID, secret: str = TRAKT_CLIENT_SECRET,
+                 session: requests.Session | None = None) -> None:
+        self.client_id = client_id
+        self.secret = secret
+        self.session = session if session is not None else requests.Session()
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.client_id and self.secret)
+
+    def close(self) -> None:
+        self.session.close()
+
+    def request(self, method: str, path: str, token: str = "", **kwargs: Any) -> requests.Response:
+        if not self.configured:
+            raise TraktError("Trakt is not configured in this build")
+        headers = {"trakt-api-version": "2", "trakt-api-key": self.client_id,
+                   "Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            return self.session.request(method, API + path, headers=headers, timeout=10,
+                                        allow_redirects=False, **kwargs)
+        except requests.RequestException:
+            raise TraktError("Could not reach Trakt.") from None
+
+    @staticmethod
+    def data(response: requests.Response) -> Any:
+        if not 200 <= response.status_code < 300:
+            raise TraktError(f"Trakt returned HTTP {response.status_code}.")
+        if response.status_code == 204:
+            return []
+        try:
+            return response.json()
+        except ValueError:
+            raise TraktError("Trakt returned invalid data.") from None
+
+    def device_code(self) -> DeviceCode:
+        data = self.data(self.request("POST", "/oauth/device/code",
+                                     json={"client_id": self.client_id}))
+        return DeviceCode(data["device_code"], data["user_code"], data["verification_url"],
+                          max(1, data["interval"]), monotonic() + data["expires_in"])
+
+    def poll(self, device: DeviceCode) -> TraktAuth | Pending:
+        if monotonic() >= device.deadline:
+            raise TraktError("The Trakt code expired.")
+        response = self.request("POST", "/oauth/device/token", json={
+            "code": device.code, "client_id": self.client_id, "client_secret": self.secret,
+        })
+        if response.status_code == 400:
+            return Pending(device.interval)
+        if response.status_code == 429:
+            try:
+                delay = int(response.headers.get("Retry-After", 0))
+            except ValueError:
+                delay = 0
+            return Pending(max(device.interval + 5, delay))
+        errors = {404: "The Trakt code is invalid.", 409: "The Trakt code was already used.",
+                  410: "The Trakt code expired.", 418: "Trakt sign-in was denied."}
+        if response.status_code in errors:
+            raise TraktError(errors[response.status_code])
+        data = self.data(response)
+        user = self.data(self.request("GET", "/users/settings", data["access_token"]))["user"]
+        return self.auth(data, user.get("username") or user["ids"]["slug"])
+
+    @staticmethod
+    def auth(data: dict[str, Any], username: str) -> TraktAuth:
+        return TraktAuth(data["access_token"], data["refresh_token"],
+                         int(data.get("created_at", time()) + data["expires_in"]), username)
+
+    def refresh(self, profile: ProfileData, auth: TraktAuth) -> TraktAuth:
+        response = self.request("POST", "/oauth/token", json={
+            "refresh_token": auth.refresh_token, "client_id": self.client_id,
+            "client_secret": self.secret, "grant_type": "refresh_token",
+            "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+        })
+        if response.status_code in (400, 401):
+            raise TraktError("Trakt sign-in expired. Sign out and sign in again.")
+        updated = self.auth(self.data(response), auth.username)
+        profile.set_trakt_auth(updated)
+        return updated
+
+    def authenticated(self, profile: ProfileData, method: str, path: str,
+                      **kwargs: Any) -> requests.Response:
+        auth = profile.get_trakt_auth()
+        if auth is None:
+            raise TraktError("Sign in to Trakt first.")
+        refreshed = auth.expires_at <= time() + 60
+        if refreshed:
+            auth = self.refresh(profile, auth)
+        response = self.request(method, path, auth.access_token, **kwargs)
+        if response.status_code == 401 and not refreshed:
+            auth = self.refresh(profile, auth)
+            response = self.request(method, path, auth.access_token, **kwargs)
+        if response.status_code == 429:
+            try:
+                delay = float(response.headers.get("Retry-After", "1"))
+            except ValueError:
+                delay = 1
+            if 0 <= delay <= 10:
+                sleep(delay)
+                response = self.request(method, path, auth.access_token, **kwargs)
+        return response
+
+    def pages(self, profile: ProfileData, path: str, **params: str) -> list[dict[str, Any]]:
+        rows = []
+        page = 1
+        while True:
+            response = self.authenticated(profile, "GET", path, params={**params, "page": page,
+                                                                       "limit": 100})
+            data = self.data(response)
+            if not isinstance(data, list):
+                raise TraktError("Trakt returned invalid sync data.")
+            rows.extend(data)
+            if page >= int(response.headers.get("X-Pagination-Page-Count", 1)):
+                return rows
+            page += 1
+
+    def sync(self, profile: ProfileData) -> bool:
+        if not self.configured or profile.get_trakt_auth() is None:
+            return False
+        playback = self.pages(profile, "/sync/playback", extended="full")
+        movies = self.pages(profile, "/sync/watched/movies")
+        shows = self.pages(profile, "/sync/watched/shows")
+        watchlist = self.pages(profile, "/sync/watchlist")
+        durations = {progress_key(item): item.duration_s for item in profile.list_progress()}
+        progress = merge_progress(watched_progress(movies, shows), playback_progress(playback, durations))
+        snapshot = {"progress": [asdict(item) for item in progress], "watchlist": watchlist_metas(watchlist)}
+        if snapshot == profile.get_setting(CACHE):
+            return False
+        profile.set_setting(CACHE, snapshot)
+        return True
+
+    def scrobble(self, profile: ProfileData, event: str, item: Progress) -> None:
+        identity = media_identity(item)
+        if not identity or not self.configured or profile.get_trakt_auth() is None:
+            return
+        percent = min(100, max(0, 100 * item.position_s / item.duration_s)) if item.duration_s else 0
+        if event != "start" and percent < 1:
+            return
+        kind, media = identity
+        if kind == "shows":
+            season = media["seasons"][0]
+            episode = season["episodes"][0]["number"]
+            path = f"/shows/{item.meta_id}/seasons/{season['number']}/episodes/{episode}"
+            episode_data = self.data(self.authenticated(profile, "GET", path))
+            payload = {"episode": {"ids": {"trakt": episode_data["ids"]["trakt"]}}}
+        else:
+            payload = {"movie": media}
+        response = self.authenticated(profile, "POST", f"/scrobble/{event}",
+                                      json={**payload, "progress": percent})
+        if response.status_code != 409:
+            self.data(response)
+
+    def push_watched(self, profile: ProfileData, item: Progress) -> None:
+        identity = media_identity(item)
+        if not identity or not self.configured or profile.get_trakt_auth() is None:
+            return
+        kind, media = identity
+        target = media if kind == "movies" else media["seasons"][0]["episodes"][0]
+        target["watched_at"] = item.updated_at
+        result = self.data(self.authenticated(profile, "POST", "/sync/history", json={kind: [media]}))
+        if any(result.get("not_found", {}).values()):
+            raise TraktError("Trakt could not find this title.")
+
+
+def media_identity(item: Progress) -> tuple[str, dict[str, Any]] | None:
+    if not IMDB.fullmatch(item.meta_id):
+        return None
+    media: dict[str, Any] = {"ids": {"imdb": item.meta_id}}
+    if item.type == "movie":
+        return "movies", media
+    match = re.fullmatch(re.escape(item.meta_id) + r":([0-9]+):([0-9]+)", item.video_id)
+    if item.type == "series" and match:
+        season, episode = map(int, match.groups())
+        return "shows", {**media, "seasons": [{"number": season, "episodes": [{"number": episode}]}]}
+    return None
+
+
+def playback_progress(rows: list[dict[str, Any]],
+                      durations: dict[tuple[str, str, str], float]) -> list[Progress]:
+    result = []
+    for row in rows:
+        episode = row.get("episode")
+        media = episode or row.get("movie") or {}
+        item_id = imdb(row.get("show", {}) if episode else media)
+        updated = row.get("paused_at")
+        if not item_id or not isfinite(timestamp(updated)):
+            continue
+        type_ = "series" if episode else "movie"
+        video_id = f"{item_id}:{episode['season']}:{episode['number']}" if episode else ""
+        percent = row.get("progress") or 0
+        duration = (media.get("runtime") or 0) * 60 or durations.get((type_, item_id, video_id), 0)
+        if duration > 0 and 0 < percent <= 100:
+            result.append(Progress(type_, item_id, video_id, duration * percent / 100,
+                                   duration, False, updated))
+    return result
+
+
+def watched_progress(movies: list[dict[str, Any]], shows: list[dict[str, Any]]) -> list[Progress]:
+    result = []
+    for row in movies:
+        item_id = imdb(row.get("movie") or {})
+        updated = row.get("last_watched_at")
+        if item_id and isfinite(timestamp(updated)):
+            result.append(Progress("movie", item_id, "", 0, 0, True, updated))
+    for row in shows:
+        item_id = imdb(row.get("show") or {})
+        if not item_id:
+            continue
+        reset = timestamp(row.get("reset_at"))
+        for season in row.get("seasons", []):
+            for episode in season.get("episodes", []):
+                updated = episode.get("last_watched_at")
+                watched_at = timestamp(updated)
+                if isfinite(watched_at) and watched_at >= reset:
+                    video_id = f"{item_id}:{season['number']}:{episode['number']}"
+                    result.append(Progress("series", item_id, video_id, 0, 0, True, updated))
+    return result
+
+
+def watchlist_metas(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    metas = {}
+    for row in rows:
+        media = row.get("movie") or row.get("show") or {}
+        item_id = imdb(media)
+        if item_id:
+            type_ = "movie" if row.get("movie") else "series"
+            metas.setdefault((type_, item_id), {"id": item_id, "type": type_,
+                                                "name": media.get("title") or item_id})
+    return list(metas.values())

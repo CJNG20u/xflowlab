@@ -9,7 +9,7 @@ from gi.repository import Gtk
 from ..addons import Json
 from ..db import Progress
 from ..images import ImageLoader
-from .common import ScrollBody, label, picture, string, title
+from .common import ScrollBody, label, picture, skeleton, string, title
 from .home import resumable
 
 
@@ -69,16 +69,22 @@ class DetailsView(ScrollBody):
         self.seasons: dict[int, list[Json]] = {}
         self.season_buttons: dict[int, Gtk.Button] = {}
         self.episode_buttons: list[Gtk.Button] = []
+        self.shown_episodes: list[Json] = []
         self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.body.append(self.hero)
         self.status = label("Loading details…")
         self.body.append(self.status)
+        self.placeholder = skeleton()
+        self.body.append(self.placeholder)
         actions = Gtk.Box(spacing=10)
         self.body.append(actions)
         self.play_button = Gtk.Button(label="Play")
         self.play_button.set_sensitive(False)
         self.play_button.connect("clicked", lambda _: self.play_default())
         actions.append(self.play_button)
+        self.watched_label = label("Watched")
+        self.watched_label.set_visible(False)
+        actions.append(self.watched_label)
         self.library_button = Gtk.Button(label="Add to Library")
         self.library_button.set_sensitive(False)
         self.library_button.connect("clicked", lambda _: toggle_library())
@@ -145,15 +151,10 @@ class DetailsView(ScrollBody):
         self.set_saved(saved)
         self.library_button.set_sensitive(True)
         self.status.set_visible(False)
+        self.placeholder.set_visible(False)
         self.retry_button.set_visible(False)
-        self.progress = {item.video_id: item for item in progress}
         self.seasons = episodes_by_season(self.meta)
-        available = {video["id"] for videos in self.seasons.values() for video in videos}
-        is_series = self.meta["type"] == "series"
-        self.resume = next((item for item in progress if resumable(item)
-                            and (not is_series or item.video_id in available)), None)
-        self.play_button.set_label("Resume" if self.resume else "Play")
-        self.play_button.set_sensitive(not is_series or bool(self.seasons))
+        self.update_progress(progress)
         for season in self.seasons:
             if season not in self.season_buttons:
                 button = Gtk.Button(label=f"Season {season}" if season else "Specials")
@@ -165,9 +166,26 @@ class DetailsView(ScrollBody):
                              if self.resume and any(v["id"] == self.resume.video_id for v in videos)),
                             next(iter(self.seasons)))
             self.show_season(selected)
-        elif is_series:
+        elif self.meta["type"] == "series":
             self.message("No episodes available.")
         self.focus_ready()
+
+    def update_progress(self, progress: list[Progress]) -> None:
+        self.progress = {item.video_id: item for item in progress}
+        available = {video["id"] for videos in self.seasons.values() for video in videos}
+        is_series = self.meta["type"] == "series"
+        self.watched_label.set_visible(not is_series and any(item.watched for item in progress))
+        self.resume = next((item for item in progress if resumable(item)
+                            and (not is_series or item.video_id in available)), None)
+        self.play_button.set_label("Resume" if self.resume else "Play")
+        self.play_button.set_sensitive(not is_series or bool(self.seasons))
+        for button, video in zip(self.episode_buttons, self.shown_episodes):
+            summary = button.get_child().get_last_child()
+            self.update_episode(summary, video)
+
+    def record_progress(self, item: Progress) -> None:
+        self.update_progress([item, *(old for old in self.progress.values()
+                                      if old.video_id != item.video_id)])
 
     def message(self, message: str) -> None:
         self.status.set_label(message)
@@ -177,7 +195,14 @@ class DetailsView(ScrollBody):
         self.saved = saved
         self.library_button.set_label("Remove from Library" if saved else "Add to Library")
 
+    def loading(self) -> None:
+        self.retry_button.set_visible(False)
+        self.placeholder.set_visible(True)
+        self.message("Loading details…")
+        self.focus_ready()
+
     def offer_retry(self, message: str, retry: Callable[[], None]) -> None:
+        self.placeholder.set_visible(False)
         self.message(message)
         self.retry_button.set_visible(True)
         self.retry_button.set_sensitive(True)
@@ -195,19 +220,12 @@ class DetailsView(ScrollBody):
         while child := self.episode_box.get_first_child():
             self.episode_box.remove(child)
         self.episode_buttons.clear()
-        for video in self.seasons[season]:
+        self.shown_episodes = self.seasons[season]
+        for video in self.shown_episodes:
             self.append_episode(video)
 
     def append_episode(self, video: Json) -> None:
         video_id = video["id"]
-        item = self.progress.get(video_id)
-        number = episode_number(video, "episode")
-        name = string(video.get("title")) or string(video.get("name"))
-        caption = f"Episode {number}" if number else "Episode"
-        if name:
-            caption += f" · {name}"
-        if item and item.watched:
-            caption += " · ✓ Watched"
         button = Gtk.Button()
         row = Gtk.Box(spacing=14)
         art = picture(144, 81)
@@ -218,18 +236,34 @@ class DetailsView(ScrollBody):
         row.append(frame)
         summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                           hexpand=True, valign=Gtk.Align.CENTER)
-        summary.append(label(caption))
-        if item and item.duration_s > 0:
-            bar = Gtk.ProgressBar()
-            bar.set_fraction(1 if item.watched else min(1, max(0, item.position_s / item.duration_s)))
-            summary.append(bar)
+        summary.append(label(""))
+        self.update_episode(summary, video)
         row.append(summary)
         button.set_child(row)
-        button.connect("clicked", lambda _: self.play_video(video_id, item))
+        button.connect("clicked", lambda _: self.play_video(video_id, self.progress.get(video_id)))
         self.episode_box.append(button)
         self.episode_buttons.append(button)
         if string(video.get("thumbnail")):
             self.when_visible(art, lambda: self.images.show(art, video["thumbnail"], 288, 162))
+
+    def update_episode(self, summary: Gtk.Box, video: Json) -> None:
+        item = self.progress.get(video["id"])
+        number = episode_number(video, "episode")
+        name = string(video.get("title")) or string(video.get("name"))
+        caption = f"Episode {number}" if number else "Episode"
+        if name:
+            caption += f" · {name}"
+        if item and item.watched:
+            caption += " · ✓ Watched"
+        summary.get_first_child().set_label(caption)
+        bar = summary.get_last_child()
+        if item and item.duration_s > 0:
+            if not isinstance(bar, Gtk.ProgressBar):
+                bar = Gtk.ProgressBar()
+                summary.append(bar)
+            bar.set_fraction(1 if item.watched else min(1, max(0, item.position_s / item.duration_s)))
+        elif isinstance(bar, Gtk.ProgressBar):
+            summary.remove(bar)
 
     def play_default(self) -> None:
         if self.resume:
@@ -242,6 +276,14 @@ class DetailsView(ScrollBody):
             self.play_video(video["id"], None)
         else:
             self.play_video(self.meta["id"], None)
+
+    def next_episode(self, video_id: str) -> str | None:
+        specials = [video["id"] for video in self.seasons.get(0, [])]
+        episodes = specials if video_id in specials else [
+            video["id"] for season, videos in self.seasons.items() if season for video in videos
+        ]
+        return next((following for current, following in zip(episodes, episodes[1:])
+                     if current == video_id), None)
 
     def play_video(self, video_id: str, item: Progress | None) -> None:
         position = item.position_s if item and resumable(item) else 0

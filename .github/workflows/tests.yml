@@ -8,10 +8,17 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    container: fedora:latest
     steps:
       - uses: actions/checkout@v4
       - name: Build and test RPM
         run: |
-          ln -s "$GITHUB_WORKSPACE" /src
-          bash packaging/build-rpm.sh
+          docker run --rm -v "$PWD:/src" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e GITHUB_SHA \
+            fedora:latest bash /src/packaging/build-rpm.sh
+
+      - name: Verify the RPM in a clean Fedora container
+        run: |
+          rpm=(dist/xcinemalab-*.noarch.rpm)
+          test "${#rpm[@]}" -eq 1
+          docker run --rm -v "$PWD:/src:ro" fedora:latest \
+            bash /src/packaging/test-rpm.sh "/src/${rpm[0]}"

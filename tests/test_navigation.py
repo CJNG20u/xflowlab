@@ -62,11 +62,11 @@ def test_window(tmp_path, monkeypatch):
 
     fetched_catalogs = []
 
-    def catalog(_client, _url, _type, catalog_id):
+    def catalog(_client, _url, _type, catalog_id, *, refresh=False):
         fetched_catalogs.append(catalog_id)
         return [{"id": "tt01", "name": "Movie 1"}, {"id": "tt02", "name": "Movie 2"}]
 
-    def meta(_client, _url, _resource, type_, item_id, extras=None):
+    def meta(_client, _url, _resource, type_, item_id, extras=None, *, refresh=False):
         return {
             "id": item_id, "type": type_, "name": "Series" if type_ == "series" else "Movie",
             "videos": [
@@ -170,6 +170,44 @@ def test_window(tmp_path, monkeypatch):
     assert popover.get_child().get_first_child().get_text() == "A"
     window.handle_action(Action.BACK)
     assert not popover.get_visible()
+
+    window.open_section("Settings")
+    settings = {button.get_label(): button for button in window.cards["Settings"]}
+    settings["Player"].grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.popover is not None)
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.page_focus().get_label() == "Subtitle size · Default"
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.popover is not None
+             and window.page_focus() is not None
+             and window.page_focus().get_label() == "Subtitle size · Large")
+    assert window.active_profile.get_setting("sub_scale") == 1.25
+    window.handle_action(Action.BACK)
+    assert window.page_focus() == settings["Player"]
+
+    settings["About"].grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    info = window.pages["About"].get_child().get_first_child().get_next_sibling()
+    wait_for(lambda: "Loading…" not in info.get_label())
+    assert "Version 1.0.0" in info.get_label()
+    assert "Build commit" in info.get_label()
+    assert "xcinemalab.log" in info.get_label()
+    window.handle_action(Action.BACK)
+    assert window.page_focus() == settings["About"]
+
+    window.images.directory = tmp_path / "images"
+    window.images.directory.mkdir()
+    cache_file = window.images.directory / "poster.img"
+    cache_file.touch()
+    settings["Clear image cache"].grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    assert window.page_focus().get_label() == "Cancel"
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: not cache_file.exists() and not window.busy)
+
     def manifest(url):
         return {
             "id": url, "name": "Example" if "example" in url else "Cinemeta",
@@ -178,7 +216,7 @@ def test_window(tmp_path, monkeypatch):
 
     monkeypatch.setattr(window.addon_client, "fetch_manifest", manifest)
     window.open_section("Settings")
-    window.cards["Settings"][-1].emit("clicked")
+    settings["Addons"].emit("clicked")
 
     def wait_for_addons(count):
         deadline = time.monotonic() + 5
@@ -196,6 +234,11 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_SHORT)
     popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
     entry = popover.get_child().get_first_child().get_next_sibling()
+    window.handle_action(Action.OK_SHORT)
+    assert entry.get_text() == "a"
+    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.OK_SHORT)
+    assert entry.get_text() == "ab"
     entry.set_text("stremio://example.test/manifest.json")
     entry.emit("activate")
     wait_for_addons(3)

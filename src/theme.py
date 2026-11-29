@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+RGB = tuple[int, int, int]
+
 DEFAULT_ACCENT = "#1E90FF"
 DEFAULT_BG = (11, 14, 20)
 DEFAULT_PANEL = (16, 20, 28)
@@ -37,7 +39,7 @@ _RGBA_PANEL = re.compile(r"rgba\(\s*16\s*,\s*20\s*,\s*28\s*,\s*([0-9.]+)\s*\)")
 _FONT = re.compile(r"font-size:\s*(\d+(?:\.\d+)?)px")
 
 
-def _hex(rgb) -> str:
+def _hex(rgb: RGB) -> str:
     return "#%02X%02X%02X" % tuple(rgb)
 
 
@@ -49,7 +51,7 @@ def _alpha(a: float, mode: str) -> float:
     return round(min(1.0, max(0.3, a)), 3)
 
 
-def background(key: str):
+def background(key: str) -> tuple[RGB, RGB]:
     for k, _name, bg, panel in BACKGROUNDS:
         if k == key:
             return bg, panel

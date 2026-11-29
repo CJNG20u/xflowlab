@@ -332,7 +332,7 @@ class ProfileData:
     def list_library(self) -> list[LibraryItem]:
         return [LibraryItem(*row) for row in self._query(
             "SELECT type, meta_id, meta_json, added_at FROM library "
-            "WHERE profile_id = ? ORDER BY added_at DESC, type, meta_id"
+            "WHERE profile_id = ? ORDER BY added_at DESC, rowid DESC"
         )]
 
     def put_library(self, type_: str, meta_id: str, meta_json: str) -> None:

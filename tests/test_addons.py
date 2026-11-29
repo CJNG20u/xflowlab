@@ -121,6 +121,15 @@ def test_cache_expiry(http: Mock, method: str, key: str, ttl: int) -> None:
         client.close()
 
 
+def test_catalog_retry_refreshes_an_empty_cached_response(client: AddonClient, http: Mock) -> None:
+    http.get.side_effect = [response({"metas": []}), response({"metas": [{"id": "tt123"}]})]
+    assert client.catalog(URL, "movie", "top") == []
+    assert client.catalog(URL, "movie", "top") == []
+    assert client.catalog(URL, "movie", "top", refresh=True) == [{"id": "tt123"}]
+    assert client.catalog(URL, "movie", "top") == [{"id": "tt123"}]
+    assert http.get.call_count == 2
+
+
 def test_parallel_results_and_error_isolation(client: AddonClient, http: Mock) -> None:
     started, release = Event(), Event()
 
@@ -191,3 +200,34 @@ def test_addon_management_is_profile_scoped(tmp_path: Path) -> None:
     profile.delete_addon(CINEMETA)
     assert [a.url for a in profile.list_addons()] == [URL]
     assert [a.url for a in db.for_profile(other.id).list_addons()] == [CINEMETA]
+
+
+def test_search_queries_all_eligible_catalogs(client: AddonClient, http: Mock) -> None:
+    catalogs = [
+        {"type": "movie", "id": "movies", "extra": [{"name": "search", "isRequired": True}]},
+        {"type": "series", "id": "series", "extraSupported": ["search"]},
+        {"type": "movie", "id": "legacy", "extraRequired": ["search"]},
+        {"type": "movie", "id": "popular"},
+        MANIFEST["catalogs"][0],  # Requires genre as well as search.
+    ]
+    manifest = dict(MANIFEST, catalogs=catalogs)
+    http.get.side_effect = lambda url, **_: (
+        response(manifest) if url == URL else response({"metas": [{"id": url.split("/")[-2]}]})
+    )
+    addons = [
+        Addon(1, URL, None, 0, True),
+        Addon(2, "https://disabled.test/manifest.json", json.dumps(manifest), 1, False),
+    ]
+
+    results = sorted(client.search(addons, "a & b", Event()))
+    assert [(type_, data) for _, type_, _, data in results] == [
+        ("movie", [{"id": "movies"}]),
+        ("series", [{"id": "series"}]),
+        ("movie", [{"id": "legacy"}]),
+    ]
+    assert {request.args[0] for request in http.get.call_args_list} == {
+        URL,
+        BASE + "/catalog/movie/movies/search=a%20%26%20b.json",
+        BASE + "/catalog/series/series/search=a%20%26%20b.json",
+        BASE + "/catalog/movie/legacy/search=a%20%26%20b.json",
+    }

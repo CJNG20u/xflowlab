@@ -25,10 +25,12 @@ class ImageLoader:
     def __init__(self, directory: Path | None = None) -> None:
         root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
         self.directory = directory if directory is not None else root / "xcinemalab/images"
+        self.session = requests.Session()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="artwork")
         self.lock = Lock()
-        self.pending: dict[tuple[str, int, int], Future] = {}
+        self.pending: dict[tuple[str, int, int, int], Future] = {}
         self.closed = False
+        self.cache_generation = 0
 
     def show(self, picture: Gtk.Picture, url: object, width: int, height: int) -> None:
         if self.closed or not isinstance(url, str):
@@ -38,7 +40,7 @@ class ImageLoader:
                 return
         except ValueError:
             return
-        key = (url, width, height)
+        key = (url, width, height, self.cache_generation)
         future = self.pending.get(key)
         if future is None:
             future = self.pool.submit(self._load, *key)
@@ -57,7 +59,7 @@ class ImageLoader:
 
         future.add_done_callback(lambda result: GLib.idle_add(apply, result))
 
-    def _forget(self, key: tuple[str, int, int]) -> bool:
+    def _forget(self, key: tuple[str, int, int, int]) -> bool:
         self.pending.pop(key, None)
         return GLib.SOURCE_REMOVE
 
@@ -79,7 +81,8 @@ class ImageLoader:
             raise ValueError("No artwork decoded")
         return pixbuf
 
-    def _load(self, url: str, width: int, height: int) -> GdkPixbuf.Pixbuf:
+    def _load(self, url: str, width: int, height: int,
+              generation: int) -> GdkPixbuf.Pixbuf:
         path = self.directory / (hashlib.sha256(url.encode()).hexdigest() + ".img")
         try:
             with self.lock, path.open("rb") as cached:
@@ -97,7 +100,7 @@ class ImageLoader:
             return pixbuf
 
         data = bytearray()
-        with requests.get(url, timeout=(5, 10), stream=True) as response:
+        with self.session.get(url, timeout=10, stream=True) as response:
             response.raise_for_status()
             for chunk in response.iter_content(65536):
                 data.extend(chunk)
@@ -106,7 +109,8 @@ class ImageLoader:
         pixbuf = self._decode(bytes(data), width, height)
         try:
             with self.lock:
-                self._save(path, data)
+                if generation == self.cache_generation:
+                    self._save(path, data)
         except OSError:
             pass
         return pixbuf
@@ -129,6 +133,20 @@ class ImageLoader:
             entry.unlink()
             total -= stat.st_size
 
+    def clear(self) -> int:
+        """Remove cached files and prevent in-flight downloads from restoring them."""
+        with self.lock:
+            self.cache_generation += 1
+            count = 0
+            for entry in self.directory.glob("*.img"):
+                entry.unlink()
+                count += 1
+            return count
+
     def close(self) -> None:
         self.closed = True
         self.pool.shutdown(wait=False, cancel_futures=True)
+
+    def finish_close(self) -> None:
+        self.pool.shutdown(wait=True, cancel_futures=True)
+        self.session.close()

@@ -90,8 +90,8 @@ for _d in range(10):
         DIGIT_KEYS[_kv] = _d
 
 # Keys that mean something to a focused text entry: leave those alone there.
-TEXT_SAFE_ACTIONS = {Action.DPAD_UP, Action.DPAD_DOWN,
-                     Action.VOLUME_UP, Action.VOLUME_DOWN, Action.MUTE}
+TEXT_SAFE_ACTIONS = {Action.DPAD_UP, Action.DPAD_DOWN}
+TEXT_SAFE_KEYS = set(_keyvals("XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute"))
 
 Handler = Callable[[Action, int | None], bool]
 
@@ -115,7 +115,7 @@ def iter_popovers(widget: Gtk.Widget) -> Iterator[Gtk.Popover]:
 class RemoteInput:
     """Attach to a window; call :meth:`close` on shutdown to stop CEC."""
 
-    def __init__(self, window: Gtk.Window, handler: Handler, enable_cec: bool = True):
+    def __init__(self, window: Gtk.Window, handler: Handler, enable_cec: bool = True) -> None:
         self.window = window
         self.handler = handler
         self._ok_timer: int | None = None
@@ -166,7 +166,8 @@ class RemoteInput:
 
     # -- keyboard / HID remotes --------------------------------------------- #
 
-    def _on_key_pressed(self, _ctl, keyval, _keycode, state):
+    def _on_key_pressed(self, controller: Gtk.EventControllerKey, keyval: int,
+                        _keycode: int, state: Gdk.ModifierType) -> bool:
         # Leave real shortcuts (Ctrl+P, Ctrl+Q, Alt+…) to the application.
         if state & SHORTCUT_MODIFIERS:
             return False
@@ -176,7 +177,7 @@ class RemoteInput:
         if keyval in OK_KEYS:
             if in_text:
                 return False  # let Enter activate the entry
-            self.ok_pressed("kbd", _ctl.get_current_event_time())
+            self.ok_pressed("kbd", controller.get_current_event_time())
             return True
 
         if keyval in DIGIT_KEYS:
@@ -187,12 +188,13 @@ class RemoteInput:
         action = KEYMAP.get(keyval)
         if action is None:
             return False
-        if in_text and action not in TEXT_SAFE_ACTIONS:
+        if in_text and action not in TEXT_SAFE_ACTIONS and keyval not in TEXT_SAFE_KEYS:
             # Typing 'i', 's', space… into a search/URL field.
             return False
         return self._dispatch(action)
 
-    def _on_key_released(self, _ctl, keyval, _keycode, _state):
+    def _on_key_released(self, _controller: Gtk.EventControllerKey, keyval: int,
+                         _keycode: int, _state: Gdk.ModifierType) -> None:
         log.debug("key-release %s", Gdk.keyval_name(keyval))
         if keyval in OK_KEYS:
             self.ok_released("kbd")
@@ -216,7 +218,7 @@ class RemoteInput:
         self._ok_source = source
         self._ok_timer = GLib.timeout_add(LONG_PRESS_MS, self._on_ok_long)
 
-    def _on_ok_long(self):
+    def _on_ok_long(self) -> bool:
         self._ok_timer = None
         if self._ok_held:
             self._ok_long_fired = True
@@ -283,10 +285,10 @@ class CecListener:
     Silently does nothing when there is no ``/dev/cec*`` device or no ``cec-client``.
     """
 
-    def __init__(self, remote: RemoteInput, device: str = "/dev/cec0"):
+    def __init__(self, remote: RemoteInput, device: str = "/dev/cec0") -> None:
         self.remote = remote
         self.device = device
-        self.proc: subprocess.Popen | None = None
+        self.proc: subprocess.Popen[str] | None = None
         self._thread: threading.Thread | None = None
         self._stopping = False
 
@@ -322,7 +324,9 @@ class CecListener:
         if not self._stopping:
             log.warning("CEC: cec-client exited (code %s)", self.proc.poll())
 
-    def _handle(self, kind: str, name: str):
+    def _handle(self, kind: str, name: str) -> bool:
+        if self._stopping:
+            return GLib.SOURCE_REMOVE
         r = self.remote
         if name in CEC_OK:
             (r.ok_pressed if kind == "pressed" else r.ok_released)("cec")
@@ -344,10 +348,19 @@ class CecListener:
 
     def stop(self) -> None:
         self._stopping = True
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.stdin.write("q\n")
-                self.proc.stdin.flush()
-                self.proc.wait(timeout=2)
-            except (OSError, subprocess.TimeoutExpired, ValueError):
-                self.proc.kill()
+        if self.proc is not None:
+            threading.Thread(target=self._stop_process, args=(self.proc,),
+                             name="cec-cleanup").start()
+
+    @staticmethod
+    def _stop_process(proc: subprocess.Popen[str]) -> None:
+        if proc.poll() is not None:
+            return
+        try:
+            if proc.stdin is not None:
+                proc.stdin.write("q\n")
+                proc.stdin.flush()
+            proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            proc.kill()
+            proc.wait()

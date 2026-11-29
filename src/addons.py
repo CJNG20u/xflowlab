@@ -5,10 +5,10 @@ import json
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from copy import deepcopy
 from dataclasses import dataclass
-from threading import Lock
+from threading import Event, Lock
 from typing import Any, Literal
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
@@ -127,6 +127,12 @@ def home_catalogs(manifest: Json) -> Iterator[Json]:
             yield catalog
 
 
+def search_catalogs(manifest: Json, query: str) -> Iterator[Json]:
+    for catalog in manifest["catalogs"]:
+        if _supports(manifest, "catalog", catalog["type"], catalog["id"], {"search": query}):
+            yield catalog
+
+
 @dataclass(frozen=True)
 class AddonResult:
     # Deliver completions immediately. Use position to place each group in addon order.
@@ -165,7 +171,7 @@ class AddonClient:
         return validate_manifest(self._get(manifest_url(value)))
 
     def _resource(self, value: str, resource: Resource, type_: str, item_id: str,
-                  extras: Extras | None = None) -> Any:
+                  extras: Extras | None = None, *, refresh: bool = False) -> Any:
         base = manifest_url(value).removesuffix(MANIFEST_PATH)
         path = "/".join(quote(part, safe=":") for part in (resource, type_, item_id))
         if extras:
@@ -173,7 +179,7 @@ class AddonClient:
         url = f"{base}/{path}.json"
         with self._lock:
             cached = self._cache.get(url)
-            if cached is not None and self._clock() < cached[0]:
+            if not refresh and cached is not None and self._clock() < cached[0]:
                 self._cache.move_to_end(url)
                 return deepcopy(cached[1])
             self._cache.pop(url, None)
@@ -194,8 +200,8 @@ class AddonClient:
         return data
 
     def catalog(self, url: str, type_: str, catalog_id: str,
-                extras: Extras | None = None) -> list[Json]:
-        return self._resource(url, "catalog", type_, catalog_id, extras)
+                extras: Extras | None = None, *, refresh: bool = False) -> list[Json]:
+        return self._resource(url, "catalog", type_, catalog_id, extras, refresh=refresh)
 
     def meta(self, url: str, type_: str, item_id: str) -> Json | None:
         return self._resource(url, "meta", type_, item_id)
@@ -204,7 +210,8 @@ class AddonClient:
         return self._resource(url, "stream", type_, video_id)
 
     def query(self, addons: Iterable[Addon], resource: Resource, type_: str,
-              item_id: str, extras: Extras | None = None) -> Iterator[AddonResult]:
+              item_id: str, extras: Extras | None = None, *,
+              refresh: bool = False) -> Iterator[AddonResult]:
         """Query an installed-order list and yield completions with their display positions."""
         def ask(position: int, addon: Addon) -> AddonResult | None:
             name = addon.url
@@ -212,7 +219,7 @@ class AddonClient:
                 manifest = stored_manifest(addon) or self.fetch_manifest(addon.url)
                 name = manifest["name"]
                 if _supports(manifest, resource, type_, item_id, extras):
-                    data = self._resource(addon.url, resource, type_, item_id, extras)
+                    data = self._resource(addon.url, resource, type_, item_id, extras, refresh=refresh)
                     return AddonResult(position, addon, name, data)
             except AddonError as error:
                 return AddonResult(position, addon, name, error=error)
@@ -227,4 +234,45 @@ class AddonClient:
                     yield result
         finally:
             for future in pending:
+                future.cancel()
+
+    def search(self, addons: Iterable[Addon], query: str,
+               cancelled: Event, *, refresh: bool = False
+               ) -> Iterator[tuple[tuple[int, int], str, str, list[Json] | AddonError]]:
+        """Discover catalogs and yield each response as soon as it arrives."""
+        def manifest(addon: Addon) -> Json:
+            return stored_manifest(addon) or self.fetch_manifest(addon.url)
+
+        manifests = {}
+        catalogs = {}
+        try:
+            for index, addon in enumerate(addons):
+                if addon.enabled and not cancelled.is_set():
+                    manifests[self._pool.submit(manifest, addon)] = index, addon
+            while (manifests or catalogs) and not cancelled.is_set():
+                ready, _ = wait([*manifests, *catalogs], timeout=0.1, return_when=FIRST_COMPLETED)
+                for future in ready:
+                    if cancelled.is_set():
+                        return
+                    if future in manifests:
+                        index, addon = manifests.pop(future)
+                        try:
+                            data = future.result()
+                        except AddonError as error:
+                            yield (index, -1), "", addon.url, error
+                            continue
+                        for offset, catalog in enumerate(search_catalogs(data, query)):
+                            type_ = catalog["type"]
+                            job = self._pool.submit(self.catalog, addon.url, type_, catalog["id"],
+                                                    {"search": query}, refresh=refresh)
+                            catalogs[job] = (index, offset), type_, data["name"]
+                    else:
+                        position, type_, name = catalogs.pop(future)
+                        try:
+                            result = future.result()
+                        except AddonError as error:
+                            result = error
+                        yield position, type_, name, result
+        finally:
+            for future in [*manifests, *catalogs]:
                 future.cancel()
