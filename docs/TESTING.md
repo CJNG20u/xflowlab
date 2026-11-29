@@ -182,3 +182,15 @@ the checks above.
 - [ ] Start with a test account containing paused titles, watched titles and episodes, and watchlist items. Verify Continue Watching, Details indicators, and Trakt Watchlist. Change data from a second device and verify it appears on the next 15-minute sync. Test token refresh and a network failure.
 - [ ] Play, pause, resume, and stop a movie and episode. Check the account's progress and watch history. Mark a title watched from the poster menu and check the history update.
 - [ ] Verify a newer timestamp wins when local and remote progress differ. Switch between profiles with different accounts. Sign out and verify the synced progress and watchlist disappear while local progress remains.
+
+### 1.11.0 — Nuvio Settings panel, gradient focus, dialogs
+
+- [ ] Settings opens as a rounded charcoal panel on black, no sidebar. Categories: Profiles | Content & Discovery, Appearance | Playback, Tracking | Advanced, About. Check up/down arrows appear on a column only when it can scroll.
+- [ ] Focus shows the green → cyan → blue → purple outline following the rounded shape on categories, rows, posters, dialog buttons and keyboard keys; nothing moves when focus changes. The open category keeps a dimmer outline while you're in its pane.
+- [ ] Right enters a category at the row you used last; Left/Back return to the category; Back from a category goes Home.
+- [ ] Content & Discovery lists installed addons; OK on one opens Addons with it selected; "Install addon" opens the URL dialog straight away.
+- [ ] Clear image cache, Restore, Delete all addons, deleting a profile: centred dialog over a dimmed screen, Cancel focused first, Left/Right between the buttons, Back cancels.
+- [ ] Poster long-press menu, Home row menu, profile menu, audio/subtitle menus in the player: centred dialogs with the item name as the heading.
+- [ ] Appearance → Gradient focus outline off uses the theme/accent color instead. Theme cycles Nuvio → Cinema → Cobalt → Emerald → Sunset → Mono.
+- [ ] Profiles, Home rows, Subtitle style, Trakt and Addons pages use the same floating panel.
+- [ ] Check 720p, 1080p and 4K (100 % and 200 % scaling): panel margins, text and outlines are not clipped.

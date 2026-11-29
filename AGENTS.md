@@ -72,7 +72,8 @@ src/
     trakt.py            Trakt Settings, device QR code and background sync
     profiles.py         Profile picker
     rail.py             Focus-driven navigation for root pages
-    settings_hub.py     Two-pane Settings: categories and rows
+    settings_hub.py     Floating Settings panel: categories, groups and rows
+    tv.py               TVDialog (centred popover) and dialog/menu pill buttons
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
 xcinemalab.spec
@@ -100,19 +101,25 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - **Sizes:** every size comes from `src/layout.py` (designed at 1920×1080, scaled by
   `layout.scale_for(width, height)`, 0.6–2.0, set from the monitor before widgets are built).
   CSS sizes come from `themed_css(appearance, scale)`. Don't hard-code pixel sizes elsewhere.
-- **Colors:** themes define seven roles in `src/theme.py` (`background`, `card`, `accent`,
-  `focus_ring`, `focus_bg`, `text_primary`, `text_secondary`). Default "Cinema": #0B0B0B /
-  #141414 / coral accent #E0675A / #F5F5F5 / #A0A0A0. Cobalt, Emerald, Sunset and Mono remain.
-  **OLED black** (Appearance) forces #000000 page and #0A0A0A surfaces with any theme.
-  No background tint (the old dynamic background is retired), no scrollbars, no pill shapes.
-- **Focus:** cards get a thin rounded accent ring and scale 1.04 (transform only, so neighbours
-  never move; rows have `focus_pad` around them so nothing is clipped). Reduce motion turns off
-  scaling and the crossfades.
+- **Colors:** themes in `src/theme.py` define page roles (`background`, `card`, `accent`,
+  `focus_ring`, `focus_bg`, `text_primary`, `text_secondary`) and panel roles (`panel`,
+  `group`, `control`, `selected`, `divider`, `switch_on`). Default "Nuvio": page #000000,
+  panel #1D2226, group #232D30, control #050505, selected #263136, text #F2F2F2 / #A0A5A8,
+  divider #343B40, switch #24636B. Cinema, Cobalt, Emerald, Sunset and Mono remain (existing
+  profiles keep their stored theme). **OLED black** forces a black page and darker panels.
+  No background tint, no scrollbars.
+- **Focus:** the Nuvio gradient outline (#56E52C → #38D9DC → #5487FF → #913CFF, ~3 px at
+  1080p). Every button/entry keeps a transparent border of that width; focus paints the fill
+  clipped to the padding box and the gradient clipped to the border box, so the ring follows
+  the rounded shape and nothing moves. Posters carry the ring in `.card-art`'s border and scale
+  1.04 (transform only). Never use GTK outlines. Appearance → Gradient focus outline off = solid
+  accent ring. Reduce motion turns off scaling and fades.
 - **Rail:** floats over the content (expanding never moves the rows): Home, Search, Library,
   (Discover if enabled in Appearance), Settings. Monochrome ~30 px icons, vertically centred,
   ~100 px wide; on focus it widens to ~280 px with labels over a fade. Selected page = bright
-  icon; focused item = ring. Shown on root pages only (Home, Discover, Search, Library, Addons,
-  Settings). Addons is reached from Settings.
+  icon; focused item = ring. Shown on Home, Discover, Search and Library only; hidden on the
+  panel pages (`PANEL_PAGES` in `window.py`: Settings, Addons, Profiles, Home rows, Subtitles,
+  Trakt), which draw a floating rounded panel (`.panel-shell`) on a black page.
 - **Home:** the window "stage" draws the focused title's backdrop full-bleed (top-right, 86 % ×
   78 % of the screen) with left-to-right and bottom-to-top fades into the background; two
   pictures crossfade and late images for an old title are dropped. The hero region is the upper
@@ -141,14 +148,22 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   addon filter chips ("All (n)", one per answering addon) above stream cards. Cards show badges
   from `src/stream_badges.py`; order is addon order, then resolution, then the addon's order.
   The last chosen chip is remembered per profile (`stream_chip`).
-- **Settings** (`views/settings_hub.py`): grouped rounded categories with icon and › on the
-  left (Profiles, Appearance, Home | Playback, Subtitles | Addons, Integrations | Backup,
-  Advanced, About). The right pane follows the focused category: title, subtitle and a card of
-  rows (title, description, and a value, an on/off switch, or ›). Right/OK enters the pane,
-  Left/Back returns to the category. Quick settings change in place; Profiles, Home rows,
-  subtitle style, Addons and Trakt open their own pages.
-- **Addons** page: header with count and Refresh / Delete all / Add Addon, then one panel with a
-  row per addon (status dot, name, link, Edit / Disable / Delete / Up / Down); D-pad grid.
+- **Settings** (`views/settings_hub.py`): floating panel (~92 % × 90 %, 44 px corners). Left
+  column (~440 px, scrolls, up/down hints) of pill categories with icon and ›: Profiles |
+  Content & Discovery, Appearance | Playback, Tracking | Advanced, About. The open category is
+  `.selected` (charcoal + dimmer gradient). Right: title, subtitle, then `SettingGroup`s
+  (rounded #232D30 boxes with an optional heading) of black pill `SettingRow`s (optional icon,
+  title, description, and a value, a switch, or ›). Right/OK enters a pane at its remembered
+  row (`hub.memory`), Left/Back return to the category, Back from a category goes Home. Only
+  working features are listed; Content & Discovery shows installed addons (OK opens Addons with
+  that addon selected) and "Install addon" (opens the URL dialog).
+- **Dialogs** (`views/tv.py`): every popover is a `TVDialog` (a `Gtk.Popover` subclass) hung
+  from a full-window host and centred, over `window.scrim`. Heading, message, then pill
+  `dialog_button`s side by side (`action_row`) or a vertical `menu_list`. Confirmations focus
+  Cancel first; destructive actions are red and always confirmed. Back closes the dialog and
+  focus returns to the control that opened it.
+- **Addons** page: header with count and Refresh / Delete all / Add Addon, then a group of
+  black pill rows (status dot, name, link, Edit / Disable / Delete / Up / Down); D-pad grid.
 - **Motion:** focus scrolling glides (`common.animate`/`scroll_to`/`reveal_focus`, ease-out
   240 ms; viewports never jump), pages fade/rise in (240 ms), hero text fades when the title
   changes, the backdrop crossfades and the rail slides open. Reduce motion turns all of it off.

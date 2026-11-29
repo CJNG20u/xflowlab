@@ -97,12 +97,17 @@ def test_layout_scale():
     assert size.px(size.poster_width) == 380 and size.px(0.2) == 1
 
 
-def test_oled_black_and_cinema_default():
+def test_oled_black_and_nuvio_default():
     from src.theme import Appearance, themed_css
 
-    assert Appearance().theme == "Cinema"
-    assert "@define-color background #0B0B0B" in themed_css(Appearance())
-    assert "@define-color background #000000" in themed_css(Appearance.load({"oled": True}))
+    assert Appearance().theme == "Nuvio"
+    css = themed_css(Appearance())
+    assert "@define-color background #000000" in css
+    assert "@define-color panel #1D2226" in css and "@define-color group #232D30" in css
+    cinema = Appearance.load({"theme": "Cinema"})
+    assert "@define-color background #0B0B0B" in themed_css(cinema)
+    assert "@define-color background #000000" in themed_css(Appearance.load({"theme": "Cinema",
+                                                                             "oled": True}))
     # The retired tint can't be switched back on from old settings.
     assert Appearance.load({"dynamic_background": True}).dynamic_background is False
 
@@ -113,3 +118,19 @@ def test_row_titles():
         "Popular - Movie"
     assert home.row_title({"id": "x", "type": "series", "name": "Trending Series"}, "TMDB") == \
         "Trending Series · TMDB"
+
+
+def test_gradient_focus_outline():
+    from src.theme import Appearance, focus_image, themed_css
+
+    css = themed_css(Appearance())
+    # Green → cyan → blue → purple, painted in the border box of focused controls.
+    assert "linear-gradient(to right, #56E52C, #38D9DC, #5487FF, #913CFF)" in css
+    assert "background-clip: padding-box, border-box" in css
+    assert "outline: none" in css  # no GTK focus rectangles
+    dim = focus_image(Appearance(), 0.6)
+    assert "alpha(#56E52C, 0.6)" in dim and dim in css  # the open category's dimmer outline
+    solid = Appearance.load({"focus_gradient": False, "accent": "#FFEE00"})
+    assert "#56E52C" not in themed_css(solid)
+    assert focus_image(solid) == "linear-gradient(@focus_ring, @focus_ring)"
+    assert Appearance.load({}).focus_gradient is True

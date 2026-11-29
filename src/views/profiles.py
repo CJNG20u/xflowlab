@@ -49,12 +49,12 @@ def grid_index(index: int, direction: str, count: int) -> int:
 
 def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "Profile name",
                 comma: bool = False) -> tuple[Gtk.Box, Gtk.Button]:
-    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
     entry = Gtk.Entry(text=name, placeholder_text=placeholder, max_length=40)
     body.append(entry)
     keys, first = entry_keys(entry, "," if comma else "")
     body.append(keys)
-    submit = Gtk.Button(label="Save")
+    submit = Gtk.Button(label="Save", halign=Gtk.Align.END, css_classes=["dialog-button"])
     submit.connect("clicked", lambda _: save(entry.get_text()))
     entry.connect("activate", lambda _: save(entry.get_text()))
     body.append(submit)
@@ -63,7 +63,8 @@ def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "P
 
 def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
                space: bool = True, alphabet: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ") -> tuple[Gtk.Grid, Gtk.Button]:
-    keys = Gtk.Grid(column_homogeneous=True, column_spacing=4, row_spacing=4)
+    keys = Gtk.Grid(column_homogeneous=True, column_spacing=8, row_spacing=8)
+    keys.add_css_class("keyboard")
     letters: list[Gtk.Button] = []
     caps = uppercase
     entry.set_position(-1)

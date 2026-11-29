@@ -36,7 +36,7 @@ def test_focus(index: int, direction: str, count: int, expected: int) -> None:
 def test_appearance() -> None:
     from src.theme import THEMES, Appearance, themed_css
 
-    assert list(THEMES) == ["Cinema", "Cobalt", "Emerald", "Sunset", "Mono"]
+    assert list(THEMES) == ["Nuvio", "Cinema", "Cobalt", "Emerald", "Sunset", "Mono"]
     assert "scale(1.02)" in themed_css(Appearance())
     appearance = Appearance.load({"theme": "Emerald", "accent": "ffee00", "reduce_motion": True})
     css = themed_css(appearance)
@@ -118,6 +118,18 @@ def test_window(tmp_path, monkeypatch):
             context.iteration(False)
 
     wait_for_idle()
+    # Every generated stylesheet parses cleanly in GTK (no dropped focus/panel rules).
+    from gi.repository import Gtk
+    from src.theme import THEMES, Appearance, themed_css
+    css_errors = []
+    provider = Gtk.CssProvider()
+    provider.connect("parsing-error", lambda _p, _s, error: css_errors.append(error.message))
+    for theme in THEMES:
+        for extra in ({}, {"oled": True, "reduce_motion": True},
+                      {"focus_gradient": False, "accent": "#123456"}):
+            provider.load_from_data(themed_css(Appearance.load({"theme": theme, **extra}),
+                                               1.5).encode())
+    assert css_errors == []
     # Two posters, then the "See All" card at the end of the catalog row.
     wait_for(lambda: len(window.home.focus_rows()) == 2 and
              len(window.home.focus_rows()[1]) == 3)
@@ -195,8 +207,10 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_LONG)
     wait_for(lambda: any(pop.get_visible() for pop in iter_popovers(window)))
     popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
-    assert popover.get_child().get_first_child().get_label() == "Remove from Library"
-    popover.get_child().get_last_child().emit("clicked")
+    assert popover is window.popover and window.scrim.get_visible()  # centred, dimmed dialog
+    assert popover.body.get_first_child().get_label() == "Remove from Library"
+    popover.body.get_last_child().emit("clicked")
+    wait_for(lambda: not window.scrim.get_visible())
     wait_for(lambda: any(item.meta_id == "tt02" and item.watched for item in profile.list_progress()))
     assert window.get_focus() == movies[1]
 
@@ -234,18 +248,37 @@ def test_window(tmp_path, monkeypatch):
     window.open_section("Settings")
     hub = window.settings_hub
     categories = hub.category_buttons
+    assert list(categories) == ["Profiles", "Content & Discovery", "Appearance", "Playback",
+                                "Tracking", "Advanced", "About"]
+    assert not window.rail.get_visible()  # the floating Settings panel replaces the rail
+    assert window.pages["Settings"].has_css_class("panel-page")
+
+    def titled(pane, name):
+        for button in hub.rows[pane]:
+            widget = button.get_child().get_first_child()
+            while widget is not None:
+                if isinstance(widget, Gtk.Box) and isinstance(widget.get_first_child(), Gtk.Label) \
+                        and widget.get_first_child().get_label() == name:
+                    return button
+                widget = widget.get_next_sibling()
+        raise AssertionError(f"no row {name} in {pane}")
+
     assert window.get_focus() == categories["Profiles"]
     assert hub.stack.get_visible_child_name() == "Profiles"
+    window.handle_action(Action.DPAD_LEFT)  # nothing to the left of the categories
+    assert window.get_focus() == categories["Profiles"]
     window.handle_action(Action.OK_SHORT)  # OK on a category enters its pane
     assert window.get_focus() == hub.rows["Profiles"][0]
-    window.handle_action(Action.OK_SHORT)  # Manage profiles
+    window.handle_action(Action.OK_SHORT)  # Who's watching
     assert window.section() == "Profiles"
+    assert not window.rail.get_visible()
     window.handle_action(Action.OK_SHORT)
     window.handle_action(Action.OK_SHORT)  # type A on the on-screen keyboard
     popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
-    assert popover.get_child().get_first_child().get_text() == "A"
+    assert popover.body.get_first_child().get_text() == "A"
     window.handle_action(Action.BACK)
     assert not popover.get_visible()
+    assert not window.scrim.get_visible()
     window.handle_action(Action.BACK)
     assert window.section() == "Settings"
     assert window.get_focus() == hub.rows["Profiles"][0]
@@ -254,53 +287,63 @@ def test_window(tmp_path, monkeypatch):
 
     # The right pane follows the focused category; Right enters it, Left returns.
     window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == categories["Content & Discovery"]
+    assert hub.stack.get_visible_child_name() == "Content & Discovery"
+    window.handle_action(Action.DPAD_DOWN)
     assert window.get_focus() == categories["Appearance"]
-    assert hub.stack.get_visible_child_name() == "Appearance"
+    assert categories["Appearance"].has_css_class("selected")
     window.handle_action(Action.DPAD_RIGHT)
     assert window.get_focus() == hub.rows["Appearance"][0]
-    window.handle_action(Action.OK_SHORT)  # Theme: Cinema -> Cobalt
-    wait_for(lambda: window.appearance.theme == "Cobalt")
-    assert window.active_profile.get_setting("appearance")["theme"] == "Cobalt"
-    window.handle_action(Action.DPAD_DOWN)
-    window.handle_action(Action.DPAD_DOWN)
+    assert categories["Appearance"].has_css_class("selected")  # stays marked while in the pane
+    window.handle_action(Action.OK_SHORT)  # Theme: Nuvio -> Cinema
+    wait_for(lambda: window.appearance.theme == "Cinema")
+    assert window.active_profile.get_setting("appearance")["theme"] == "Cinema"
+    for _ in range(3):
+        window.handle_action(Action.DPAD_DOWN)
     window.handle_action(Action.OK_SHORT)  # OLED black switch
     wait_for(lambda: window.appearance.oled and not window.busy
-             and window.get_focus() == hub.rows["Appearance"][2])
+             and window.get_focus() == hub.rows["Appearance"][3])
     window.handle_action(Action.DPAD_LEFT)
     assert window.get_focus() == categories["Appearance"]
+    window.handle_action(Action.DPAD_RIGHT)  # each category remembers its row
+    assert window.get_focus() == hub.rows["Appearance"][3]
+    window.handle_action(Action.DPAD_LEFT)
 
     categories["Playback"].grab_focus()
     window.handle_action(Action.DPAD_RIGHT)
     wait_for(lambda: window.settings_values.get("next_episode") is True)
-    window.handle_action(Action.DPAD_DOWN)
-    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == hub.rows["Playback"][0]
     window.handle_action(Action.OK_SHORT)  # Next-episode autoplay off
     wait_for(lambda: window.active_profile.get_setting("next_episode") is False
-             and window.settings_values.get("next_episode") is False)
-    assert window.get_focus() == hub.rows["Playback"][2]
-
-    categories["Subtitles"].grab_focus()
+             and window.settings_values.get("next_episode") is False and not window.busy)
+    assert window.get_focus() == hub.rows["Playback"][0]
+    window.handle_action(Action.DPAD_LEFT)
     window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus() == hub.rows["Playback"][0]
+    for _ in range(4):
+        window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == titled("Playback", "Subtitle size")
     window.handle_action(Action.OK_SHORT)  # Size: Default -> Large
     wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25
              and window.settings_values.get("sub_scale") == 1.25 and not window.busy)
 
-    categories["Home"].grab_focus()
-    window.handle_action(Action.DPAD_RIGHT)
+    home_rows = titled("Content & Discovery", "Home rows")
+    home_rows.grab_focus()
     window.handle_action(Action.OK_SHORT)
     assert window.section() == "Home rows"
+    assert window.pages["Home rows"].has_css_class("panel-page")
     wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Shown")
+    assert window.cards["Home rows"][0].has_css_class("list-row")
     window.handle_action(Action.OK_SHORT)
     wait_for(lambda: window.popover is not None)
     window.handle_action(Action.OK_SHORT)  # Hide row
     wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Hidden")
     assert window.active_profile.get_setting("home_rows")["hidden"] == ["continue"]
     window.handle_action(Action.BACK)
-    assert window.page_focus() == hub.rows["Home"][0]
+    assert window.page_focus() == titled("Content & Discovery", "Home rows")
 
-    categories["Subtitles"].grab_focus()
-    window.handle_action(Action.DPAD_RIGHT)
-    window.handle_action(Action.DPAD_DOWN)
+    style = titled("Playback", "Subtitle style")
+    style.grab_focus()
     window.handle_action(Action.OK_SHORT)  # Style and preview
     assert window.section() == "Subtitles"
     wait_for(lambda: len(window.cards["Subtitles"]) > 2
@@ -315,7 +358,7 @@ def test_window(tmp_path, monkeypatch):
     css = window.subtitle_css.to_string()
     assert "font-weight: bold" in css or "font-weight: 700" in css
     window.handle_action(Action.BACK)
-    assert window.page_focus() == hub.rows["Subtitles"][1]
+    assert window.page_focus() == titled("Playback", "Subtitle style")
 
     categories["About"].grab_focus()
     assert hub.stack.get_visible_child_name() == "About"
@@ -328,11 +371,17 @@ def test_window(tmp_path, monkeypatch):
     cache_file.touch()
     categories["Advanced"].grab_focus()
     window.handle_action(Action.DPAD_RIGHT)
-    window.handle_action(Action.OK_SHORT)
-    assert window.page_focus().get_label() == "Cancel"
     window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == titled("Advanced", "Clear image cache")
+    window.handle_action(Action.OK_SHORT)
+    assert window.page_focus().get_label() == "Cancel"  # the safe choice is focused first
+    assert window.scrim.get_visible()
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.page_focus().get_label() == "Clear"
     window.handle_action(Action.OK_SHORT)
     wait_for(lambda: not cache_file.exists() and not window.busy)
+    assert window.popover is None and not window.scrim.get_visible()
 
     def manifest(url):
         return {
@@ -342,8 +391,10 @@ def test_window(tmp_path, monkeypatch):
 
     monkeypatch.setattr(window.addon_client, "fetch_manifest", manifest)
     window.open_section("Settings")
-    categories["Addons"].grab_focus()
-    window.handle_action(Action.DPAD_RIGHT)
+    wait_for(lambda: not window.busy and window.settings_values.get("addon_list"))
+    manage = titled("Content & Discovery", "Manage addons")
+    titled("Content & Discovery", "Cinemeta")  # installed addons are listed in the pane
+    manage.grab_focus()
     window.handle_action(Action.OK_SHORT)  # Manage addons
 
     def wait_for_addons(count):
@@ -359,6 +410,7 @@ def test_window(tmp_path, monkeypatch):
         pytest.fail("Addons view did not finish updating")
 
     wait_for_addons(1)
+    assert not window.rail.get_visible()
     assert [button.get_label() for button in window.addon_rows[0]] == \
         ["Refresh", "Delete all", "Add Addon"]
     # Cinemeta is first, so its Up button is disabled and left out of the D-pad grid.
@@ -366,7 +418,7 @@ def test_window(tmp_path, monkeypatch):
     assert window.get_focus() == window.addon_rows[0][-1]
     window.handle_action(Action.OK_SHORT)  # Add Addon
     popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
-    entry = popover.get_child().get_first_child().get_next_sibling()
+    entry = popover.body.get_first_child()
     window.handle_action(Action.OK_SHORT)
     assert entry.get_text() == "a"
     window.handle_action(Action.DPAD_RIGHT)
@@ -393,18 +445,17 @@ def test_window(tmp_path, monkeypatch):
     assert window.get_focus().get_label() == "Up"
     window.handle_action(Action.OK_SHORT)
     wait_for(lambda: window.active_profile.list_addons()[0].url ==
-             "https://example.test/manifest.json" and len(window.addon_rows) == 3)
-    window.handle_action(Action.DPAD_LEFT)
-    window.handle_action(Action.DPAD_LEFT)
-    window.handle_action(Action.DPAD_LEFT)
-    window.handle_action(Action.DPAD_LEFT)
-    assert window.get_focus() == window.rail.buttons["Settings"]
-    window.handle_action(Action.DPAD_RIGHT)
+             "https://example.test/manifest.json" and len(window.addon_rows) == 3
+             and window.get_focus() is window.addon_rows[1][0])
+    for _ in range(4):
+        window.handle_action(Action.DPAD_LEFT)
+    assert window.get_focus() == window.addon_rows[1][0]  # Left stops at the first column
     window.handle_action(Action.BACK)
     assert window.section() == "Settings"
-    assert window.get_focus() == hub.rows["Addons"][0]
+    wait_for(lambda: not window.busy and len(window.settings_values.get("addon_list", [])) == 2)
+    assert window.get_focus() == titled("Content & Discovery", "Manage addons")
     window.handle_action(Action.BACK)  # row -> category
-    assert window.get_focus() == categories["Addons"]
+    assert window.get_focus() == categories["Content & Discovery"]
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     window.close()

@@ -1,0 +1,78 @@
+"""Shared TV components: the centred dialog and its pill buttons.
+
+``TVDialog`` is a ``Gtk.Popover`` so the existing popover handling (Back closes it, D-pad moves
+inside it, ``iter_popovers`` finds it) keeps working, but it is drawn as a floating rounded
+panel in the middle of the screen over a dimmed backdrop instead of hanging off a widget.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+
+from gi.repository import Gdk, Gtk
+
+from .. import layout
+
+
+class TVDialog(Gtk.Popover):
+    def __init__(self, body: Gtk.Widget, *, title: str = "", message: str = "") -> None:
+        super().__init__(has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=True)
+        self.add_css_class("tv-dialog")
+        size = layout.current
+        self.body = body
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(18))
+        if title:
+            panel.append(Gtk.Label(label=title, xalign=0, wrap=True, max_width_chars=40,
+                                   css_classes=["dialog-title"]))
+        if message:
+            panel.append(Gtk.Label(label=message, xalign=0, wrap=True, max_width_chars=48,
+                                   css_classes=["dialog-message"]))
+        panel.append(body)
+        self.set_child(panel)
+
+    def place(self) -> None:
+        """Centre on the parent (a full-window host). Called before showing."""
+        host = self.get_parent()
+        if host is None:
+            return
+        width, height = host.get_width(), host.get_height()
+        if width <= 0 or height <= 0:
+            return
+        natural = self.measure(Gtk.Orientation.VERTICAL, -1)[1]
+        rect = Gdk.Rectangle()
+        rect.x = width // 2
+        rect.y = max(0, (height - natural) // 2 - 1)
+        rect.width = 1
+        rect.height = 1
+        self.set_pointing_to(rect)
+
+
+def dialog_button(label: str, callback: Callable[[], None], *,
+                  destructive: bool = False, menu: bool = False) -> Gtk.Button:
+    """Large pill action. ``menu`` = full-width left-aligned list item."""
+    button = Gtk.Button(label=label)
+    button.add_css_class("menu-item" if menu else "dialog-button")
+    if destructive:
+        button.add_css_class("destructive")
+    child = button.get_child()
+    if menu and isinstance(child, Gtk.Label):
+        child.set_xalign(0)
+    button.connect("clicked", lambda _: callback())
+    return button
+
+
+def action_row(buttons: Sequence[Gtk.Button]) -> Gtk.Box:
+    """Dialog actions, right-aligned side by side (Left/Right move between them)."""
+    size = layout.current
+    row = Gtk.Box(spacing=size.px(16), halign=Gtk.Align.END, margin_top=size.px(10))
+    for button in buttons:
+        row.append(button)
+    return row
+
+
+def menu_list(buttons: Sequence[Gtk.Button]) -> Gtk.Box:
+    """A vertical list of pill items (Up/Down move between them)."""
+    size = layout.current
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(12))
+    for button in buttons:
+        box.append(button)
+    return box

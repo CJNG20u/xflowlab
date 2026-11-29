@@ -1,29 +1,28 @@
-"""Two-pane Settings: grouped categories on the left, the category's settings on the right.
+"""Settings: a floating rounded panel with categories on the left and the category's settings on
+the right, like Nuvio on Android TV.
 
-Remote: Up/Down move through categories (the right pane follows), Right or OK enters the pane,
-Up/Down move through its rows, Left (or Back) returns to the category list.
+Remote: Up/Down move through categories (the right pane follows), Right or OK enters the pane at
+the row last used there, Up/Down move through its rows, Left (or Back) returns to the category.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from gi.repository import Gtk, Pango
 
 from .. import layout
 
-# (name, icon, subtitle); groups are separated by a thin line.
+# (name, icon, subtitle); groups are separated by a thin line. Only working features appear.
 CATEGORIES: tuple[tuple[tuple[str, str, str], ...], ...] = (
-    (("Profiles", "system-users-symbolic", "Who's watching, and each profile's own data"),
-     ("Appearance", "applications-graphics-symbolic", "Theme, accent, OLED black and motion"),
-     ("Home", "go-home-symbolic", "Rows on the Home screen")),
-    (("Playback", "media-playback-start-symbolic", "Languages, autoplay and decoding"),
-     ("Subtitles", "media-view-subtitles-symbolic", "Size, colors, position and preview")),
-    (("Addons", "application-x-addon-symbolic", "Stremio addons for catalogs and streams"),
-     ("Integrations", "network-workgroup-symbolic", "Trakt history, progress and watchlist")),
-    (("Backup", "drive-harddisk-symbolic", "Save or restore every profile"),
-     ("Advanced", "applications-utilities-symbolic", "Storage and troubleshooting"),
-     ("About", "help-about-symbolic", "Version, build and logs")),
+    (("Profiles", "system-users-symbolic", "Who's watching, and each profile's own data"),),
+    (("Content & Discovery", "find-location-symbolic", "Addons, catalogs and Home rows"),
+     ("Appearance", "applications-graphics-symbolic",
+      "Theme, focus outline, OLED black and motion")),
+    (("Playback", "media-playback-start-symbolic", "Player, languages and subtitles"),
+     ("Tracking", "view-refresh-symbolic", "Trakt history, progress and watchlist")),
+    (("Advanced", "applications-utilities-symbolic", "Backup, storage and diagnostics"),
+     ("About", "help-about-symbolic", "Version, build and source")),
 )
 
 
@@ -37,21 +36,62 @@ class SettingRow:
     switch: bool | None = None
     action: Callable[[Gtk.Button], None] | None = None
     chevron: bool = False
+    icon: str = ""
+
+
+@dataclass(frozen=True)
+class SettingGroup:
+    """Rows inside one rounded container, with an optional heading."""
+
+    title: str
+    rows: Sequence[SettingRow]
+
+
+def scroll_indicators(scroll: Gtk.ScrolledWindow) -> tuple[Gtk.Image, Gtk.Image]:
+    """Up/down chevrons that show when there is more to scroll. They fade instead of hiding so
+    the layout never shifts."""
+    size = layout.current
+    up = Gtk.Image.new_from_icon_name("go-up-symbolic")
+    down = Gtk.Image.new_from_icon_name("go-down-symbolic")
+    for arrow in (up, down):
+        arrow.set_pixel_size(size.px(24))
+        arrow.add_css_class("scroll-indicator")
+        arrow.set_opacity(0)
+        arrow.set_can_target(False)
+    adjustment = scroll.get_vadjustment()
+
+    def update(*_args: object) -> None:
+        value, lower = adjustment.get_value(), adjustment.get_lower()
+        bottom = adjustment.get_upper() - adjustment.get_page_size()
+        up.set_opacity(1 if value > lower + 1 else 0)
+        down.set_opacity(1 if value < bottom - 1 else 0)
+
+    adjustment.connect("value-changed", update)
+    adjustment.connect("changed", update)
+    return up, down
 
 
 class SettingsHub(Gtk.Box):
     def __init__(self, select: Callable[[str], None]) -> None:
         size = layout.current
-        super().__init__(spacing=size.px(32), vexpand=True)
+        super().__init__(spacing=size.px(32), vexpand=True, hexpand=True)
+        self.add_css_class("panel-shell")
         self.add_css_class("settings-hub")
         self.select = select
-        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(10))
-        menu.set_size_request(size.px(400), -1)
+        # Left column: categories, independently scrollable, with up/down hints.
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(6))
+        column.set_size_request(size.px(440), -1)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(18),
+                       margin_top=size.px(4), margin_bottom=size.px(4))
         menu.add_css_class("settings-menu")
         menu_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                         vscrollbar_policy=Gtk.PolicyType.EXTERNAL)
+                                         vscrollbar_policy=Gtk.PolicyType.EXTERNAL, vexpand=True)
         menu_scroll.set_child(Gtk.Viewport(child=menu, scroll_to_focus=True))
-        self.append(menu_scroll)
+        up, down = scroll_indicators(menu_scroll)
+        column.append(up)
+        column.append(menu_scroll)
+        column.append(down)
+        self.append(column)
         self.category_buttons: dict[str, Gtk.Button] = {}
         self.subtitles: dict[str, str] = {}
         for index, group in enumerate(CATEGORIES):
@@ -62,9 +102,9 @@ class SettingsHub(Gtk.Box):
             for name, icon, subtitle in group:
                 button = Gtk.Button()
                 button.add_css_class("category-item")
-                body = Gtk.Box(spacing=size.px(16))
+                body = Gtk.Box(spacing=size.px(18))
                 image = Gtk.Image.new_from_icon_name(icon)
-                image.set_pixel_size(size.px(24))
+                image.set_pixel_size(size.px(28))
                 body.append(image)
                 text = Gtk.Label(label=name, xalign=0, hexpand=True,
                                  ellipsize=Pango.EllipsizeMode.END)
@@ -76,10 +116,12 @@ class SettingsHub(Gtk.Box):
                 menu.append(button)
                 self.category_buttons[name] = button
                 self.subtitles[name] = subtitle
+        # Right column: the selected category's page.
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
                                transition_duration=150, hexpand=True, vexpand=True)
         self.append(self.stack)
         self.rows: dict[str, list[Gtk.Button]] = {}
+        self.memory: dict[str, Gtk.Button] = {}
         self.signatures: dict[str, tuple] = {}
         self.current = next(iter(self.category_buttons))
 
@@ -94,6 +136,17 @@ class SettingsHub(Gtk.Box):
     def pane_of(self, widget: Gtk.Widget | None) -> str | None:
         return next((name for name, rows in self.rows.items() if widget in rows), None)
 
+    def remember(self, widget: Gtk.Widget | None) -> None:
+        pane = self.pane_of(widget)
+        if pane is not None:
+            self.memory[pane] = widget
+
+    def entry_row(self, name: str) -> Gtk.Button | None:
+        """Where Right/OK lands in a pane: the row used last time, else the first row."""
+        rows = self.rows.get(name, [])
+        remembered = self.memory.get(name)
+        return remembered if remembered in rows else (rows[0] if rows else None)
+
     def show(self, name: str) -> None:
         self.current = name
         if self.stack.get_child_by_name(name) is not None:
@@ -105,13 +158,17 @@ class SettingsHub(Gtk.Box):
                 button.remove_css_class("selected")
 
     def set_rows(self, name: str, rows: list[SettingRow], note: str = "") -> None:
-        """(Re)build one category's pane; keeps focus on the same row index if it had it.
+        self.set_groups(name, [SettingGroup("", rows)], note)
 
-        A pane whose rows show exactly the same thing is left alone, so focus, the remembered
-        row and the screen stay put when values are refreshed in the background.
+    def set_groups(self, name: str, groups: Sequence[SettingGroup], note: str = "") -> None:
+        """(Re)build one category's page; focus and the remembered row keep their index.
+
+        A page showing exactly the same thing is left alone, so focus and the screen stay put
+        when values are refreshed in the background.
         """
-        signature = (note, tuple((row.title, row.description, row.value, row.switch,
-                                  row.chevron, row.action is None) for row in rows))
+        signature = (note, tuple((group.title, tuple(
+            (row.title, row.description, row.value, row.switch, row.chevron, row.icon,
+             row.action is None) for row in group.rows)) for group in groups))
         if self.signatures.get(name) == signature and name in self.rows:
             return
         self.signatures[name] = signature
@@ -120,33 +177,47 @@ class SettingsHub(Gtk.Box):
         root = self.get_root()
         focus = root.get_focus() if isinstance(root, Gtk.Window) else None
         focused = old.index(focus) if focus in old else None
-        pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(10))
+        remembered = old.index(self.memory[name]) if self.memory.get(name) in old else None
+        pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(6))
         heading = Gtk.Label(label=name, xalign=0)
         heading.add_css_class("pane-title")
         pane.append(heading)
-        subtitle = Gtk.Label(label=self.subtitles.get(name, ""), xalign=0)
+        subtitle = Gtk.Label(label=self.subtitles.get(name, ""), xalign=0, wrap=True)
         subtitle.add_css_class("pane-subtitle")
         pane.append(subtitle)
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(12),
-                       margin_top=size.px(14))
-        card.add_css_class("settings-card")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(22),
+                          margin_top=size.px(18), margin_bottom=size.px(6))
         if note:
-            card.append(Gtk.Label(label=note, xalign=0, wrap=True, css_classes=["pane-note"]))
+            content.append(Gtk.Label(label=note, xalign=0, wrap=True, css_classes=["pane-note"]))
         buttons: list[Gtk.Button] = []
-        for row in rows:
-            widget = self.row_widget(row)
-            card.append(widget)
-            if isinstance(widget, Gtk.Button):
-                buttons.append(widget)
+        for group in groups:
+            if not group.rows:
+                continue
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(18))
+            box.add_css_class("settings-group")
+            if group.title:
+                box.append(Gtk.Label(label=group.title, xalign=0, css_classes=["group-title"]))
+            for row in group.rows:
+                widget = self.row_widget(row)
+                box.append(widget)
+                if isinstance(widget, Gtk.Button):
+                    buttons.append(widget)
+            content.append(box)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     vscrollbar_policy=Gtk.PolicyType.EXTERNAL, vexpand=True)
-        scroll.set_child(Gtk.Viewport(child=card, scroll_to_focus=True))
+        scroll.set_child(Gtk.Viewport(child=content, scroll_to_focus=True))
         pane.append(scroll)
+        _up, down = scroll_indicators(scroll)
+        pane.append(down)
         previous = self.stack.get_child_by_name(name)
         if previous is not None:
             self.stack.remove(previous)
         self.stack.add_named(pane, name)
         self.rows[name] = buttons
+        if remembered is not None and buttons:
+            self.memory[name] = buttons[min(remembered, len(buttons) - 1)]
+        else:
+            self.memory.pop(name, None)
         if self.current == name:
             self.stack.set_visible_child_name(name)
         if focused is not None and buttons:
@@ -155,17 +226,24 @@ class SettingsHub(Gtk.Box):
     @staticmethod
     def row_widget(row: SettingRow) -> Gtk.Widget:
         size = layout.current
-        body = Gtk.Box(spacing=size.px(18))
+        body = Gtk.Box(spacing=size.px(22))
+        if row.icon:
+            icon = Gtk.Image.new_from_icon_name(row.icon)
+            icon.set_pixel_size(size.px(30))
+            icon.add_css_class("row-icon")
+            icon.set_valign(Gtk.Align.CENTER)
+            body.append(icon)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(4), hexpand=True,
                        valign=Gtk.Align.CENTER)
-        text.append(Gtk.Label(label=row.title, xalign=0, css_classes=["row-name"]))
+        text.append(Gtk.Label(label=row.title, xalign=0, css_classes=["row-name"],
+                              ellipsize=Pango.EllipsizeMode.END))
         if row.description:
             text.append(Gtk.Label(label=row.description, xalign=0, wrap=True,
                                   css_classes=["row-description"]))
         body.append(text)
         if row.value:
             body.append(Gtk.Label(label=row.value, valign=Gtk.Align.CENTER,
-                                  ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=34,
+                                  ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=30,
                                   css_classes=["row-value"]))
         if row.switch is not None:
             # A drawn switch: the whole row is the control, so the switch itself never takes focus.
