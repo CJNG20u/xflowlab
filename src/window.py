@@ -1148,9 +1148,16 @@ class CinemaWindow(Adw.ApplicationWindow):
                 SettingRow("Logs", value=str(log_path())),
             ],
         }
+        # Rows are rebuilt with fresh values; keep "where you were" pointing at the new widget so
+        # coming back from a sub-page still lands on the same row.
+        remembered = self.last_focus.get("Settings")
+        pane = hub.pane_of(remembered)
+        index = hub.rows[pane].index(remembered) if pane is not None else None
         for name, rows in panes.items():
             hub.set_rows(name, rows)
         hub.show(hub.current)
+        if pane is not None and index is not None and hub.rows.get(pane):
+            self.last_focus["Settings"] = hub.rows[pane][min(index, len(hub.rows[pane]) - 1)]
 
     def save_setting(self, key: str, value: object) -> None:
         profile = self.active_profile
