@@ -52,11 +52,14 @@ src/
   display.py            (seeded)
   theme.py              Color roles, appearance settings, generated GTK CSS
   db.py                 Schema, migrations, typed helpers
+  home_rows.py          Per-profile Home row order and visibility (pure logic)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
   views/
-    home.py             Rows (Continue Watching, Trakt Watchlist, addon catalogs)
+    home.py             Hero + rows (Continue Watching, Trakt Watchlist, addon catalogs)
+    hero.py             Display-only banner that follows the focused Home poster
+    discover.py         Catalog browser with type/catalog/genre pills and a paged grid
     details.py          Movie / series details, seasons, episodes
     streams.py          Incremental stream picker
     playback.py         Playback overlay, remote controls, and progress snapshots
@@ -99,6 +102,18 @@ tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + n
   symbolic icon strip with the current destination accented. Left from the first content column
   enters the rail, which expands to 260 px and reveals labels. Right restores content focus and
   collapses the rail. Hide it on nested pages, including Details, Streams, and playback.
+- Home starts with a hero banner for the focused poster (backdrop with dark gradient, logo or
+  title, year · runtime · genres · rating, 3-line synopsis). It updates 400 ms after focus rests
+  and is display-only: OK on the poster opens Details, OK long opens quick actions. It hides when
+  the window is under 700 px tall so the rows stay visible.
+- Dynamic background (Appearance, default on) tints the window from the focused artwork's
+  average color, computed off the main loop on a 24 px thumbnail, capped dark for contrast.
+- Discover (rail item, can be hidden in Appearance) browses any catalog that needs no typed
+  extra: type pills, catalog pills, genre pills from the catalog's `genre` options, and a grid
+  paged with `skip` through a focusable "Load more" button.
+- Settings → Home rows reorders and shows/hides every Home row; stored per profile as
+  `home_rows` = `{"order": [...], "hidden": [...]}` with keys `continue`, `watchlist` and
+  `<addon url>|<type>|<catalog id>`. New catalogs appear after the saved ones.
 - Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,
   where Back scrolls to the top before arming the exit prompt.
 

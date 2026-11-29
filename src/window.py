@@ -22,15 +22,17 @@ from .addons import (  # noqa: E402
 )
 from .app_info import VERSION, build_commit, log_path  # noqa: E402
 from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
+from .home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout  # noqa: E402
 from .images import ImageLoader  # noqa: E402
 from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
-from .theme import THEMES, Appearance, accent_hex, themed_css  # noqa: E402
+from .theme import THEMES, Appearance, accent_hex, themed_css, tinted_background  # noqa: E402
 from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
 
 from .views.common import PosterCard, ScrollBody, skeleton, title  # noqa: E402
 from .views.details import DetailsView, Playback, episode_number  # noqa: E402
-from .views.home import HomeView, find_meta, resumable  # noqa: E402
+from .views.discover import DiscoverView  # noqa: E402
+from .views.home import HomeView, catalog_rows, find_meta, resumable  # noqa: E402
 from .views.library import LibraryView  # noqa: E402
 from .views.rail import DESTINATIONS, SideRail  # noqa: E402
 from .views.search import SearchView  # noqa: E402
@@ -66,6 +68,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.home: HomeView | None = None
         self.home_dirty = True
         self.search: SearchView | None = None
+        self.discover: DiscoverView | None = None
+        self.window_height = 0
+        self.tint_timer = 0
+        self.tint_key = ""
         self.library: LibraryView | None = None
         self.details: DetailsView | None = None
         self.streams: StreamsView | None = None
@@ -111,14 +117,55 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.connect("notify::focus-widget", self.remember_focus)
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         self.css = Gtk.CssProvider()
+        self.tint_css = Gtk.CssProvider()
         self.apply_appearance(self.appearance)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), self.tint_css,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.load_profiles()
 
     def apply_appearance(self, appearance: Appearance) -> None:
         self.appearance = appearance
         self.css.load_from_data(themed_css(appearance).encode())
+        self.set_tint(None)
+        self.rail.buttons["Discover"].set_visible(appearance.show_discover)
+        if not appearance.show_discover and self.section() == "Discover":
+            self.open_section("Home")
+
+    def set_tint(self, meta: Json | None) -> None:
+        """Tint the background from the focused artwork after focus rests on it."""
+        if self.tint_timer:
+            GLib.source_remove(self.tint_timer)
+            self.tint_timer = 0
+        art = ""
+        if meta is not None and self.appearance.dynamic_background:
+            art = str(meta.get("background") or meta.get("poster") or "")
+        if not art:
+            self.tint_key = ""
+            self.tint_css.load_from_data(b"")
+            return
+        if art == self.tint_key:
+            return
+
+        def compute() -> bool:
+            self.tint_timer = 0
+            self.tint_key = art
+            appearance = self.appearance
+
+            def apply(color: tuple[float, float, float] | None) -> None:
+                if self.closed or self.tint_key != art or self.appearance is not appearance:
+                    return
+                if color is None:
+                    self.tint_css.load_from_data(b"")
+                    return
+                tint = tinted_background(appearance.palette.background, color)
+                self.tint_css.load_from_data(f"window {{ background-color: {tint}; }}".encode())
+
+            self.images.average_color(art, apply)
+            return GLib.SOURCE_REMOVE
+
+        self.tint_timer = GLib.timeout_add(400, compute)
 
     def load_appearance(self, profile: ProfileData) -> None:
         default = Appearance()
@@ -133,6 +180,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.update_safe_area(surface, surface.get_width(), surface.get_height())
 
     def update_safe_area(self, _surface: Gdk.Surface, width: int, height: int) -> None:
+        if height != self.window_height:
+            self.window_height = height
+            if self.home is not None:
+                self.home.set_window_height(height)
         self.safe_area.set_margin_top(round(height * 0.05))
         self.safe_area.set_margin_bottom(round(height * 0.05))
         self.safe_area.set_margin_start(round(width * 0.05))
@@ -197,7 +248,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.restore_focus()
 
     def build_page(self, name: str, buttons: list[Gtk.Button], *, grid: bool = False,
-                   note: str = "") -> None:
+                   note: str = "", vertical: bool = False) -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         title = Gtk.Label(label=name, xalign=0)
         title.add_css_class("section-title")
@@ -207,7 +258,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         if grid:
             body.append(profile_grid(buttons))
         else:
-            settings = name in ("Settings", "Appearance")
+            settings = vertical or name in ("Settings", "Appearance")
             row = Gtk.Box(spacing=12, orientation=Gtk.Orientation.VERTICAL if settings
                           else Gtk.Orientation.HORIZONTAL)
             body.append(ScrollBody(row) if settings else row)
@@ -236,6 +287,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.button("Trakt", self.trakt.open),
                 self.button("About", self.open_about),
                 self.button("Appearance", self.open_appearance),
+                self.button("Home rows", self.open_home_rows),
                 self.button("Clear image cache", self.clear_image_cache),
             ], note=f"Database backup file: {self.database.backup_path}")
             return
@@ -281,6 +333,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                         lambda: self.content_ready("Home"),
                         trakt_configured=self.trakt.client.configured)
         self.home = view
+        view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)
 
     def prepare_collection_pages(self, profile: ProfileData) -> None:
@@ -290,13 +343,19 @@ class CinemaWindow(Adw.ApplicationWindow):
         def submit_library(job: Callable, done: Callable, failed: Callable) -> None:
             self.submit_browse(profile, lambda: self.library is library, job, done, failed)
 
+        def submit_discover(job: Callable, done: Callable, failed: Callable) -> None:
+            self.submit_browse(profile, lambda: self.discover is discover, job, done, failed)
+
         search = SearchView(profile, self.addon_client, self.images, submit_search,
                             self.open_details, lambda: self.content_ready("Search"))
         library = LibraryView(profile, self.images, submit_library, self.open_details,
                               lambda: self.content_ready("Library"))
-        self.search, self.library = search, library
+        discover = DiscoverView(profile, self.addon_client, self.images, submit_discover,
+                                self.open_details, lambda: self.content_ready("Discover"))
+        self.search, self.library, self.discover = search, library, discover
         self.pages["Search"].set_child(search)
         self.pages["Library"].set_child(library)
+        self.pages["Discover"].set_child(discover)
 
     def page_focus(self) -> Gtk.Widget | None:
         focus = self.get_focus()
@@ -312,6 +371,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             return self.search.focus_rows()
         if section == "Library" and self.library is not None:
             return self.library.focus_rows()
+        if section == "Discover" and self.discover is not None:
+            return self.discover.focus_rows()
         if section == "Details" and self.details is not None:
             return self.details.focus_rows()
         if section == "Streams" and self.streams is not None:
@@ -639,8 +700,17 @@ class CinemaWindow(Adw.ApplicationWindow):
         accent = self.button("Custom accent" + (f" · {appearance.accent}" if appearance.accent else ""),
                              lambda: self.edit_accent(accent))
         motion = "On" if appearance.reduce_motion else "Off"
-        buttons.extend([accent, self.button(f"Reduce motion · {motion}", lambda: self.save_appearance(
-            replace(appearance, reduce_motion=not appearance.reduce_motion)))])
+        dynamic = "On" if appearance.dynamic_background else "Off"
+        discover = "On" if appearance.show_discover else "Off"
+        buttons.extend([
+            accent,
+            self.button(f"Reduce motion · {motion}", lambda: self.save_appearance(
+                replace(appearance, reduce_motion=not appearance.reduce_motion))),
+            self.button(f"Dynamic background · {dynamic}", lambda: self.save_appearance(
+                replace(appearance, dynamic_background=not appearance.dynamic_background))),
+            self.button(f"Show Discover in menu · {discover}", lambda: self.save_appearance(
+                replace(appearance, show_discover=not appearance.show_discover))),
+        ])
         self.build_page("Appearance", buttons)
 
     def edit_accent(self, anchor: Gtk.Widget) -> None:
@@ -685,6 +755,78 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.cards["Appearance"][index].grab_focus()
 
         self.run_db(lambda: profile.set_setting("appearance", asdict(appearance)), saved)
+
+    def open_home_rows(self) -> None:
+        self.render_home_rows(None)
+        self.nav.push_by_tag("Home rows")
+        self.load_home_rows()
+
+    def load_home_rows(self, selected: str = "") -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        configured = self.trakt.client.configured
+
+        def read() -> tuple[list[tuple[str, str]], RowLayout]:
+            names = [(CONTINUE, "Continue Watching")]
+            if configured:
+                names.append((WATCHLIST, "Trakt Watchlist"))
+            names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))
+            return names, RowLayout.load(profile.get_setting(SETTING))
+
+        self.submit_browse(profile, lambda: self.section() == "Home rows", read,
+                           lambda result: self.render_home_rows(result, selected), self.notify)
+
+    def render_home_rows(self, result: tuple[list[tuple[str, str]], RowLayout] | None,
+                         selected: str = "") -> None:
+        if result is None:
+            self.build_page("Home rows", [self.button("Back", self.handle_back)],
+                            note="Loading rows…", vertical=True)
+            return
+        names, layout = result
+        labels = dict(names)
+        order = layout.arrange(labels)
+        buttons = []
+        focus = None
+        for key in order:
+            state = "Shown" if layout.visible(key) else "Hidden"
+            button = self.button(f"{labels[key]} · {state}", lambda: None)
+            button.connect("clicked", self.home_row_actions, key, order, layout)
+            buttons.append(button)
+            if key == selected:
+                focus = button
+        self.build_page("Home rows", buttons, vertical=True,
+                        note="Choose a row to show, hide or move it.")
+        if focus is not None:
+            self.last_focus["Home rows"] = focus
+            focus.grab_focus()
+
+    def home_row_actions(self, anchor: Gtk.Button, key: str, order: list[str],
+                         layout: RowLayout) -> None:
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        def save(updated: RowLayout) -> None:
+            profile = self.active_profile
+            self.close_popover()
+            if profile is None:
+                return
+
+            def saved(_: None) -> None:
+                self.home_dirty = True
+                if self.section() == "Home rows":
+                    self.load_home_rows(key)
+
+            self.run_db(lambda: profile.set_setting(SETTING, updated.dump()), saved)
+
+        toggle = self.button("Hide row" if layout.visible(key) else "Show row",
+                             lambda: save(layout.toggled(key)))
+        body.append(toggle)
+        index = order.index(key)
+        for label_text, offset in (("Move up", -1), ("Move down", 1)):
+            if 0 <= index + offset < len(order):
+                body.append(self.button(label_text, lambda offset=offset: save(
+                    layout.moved(order, key, offset))))
+        self.show_popover(anchor, body, toggle)
 
     def open_about(self) -> None:
         back = self.button("Back", self.handle_back)
@@ -895,6 +1037,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         def invalidate_home() -> bool:
             if not self.closed and self.active_profile is profile:
                 self.home_dirty = True
+                if self.discover is not None:
+                    self.discover.loaded = False
                 if self.section() == "Home":
                     self.prepare_home()
                     self.restore_focus()
@@ -1057,6 +1201,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         if (focus is not None and page is not None and self.popover is None
                 and focus.is_ancestor(page)):
             self.last_focus[self.section()] = focus
+            if isinstance(focus, PosterCard):
+                if self.section() == "Home" and self.home is not None:
+                    self.home.preview(focus.meta)
+                self.set_tint(focus.meta)
 
     def restore_focus(self) -> None:
         name = self.section()
@@ -1094,6 +1242,10 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.prepare_home()
         if section == "Library" and self.library is not None:
             self.library.load()
+        if section == "Discover" and self.discover is not None:
+            self.discover.load()
+        if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams"):
+            self.set_tint(None)
         self.restore_focus()
 
     def open_section(self, name: str) -> None:
@@ -1293,7 +1445,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 (pop or root).child_focus(GTK_DIRECTIONS[direction])
                 return True
             section = self.section()
-            rail = list(self.rail.buttons.values())
+            rail = [button for button in self.rail.buttons.values() if button.get_visible()]
             if focus in rail:
                 if direction == "right":
                     self.restore_focus()
@@ -1314,7 +1466,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             elif direction == "left" and section in ("Settings", "Addons"):
                 self.rail.buttons[section].grab_focus()
                 return True
-            elif section in ("Settings", "Addons", "Appearance"):
+            elif section in ("Settings", "Addons", "Appearance", "Home rows"):
                 target = next_index(index, direction, len(cards)) if direction in ("up", "down") else index
             else:
                 target = next_index(index, direction, len(cards)) if direction in ("left", "right") else index

@@ -1,3 +1,16 @@
+# xCinemaLab 1.2.0 hero, Discover and Home rows
+
+- [ ] On the TV (1080p), Home shows a hero above the rows. Move along a row: the hero follows the
+  focused poster after a short pause (logo or title, year · runtime · genres · rating, synopsis).
+  Moving quickly must stay smooth. OK opens Details; holding OK opens the quick-action menu.
+- [ ] With Appearance → Dynamic background on, the page background takes on a dark tint of the
+  focused poster's artwork; turning it off restores the theme background. Text stays readable.
+- [ ] Discover: pick All / Movies / Series, switch catalogs and genres with the D-pad, open a title,
+  press Back to return to the same poster. "Load more" appends the next page. Turn off
+  Appearance → Show Discover in menu and confirm the rail item disappears.
+- [ ] Settings → Home rows: hide a row, move another up and down, go back to Home and confirm the
+  new order. Switch profiles and confirm each profile keeps its own layout.
+
 # xCinemaLab 1.1.0 design system and side rail
 
 - [ ] Confirm Cobalt on a fresh profile. In Settings → Appearance, select Emerald, Sunset, and

@@ -33,11 +33,28 @@ def accent_hex(value: object) -> str:
     return ""
 
 
+def tinted_background(base: str, rgb: tuple[float, float, float], strength: float = 0.28) -> str:
+    """Mix a little of the artwork's average color into the theme background.
+
+    The result stays dark (capped luminance) so text and focus rings keep their contrast.
+    """
+    base = accent_hex(base) or "#000000"
+    bg = [int(base[i:i + 2], 16) for i in (1, 3, 5)]
+    mixed = [b * (1 - strength) + max(0.0, min(255.0, c)) * strength for b, c in zip(bg, rgb)]
+    luminance = 0.2126 * mixed[0] + 0.7152 * mixed[1] + 0.0722 * mixed[2]
+    limit = 48.0
+    if luminance > limit:
+        mixed = [value * limit / luminance for value in mixed]
+    return "#" + "".join(f"{round(value):02X}" for value in mixed)
+
+
 @dataclass(frozen=True)
 class Appearance:
     theme: str = DEFAULT_THEME
     accent: str = ""
     reduce_motion: bool = False
+    dynamic_background: bool = True
+    show_discover: bool = True
 
     @classmethod
     def load(cls, stored: object) -> Appearance:
@@ -45,7 +62,13 @@ class Appearance:
             return cls()
         theme = stored.get("theme")
         return cls(theme if isinstance(theme, str) and theme in THEMES else DEFAULT_THEME,
-                   accent_hex(stored.get("accent")), stored.get("reduce_motion") is True)
+                   accent_hex(stored.get("accent")), stored.get("reduce_motion") is True,
+                   stored.get("dynamic_background") is not False,
+                   stored.get("show_discover") is not False)
+
+    @property
+    def palette(self) -> Palette:
+        return THEMES[self.theme]
 
 
 def themed_css(appearance: Appearance) -> str:
@@ -54,6 +77,7 @@ def themed_css(appearance: Appearance) -> str:
     motion = "" if appearance.reduce_motion else """
         button { transition: transform 110ms ease-out; }
         button:focus { transform: scale(1.02); }
+        window { transition: background-color 200ms ease-out; }
     """
     return f"""
         @define-color background {palette.background};
@@ -97,5 +121,15 @@ def themed_css(appearance: Appearance) -> str:
         .side-rail button {{ background-color: transparent; min-height: 48px; padding: 0; border: 0; }}
         .side-rail button:focus {{ background-color: @focus_bg; }}
         .side-rail button.active {{ color: @accent; }}
+        .hero {{ border-radius: 16px; background-color: @card; }}
+        .hero-fade {{
+            background-image:
+                linear-gradient(to right, @background 0%, alpha(@background, 0.85) 38%,
+                                alpha(@background, 0) 78%),
+                linear-gradient(to top, alpha(@background, 0.9) 0%, alpha(@background, 0) 45%);
+        }}
+        .hero-title {{ font-size: 44px; font-weight: bold; }}
+        .hero-hint {{ font-size: 18px; }}
+        button.pill {{ border-radius: 999px; padding: 8px 18px; }}
         {motion}
     """

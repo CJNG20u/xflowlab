@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
@@ -21,6 +22,23 @@ MAX_DOWNLOAD = 8 * 1024 * 1024
 MAX_CACHE = 128 * 1024 * 1024
 
 
+def average_rgb(pixels: bytes, width: int, height: int, rowstride: int,
+                channels: int) -> tuple[float, float, float] | None:
+    """Mean RGB over all pixels of a packed 8-bit buffer (alpha ignored)."""
+    if width <= 0 or height <= 0 or channels < 3:
+        return None
+    totals = [0, 0, 0]
+    for y in range(height):
+        row = y * rowstride
+        for x in range(width):
+            offset = row + x * channels
+            totals[0] += pixels[offset]
+            totals[1] += pixels[offset + 1]
+            totals[2] += pixels[offset + 2]
+    count = width * height
+    return (totals[0] / count, totals[1] / count, totals[2] / count)
+
+
 class ImageLoader:
     def __init__(self, directory: Path | None = None) -> None:
         root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -31,6 +49,7 @@ class ImageLoader:
         self.pending: dict[tuple[str, int, int, int], Future] = {}
         self.closed = False
         self.cache_generation = 0
+        self.colors: dict[str, tuple[float, float, float] | None] = {}
 
     def show(self, picture: Gtk.Picture, url: object, width: int, height: int) -> None:
         if self.closed or not isinstance(url, str):
@@ -58,6 +77,36 @@ class ImageLoader:
             return GLib.SOURCE_REMOVE
 
         future.add_done_callback(lambda result: GLib.idle_add(apply, result))
+
+    def average_color(self, url: object,
+                      done: Callable[[tuple[float, float, float] | None], None]) -> None:
+        """Average RGB of an artwork, computed off the main loop and cached per URL."""
+        if self.closed or not isinstance(url, str) or not url:
+            done(None)
+            return
+        if url in self.colors:
+            done(self.colors[url])
+            return
+
+        def compute() -> tuple[float, float, float] | None:
+            pixbuf = self._load(url, 24, 24, self.cache_generation)
+            return average_rgb(pixbuf.get_pixels(), pixbuf.get_width(), pixbuf.get_height(),
+                               pixbuf.get_rowstride(), pixbuf.get_n_channels())
+
+        def apply(future: Future) -> bool:
+            if self.closed:
+                return GLib.SOURCE_REMOVE
+            try:
+                color = future.result()
+            except (OSError, ValueError, GLib.Error, requests.RequestException):
+                color = None
+            self.colors[url] = color
+            if len(self.colors) > 512:
+                self.colors.pop(next(iter(self.colors)))
+            done(color)
+            return GLib.SOURCE_REMOVE
+
+        self.pool.submit(compute).add_done_callback(lambda future: GLib.idle_add(apply, future))
 
     def _forget(self, key: tuple[str, int, int, int]) -> bool:
         self.pending.pop(key, None)

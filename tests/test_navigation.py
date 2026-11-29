@@ -137,6 +137,8 @@ def test_window(tmp_path, monkeypatch):
     window.open_section("Discover")
     assert window.section() == "Discover"
     assert window.rail.buttons["Discover"].has_css_class("active")
+    wait_for(lambda: len(window.discover.cards) == 2)
+    assert window.discover.catalog_buttons[0].get_label().startswith("movies · Movies")
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     resume_row[0].grab_focus()
@@ -240,11 +242,23 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.BACK)
     assert window.get_focus() == settings["Appearance"]
 
+    settings["Home rows"].grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    assert window.section() == "Home rows"
+    wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Shown")
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.popover is not None)
+    window.handle_action(Action.OK_SHORT)  # Hide row
+    wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Hidden")
+    assert window.active_profile.get_setting("home_rows")["hidden"] == ["continue"]
+    window.handle_action(Action.BACK)
+    assert window.page_focus() == settings["Home rows"]
+
     settings["About"].grab_focus()
     window.handle_action(Action.OK_SHORT)
     info = window.pages["About"].get_child().get_first_child().get_next_sibling()
     wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.1.0" in info.get_label()
+    assert "Version 1.2.0" in info.get_label()
     assert "Build commit" in info.get_label()
     assert "xcinemalab.log" in info.get_label()
     window.handle_action(Action.BACK)

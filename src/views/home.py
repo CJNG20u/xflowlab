@@ -8,9 +8,11 @@ from gi.repository import GLib, Gtk
 
 from ..addons import AddonClient, Json, home_catalogs, stored_manifest
 from ..db import Addon, ProfileData, Progress
+from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
 from ..trakt import cached_snapshot, merge_progress
 from .common import Job, PosterCard, Row, ScrollBody, label, make_row, string
+from .hero import MIN_WINDOW_HEIGHT, Hero
 
 
 def resumable(progress: Progress) -> bool:
@@ -23,6 +25,20 @@ def continue_items(progress: Iterable[Progress]) -> list[Progress]:
         if resumable(item):
             latest.setdefault((item.type, item.meta_id), item)
     return list(latest.values())
+
+
+def catalog_rows(addons: list[Addon]) -> list[tuple[str, str, Addon, Json]]:
+    """(key, display name, addon, catalog) for every Home catalog of the enabled addons."""
+    rows = []
+    for addon in addons:
+        manifest = stored_manifest(addon) if addon.enabled else None
+        if manifest is None:
+            continue
+        for catalog in home_catalogs(manifest):
+            name = string(catalog.get("name")) or catalog["id"]
+            rows.append((catalog_key(addon.url, catalog["type"], catalog["id"]),
+                         f"{name} · {manifest['name']}", addon, catalog))
+    return rows
 
 
 def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str,
@@ -54,39 +70,58 @@ class HomeView(Gtk.Box):
         self.open_details = open_details
         self.focus_ready = focus_ready
         self.rows: list[Row] = []
-        self.append(label("Home", "section-title"))
+        self.keys: dict[Gtk.Widget, str] = {}
+        self.layout = RowLayout()
+        self.heading = label("Home", "section-title")
+        self.append(self.heading)
+        self.hero = Hero(images)
+        self.hero.set_visible(False)
+        self.append(self.hero)
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self.scroll = ScrollBody(self.body)
         self.append(self.scroll)
-        self.continue_row = self.make_row("Continue Watching", self.body)
-        self.watchlist_row = self.make_row("Trakt Watchlist", self.body) if trakt_configured else None
+        self.continue_row = self.make_row("Continue Watching", self.body, CONTINUE)
+        self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
+                              if trakt_configured else None)
         self.watchlist: list[Json] | None = None
         self.watchlist_retry: Gtk.Button | None = None
         self.watchlist_status = ""
-        self.catalogs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
-        self.body.append(self.catalogs)
+        self.window_height = 0
         self.load()
 
-    def make_row(self, name: str, parent: Gtk.Box) -> Row:
+    def set_window_height(self, height: int) -> None:
+        """Show the hero only when the screen is tall enough to keep rows visible below it."""
+        self.window_height = height
+        shown = height >= MIN_WINDOW_HEIGHT and bool(self.hero.current)
+        self.hero.set_visible(shown)
+        self.hero.set_height(round(height * 0.42) if shown else 0)
+        self.heading.set_visible(not shown)
+
+    def preview(self, meta: Json, *, immediate: bool = False) -> None:
+        self.hero.preview(meta, immediate=immediate)
+        if not self.hero.get_visible():
+            self.set_window_height(self.window_height)
+
+    def make_row(self, name: str, parent: Gtk.Box, key: str = "",
+                 after: Gtk.Widget | None = None) -> Row:
         row = make_row(name, parent)
+        if after is not None:
+            parent.reorder_child_after(row.box, after)
+        if key:
+            self.keys[row.box] = key
         self.rows.append(row)
         return row
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
-        # Traverse the display order, including manifests that completed out of order.
+        # Follow the on-screen order, including rows inserted when a manifest loaded late.
         buttons = {row.box: row.buttons for row in self.rows if row.buttons}
-        rows = [self.continue_row.buttons]
-        if self.watchlist_row is not None:
-            rows.append(self.watchlist_row.buttons)
-        group = self.catalogs.get_first_child()
-        while group is not None:
-            child = group.get_first_child()
-            while child is not None:
-                if child in buttons:
-                    rows.append(buttons[child])
-                child = child.get_next_sibling()
-            group = group.get_next_sibling()
-        return [row for row in rows if row]
+        rows = []
+        child = self.body.get_first_child()
+        while child is not None:
+            if child.get_visible() and child in buttons:
+                rows.append(buttons[child])
+            child = child.get_next_sibling()
+        return rows
 
     def load(self) -> None:
         self.continue_row.clear()
@@ -94,31 +129,48 @@ class HomeView(Gtk.Box):
         if self.watchlist_row is not None:
             self.render_watchlist_status()
 
-        def snapshot() -> tuple[list[Addon], list[Progress], list[Json]]:
+        def snapshot() -> tuple[list[Addon], list[Progress], list[Json], RowLayout]:
             remote, watchlist = cached_snapshot(self.profile)
-            return self.profile.list_addons(), merge_progress(self.profile.list_progress(), remote), watchlist
+            return (self.profile.list_addons(), merge_progress(self.profile.list_progress(), remote),
+                    watchlist, RowLayout.load(self.profile.get_setting(SETTING)))
 
         self.submit(snapshot, self.populate,
                     lambda error: self.retry(self.continue_row, error, self.load))
 
-    def populate(self, result: tuple[list[Addon], list[Progress], list[Json]]) -> None:
-        addons, progress, watchlist = result
+    def populate(self, result: tuple[list[Addon], list[Progress], list[Json], RowLayout]) -> None:
+        addons, progress, watchlist, layout = result
+        self.layout = layout
         self.update_watchlist(addons, watchlist)
         self.update_continue(addons, progress)
         enabled = [addon for addon in addons if addon.enabled]
         if not enabled:
-            self.catalogs.append(label("No enabled addons."))
+            self.body.append(label("No enabled addons."))
+        catalogs = {key: (addon, catalog) for key, _, addon, catalog in catalog_rows(enabled)}
+        fixed = {CONTINUE: self.continue_row}
+        if self.watchlist_row is not None:
+            fixed[WATCHLIST] = self.watchlist_row
+        previous: Gtk.Widget | None = None
+        for key in layout.arrange([*fixed, *catalogs]):
+            if key in fixed:
+                box = fixed[key].box
+                box.set_visible(layout.visible(key))
+                self.body.reorder_child_after(box, previous)
+                previous = box
+            elif layout.visible(key):
+                addon, catalog = catalogs[key]
+                previous = self.add_catalog(addon, catalog, self.addon_name(addon), previous).box
         for addon in enabled:
-            group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
-            self.catalogs.append(group)
-            manifest = stored_manifest(addon)
-            if manifest is None:
-                row = self.make_row("Addon catalogs", group)
-                self.load_manifest(addon, group, row)
-            else:
-                self.add_catalogs(addon, group, manifest)
+            if stored_manifest(addon) is None:
+                row = self.make_row("Addon catalogs", self.body)
+                self.load_manifest(addon, row)
+        self.focus_ready()
 
-    def load_manifest(self, addon: Addon, group: Gtk.Box, row: Row) -> None:
+    @staticmethod
+    def addon_name(addon: Addon) -> str:
+        manifest = stored_manifest(addon)
+        return manifest["name"] if manifest else addon.url
+
+    def load_manifest(self, addon: Addon, row: Row) -> None:
         row.clear()
         row.loading("Loading addon catalogs…")
 
@@ -128,34 +180,40 @@ class HomeView(Gtk.Box):
             return manifest
 
         def loaded(manifest: Json) -> None:
-            group.remove(row.box)
+            previous: Gtk.Widget = row.box
+            catalogs = list(home_catalogs(manifest))
+            if not catalogs:
+                self.make_row(manifest["name"], self.body, after=previous).message(
+                    "No browsable catalogs.")
+            for catalog in catalogs:
+                key = catalog_key(addon.url, catalog["type"], catalog["id"])
+                if self.layout.visible(key):
+                    previous = self.add_catalog(addon, catalog, manifest["name"], previous).box
+            self.body.remove(row.box)
             self.rows.remove(row)
-            self.add_catalogs(addon, group, manifest)
             self.focus_ready()
 
         self.submit(fetch, loaded, lambda error: self.retry(
-            row, error, lambda: self.load_manifest(addon, group, row)))
+            row, error, lambda: self.load_manifest(addon, row)))
 
-    def add_catalogs(self, addon: Addon, group: Gtk.Box, manifest: Json) -> None:
-        catalogs = list(home_catalogs(manifest))
-        if not catalogs:
-            self.make_row(manifest["name"], group).message("No browsable catalogs.")
-        for catalog in catalogs:
-            name = string(catalog.get("name")) or catalog["id"]
-            row = self.make_row(f"{name} · {manifest['name']}", group)
-            row.box.set_size_request(-1, 280)
-            pending = Gtk.Button(label="Load catalog")
-            pending.set_valign(Gtk.Align.START)
-            row.append(pending)
+    def add_catalog(self, addon: Addon, catalog: Json, addon_name: str,
+                    after: Gtk.Widget | None) -> Row:
+        name = string(catalog.get("name")) or catalog["id"]
+        row = self.make_row(f"{name} · {addon_name}", self.body,
+                            catalog_key(addon.url, catalog["type"], catalog["id"]))
+        self.body.reorder_child_after(row.box, after)
+        row.box.set_size_request(-1, 280)
+        pending = Gtk.Button(label="Load catalog")
+        pending.set_valign(Gtk.Align.START)
+        row.append(pending)
 
-            def start(row: Row = row, catalog: Json = catalog,
-                      pending: Gtk.Button = pending) -> None:
-                if pending.get_label() == "Load catalog":
-                    self.load_catalog(row, addon, catalog)
+        def start() -> None:
+            if pending.get_label() == "Load catalog":
+                self.load_catalog(row, addon, catalog)
 
-            pending.connect("clicked", lambda _, start=start: start())
-            self.scroll.when_visible(row.box, start)
-        self.focus_ready()
+        pending.connect("clicked", lambda _: start())
+        self.scroll.when_visible(row.box, start)
+        return row
 
     def load_catalog(self, row: Row, addon: Addon, catalog: Json, *,
                      refresh: bool = False) -> None:
@@ -181,6 +239,8 @@ class HomeView(Gtk.Box):
             focused = replace()
             row.message("")
             first_card = self.poster(row, first)
+            if not self.hero.current:
+                self.preview(first_card.meta, immediate=True)
             if focused:
                 first_card.grab_focus()
             self.focus_ready()
