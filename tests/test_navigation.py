@@ -302,7 +302,7 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_SHORT)
     info = window.pages["About"].get_child().get_first_child().get_next_sibling()
     wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.8.2" in info.get_label()
+    assert "Version 1.9.0" in info.get_label()
     assert "Build commit" in info.get_label()
     assert "xcinemalab.log" in info.get_label()
     window.handle_action(Action.BACK)
@@ -334,15 +334,20 @@ def test_window(tmp_path, monkeypatch):
         while time.monotonic() < deadline:
             while context.pending():
                 context.iteration(False)
-            buttons = window.cards["Addons"]
-            if len(buttons) == count and buttons[0].get_label() == "Install by URL":
+            rows = window.addon_rows
+            if (len(rows) == count + 1 and rows[0][-1].get_label() == "Add Addon"
+                    and rows[0][-1].get_sensitive()):
                 return
             time.sleep(0.01)
         pytest.fail("Addons view did not finish updating")
 
-    wait_for_addons(2)
-    assert window.cards["Addons"][1].get_child().get_first_child().get_label() == "Cinemeta"
-    window.handle_action(Action.OK_SHORT)
+    wait_for_addons(1)
+    assert [button.get_label() for button in window.addon_rows[0]] == \
+        ["Refresh", "Delete all", "Add Addon"]
+    # Cinemeta is first, so its Up button is disabled and left out of the D-pad grid.
+    assert [button.get_label() for button in window.addon_rows[1]] == ["Edit", "Disable", "Delete"]
+    assert window.get_focus() == window.addon_rows[0][-1]
+    window.handle_action(Action.OK_SHORT)  # Add Addon
     popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
     entry = popover.get_child().get_first_child().get_next_sibling()
     window.handle_action(Action.OK_SHORT)
@@ -352,15 +357,34 @@ def test_window(tmp_path, monkeypatch):
     assert entry.get_text() == "ab"
     entry.set_text("stremio://example.test/manifest.json")
     entry.emit("activate")
-    wait_for_addons(3)
-    assert window.cards["Addons"][2].get_child().get_first_child().get_label() == "Example"
+    wait_for_addons(2)
+    assert [button.get_label() for button in window.addon_rows[2]] == ["Edit", "Disable", "Delete", "Up"]
+
+    # Grid navigation: Down from the header lands in the first addon's row.
+    window.addon_rows[0][0].grab_focus()
     window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == window.addon_rows[1][0]
     window.handle_action(Action.DPAD_DOWN)
-    assert window.get_focus() == window.cards["Addons"][2]
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus().get_label() == "Disable"
     window.handle_action(Action.OK_SHORT)
-    popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
-    assert popover.get_child().get_first_child().get_label() == "Disable"
+    wait_for(lambda: len(window.addon_rows) == 3 and window.get_focus() is not None
+             and window.get_focus().get_label() == "Enable")
+    assert [addon.enabled for addon in window.active_profile.list_addons()] == [True, False]
+    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus().get_label() == "Up"
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.active_profile.list_addons()[0].url ==
+             "https://example.test/manifest.json" and len(window.addon_rows) == 3)
+    window.handle_action(Action.DPAD_LEFT)
+    window.handle_action(Action.DPAD_LEFT)
+    window.handle_action(Action.DPAD_LEFT)
+    window.handle_action(Action.DPAD_LEFT)
+    assert window.get_focus() == window.rail.buttons["Settings"]
+    window.handle_action(Action.DPAD_RIGHT)
     window.handle_action(Action.BACK)
+    assert window.section() == "Settings"
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     window.close()

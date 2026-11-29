@@ -15,13 +15,13 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .addons import (  # noqa: E402
     AddonClient, AddonError, AddonResult, Json, manifest_url, stored_manifest,
 )
 from .app_info import VERSION, build_commit, log_path  # noqa: E402
-from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
+from .db import CINEMETA, Addon, Database, Profile, ProfileData, Progress  # noqa: E402
 from .home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout  # noqa: E402
 from .subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle, color_name  # noqa: E402
 from .images import ImageLoader  # noqa: E402
@@ -41,7 +41,7 @@ from .views.search import SearchView  # noqa: E402
 from .views.profiles import avatar, entry_keys, grid_index, name_editor, profile_grid  # noqa: E402
 
 from .views.playback import PlaybackView  # noqa: E402
-from .views.settings import SUBTITLE_SIZES, addon_editor, addon_row, subtitle_scale  # noqa: E402
+from .views.settings import SUBTITLE_SIZES, addon_editor, subtitle_scale  # noqa: E402
 from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
 
@@ -91,6 +91,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.search: SearchView | None = None
         self.discover: DiscoverView | None = None
         self.stream_chip = "All"
+        self.addon_rows: list[list[Gtk.Button]] = []
         self.window_height = 0
         self.tint_timer = 0
         self.tint_key = ""
@@ -505,6 +506,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             return self.library.focus_rows()
         if section == "Discover" and self.discover is not None:
             return self.discover.focus_rows()
+        if section == "Addons":
+            return self.addon_rows
         if section == "Details" and self.details is not None:
             return self.details.focus_rows()
         if section == "Streams" and self.streams is not None:
@@ -1177,39 +1180,66 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def render_addons(self, addons: list[Addon], note: str = "", *,
                       retry: Callable[[], None] | None = None,
-                      selected: int | None = None, loading: bool = False) -> None:
-        install = self.button("Install by URL", self.edit_addon_url)
-        buttons = [install]
+                      selected: int | None = None, loading: bool = False,
+                      action: str = "Edit") -> None:
+        """Header (count, Refresh, Delete all, Add Addon) above one panel listing the addons.
+
+        Remote: a grid. Row 0 is the header buttons, then one row of buttons per addon.
+        """
+        size = layout.current
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(22))
+        header = Gtk.Box(spacing=size.px(12))
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(4), hexpand=True)
+        heading = Gtk.Label(label="Addons", xalign=0)
+        heading.add_css_class("section-title")
+        titles.append(heading)
+        count = len(addons)
+        summary = note or (f"{count} addon{'s' if count != 1 else ''} installed" if count
+                           else "No addons installed.")
+        subtitle = Gtk.Label(label=summary, xalign=0, wrap=True)
+        subtitle.add_css_class("secondary")
+        titles.append(subtitle)
+        header.append(titles)
+        refresh = self.button("Refresh", self.refresh_addons)
+        delete_all = self.button("Delete all", self.confirm_delete_all_addons)
+        delete_all.add_css_class("destructive-text")
+        add = self.button("Add Addon", self.edit_addon_url)
+        add.add_css_class("primary-button")
+        header_buttons = [refresh, delete_all, add]
         if retry is not None:
-            buttons.append(self.button("Retry", retry))
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        title = Gtk.Label(label="Addons", xalign=0)
-        title.add_css_class("section-title")
-        body.append(title)
-        if note or not addons:
-            body.append(Gtk.Label(label=note or "No addons installed.", xalign=0, wrap=True))
-        listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        focus = install
+            again = self.button("Retry", retry)
+            header_buttons.insert(0, again)
+        for button in header_buttons:
+            button.add_css_class("small-button")
+            button.set_valign(Gtk.Align.START)
+            header.append(button)
+        body.append(header)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        panel.add_css_class("addon-list")
+        rows: list[list[Gtk.Button]] = [header_buttons]
+        focus: Gtk.Widget = header_buttons[0] if retry is not None else add
         for index, addon in enumerate(addons):
-            row = addon_row(addon)
-            row.connect("clicked", self.addon_actions, addon, index, len(addons))
-            buttons.append(row)
+            row, buttons = self.addon_row(addon, index, count)
+            panel.append(row)
+            rows.append(buttons)
             if addon.id == selected:
-                focus = row
-        for button in buttons:
-            listing.append(button)
-        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroll.set_child(Gtk.Viewport(child=listing, scroll_to_focus=True))
+                focus = next((button for button in buttons if button.get_label() == action),
+                             buttons[0])
+        if loading:
+            panel.append(skeleton())
+        scroll = ScrollBody(panel)
         body.append(scroll)
         if loading:
-            listing.prepend(skeleton())
-            focus = self.button("Back", self.handle_back)
-            body.append(focus)
-            listing.set_sensitive(False)
-            buttons = [focus]
-        elif retry is not None:
-            focus = buttons[1]
-        self.cards["Addons"] = buttons
+            for button in (refresh, delete_all, add):
+                button.set_sensitive(False)
+            rows = [[self.button("Back", self.handle_back)]]
+            header.append(rows[0][0])
+            focus = rows[0][0]
+        if not addons and not loading:
+            delete_all.set_sensitive(False)
+            rows[0] = [button for button in header_buttons if button.get_sensitive()]
+        self.addon_rows = rows
+        self.cards["Addons"] = [button for row in rows for button in row]
         self.last_focus["Addons"] = focus
         if "Addons" in self.pages:
             self.pages["Addons"].set_child(body)
@@ -1220,6 +1250,83 @@ class CinemaWindow(Adw.ApplicationWindow):
             page.set_tag("Addons")
             self.pages["Addons"] = page
             self.nav.add(page)
+
+    def addon_row(self, addon: Addon, index: int, count: int) -> tuple[Gtk.Box, list[Gtk.Button]]:
+        """● Name / url on the left; Edit, Disable, Delete, Up, Down on the right."""
+        size = layout.current
+        manifest = stored_manifest(addon)
+        name = manifest["name"] if manifest else ("Cinemeta" if addon.url == CINEMETA
+                                                  else addon.url)
+        row = Gtk.Box(spacing=size.px(14))
+        row.add_css_class("addon-row")
+        dot = Gtk.Label(label="●", valign=Gtk.Align.START)
+        dot.add_css_class("addon-dot")
+        dot.add_css_class("on" if addon.enabled else "off")
+        row.append(dot)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(4), hexpand=True)
+        title_label = Gtk.Label(label=name, xalign=0)
+        title_label.add_css_class("addon-name")
+        text.append(title_label)
+        link = Gtk.Label(label=addon.url.removesuffix("/manifest.json") if addon.url == CINEMETA
+                         else addon.url, xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
+        link.add_css_class("addon-url")
+        text.append(link)
+        if not addon.enabled:
+            state = Gtk.Label(label="Disabled", xalign=0)
+            state.add_css_class("addon-url")
+            text.append(state)
+        row.append(text)
+
+        def apply(change: Callable[[ProfileData], None], action: str,
+                  selected: int | None = addon.id) -> None:
+            self.close_popover()
+            self.change_addons(change, selected=selected, action=action, quiet=True)
+
+        buttons = [
+            self.button("Edit", lambda: self.edit_addon_url(addon.url, replace=addon)),
+            self.button("Disable" if addon.enabled else "Enable",
+                        lambda: apply(lambda profile: profile.toggle_addon(addon.id),
+                                      "Enable" if addon.enabled else "Disable")),
+            self.button("Delete", lambda: self.confirm(
+                delete, f"Remove {name}?", "Remove",
+                lambda: apply(lambda profile: profile.delete_addon(addon.url), "Edit", None))),
+            self.button("Up", lambda: apply(lambda profile: profile.move_addon(addon.id, -1), "Up")),
+            self.button("Down", lambda: apply(lambda profile: profile.move_addon(addon.id, 1),
+                                              "Down")),
+        ]
+        delete = buttons[2]
+        buttons[3].set_sensitive(index > 0)
+        buttons[4].set_sensitive(index < count - 1)
+        for button in buttons:
+            button.add_css_class("small-button")
+            button.set_valign(Gtk.Align.CENTER)
+            row.append(button)
+        return row, [button for button in buttons if button.get_sensitive()]
+
+    def refresh_addons(self) -> None:
+        """Fetch every addon's manifest again (new catalogs, versions, names)."""
+        def change(profile: ProfileData) -> None:
+            failed = 0
+            for addon in profile.list_addons():
+                try:
+                    manifest = self.addon_client.fetch_manifest(addon.url)
+                except AddonError:
+                    failed += 1
+                    continue
+                profile.put_addon(addon.url, json.dumps(manifest), addon.position, addon.enabled)
+            if failed:
+                raise AddonError(f"{failed} addon{'s' if failed != 1 else ''} could not be "
+                                 "refreshed. The others are up to date.")
+
+        self.change_addons(change, note="Refreshing addons…")
+
+    def confirm_delete_all_addons(self) -> None:
+        def delete_all() -> None:
+            self.close_popover()
+            self.change_addons(lambda profile: profile.delete_all_addons())
+
+        anchor = self.page_focus() or self.rail_button("Settings")
+        self.confirm(anchor, "Remove every addon from this profile?", "Delete all", delete_all)
 
     def run_addon_job(self, job: Callable[[], Result], done: Callable[[Result], None],
                       failed: Callable[[str], None]) -> None:
@@ -1280,24 +1387,35 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.run_addon_job(profile.list_addons, loaded, lambda error: self.render_addons(
             [], error, retry=self.load_addons))
 
-    def edit_addon_url(self, value: str = "") -> None:
-        body, focus = addon_editor(self.install_addon, value)
-        self.show_popover(self.cards["Addons"][0], body, focus)
+    def edit_addon_url(self, value: str = "", *, replace: Addon | None = None) -> None:
+        anchor = self.page_focus() or self.addon_rows[0][-1]
+        body, focus = addon_editor(lambda text: self.install_addon(text, replace), value)
+        self.show_popover(anchor, body, focus)
 
-    def install_addon(self, value: str) -> None:
+    def install_addon(self, value: str, replace: Addon | None = None) -> None:
         self.close_popover()
 
         def change(profile: ProfileData) -> None:
             url = manifest_url(value)
             manifest = self.addon_client.fetch_manifest(url)
-            profile.install_addon(url, json.dumps(manifest))
+            if replace is not None:
+                profile.replace_addon(replace.url, url, json.dumps(manifest))
+            else:
+                profile.install_addon(url, json.dumps(manifest))
 
-        self.change_addons(change, note="Installing addon…",
-                           retry=lambda: self.edit_addon_url(value))
+        self.change_addons(change, note="Saving addon…" if replace else "Installing addon…",
+                           selected=replace.id if replace else None,
+                           retry=lambda: self.edit_addon_url(value, replace=replace))
 
     def change_addons(self, change: Callable[[ProfileData], None], *,
                       selected: int | None = None, note: str = "Updating addons…",
-                      retry: Callable[[], None] | None = None) -> None:
+                      retry: Callable[[], None] | None = None, action: str = "Edit",
+                      quiet: bool = False) -> None:
+        """Run an addon change off the main loop and re-render the page.
+
+        ``quiet`` (move/enable/delete) keeps the list on screen instead of a loading state, and
+        focus returns to the same button (``action``) of the ``selected`` addon.
+        """
         profile = self.active_profile
         if profile is None:
             return
@@ -1324,29 +1442,11 @@ class CinemaWindow(Adw.ApplicationWindow):
 
             self.run_addon_job(profile.list_addons, show, lambda _: show([]))
 
-        self.render_addons([], note, loading=True)
+        if not quiet:
+            self.render_addons([], note, loading=True)
 
-        self.run_addon_job(job, lambda addons: self.render_addons(addons, selected=selected),
-                           failed)
-
-    def addon_actions(self, anchor: Gtk.Button, addon: Addon, index: int, count: int) -> None:
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-
-        def apply(change: Callable[[ProfileData], None], selected: int | None = addon.id) -> None:
-            self.close_popover()
-            self.change_addons(change, selected=selected)
-
-        toggle = self.button("Disable" if addon.enabled else "Enable",
-                             lambda: apply(lambda profile: profile.toggle_addon(addon.id)))
-        body.append(toggle)
-        for label, offset in (("Move up", -1), ("Move down", 1)):
-            if 0 <= index + offset < count:
-                body.append(self.button(label, lambda offset=offset: apply(
-                    lambda profile: profile.move_addon(addon.id, offset))))
-        body.append(self.button("Remove", lambda: self.confirm(
-            anchor, "Remove this addon?", "Remove",
-            lambda: apply(lambda profile: profile.delete_addon(addon.url), None))))
-        self.show_popover(anchor, body, toggle)
+        self.run_addon_job(job, lambda addons: self.render_addons(
+            addons, selected=selected, action=action), failed)
 
     def open_profiles(self) -> None:
         self.refresh_profiles(self.profiles)
@@ -1698,7 +1798,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                 stop()
             self.restore_focus()
         elif result == Back.HOME:
-            self.open_section("Home")
+            # Addons is opened from Settings, so Back returns there.
+            self.open_section("Settings" if section == "Addons" else "Home")
         elif result == Back.TOP:
             self.reset_exit()
             self.scroll_home_to_top()
@@ -1743,7 +1844,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 elif direction in ("up", "down"):
                     rail[next_index(rail.index(focus), direction, len(rail))].grab_focus()
                 return True
-            if section in ("Home", "Details", "Search", "Library", "Discover", "Streams"):
+            if section in ("Home", "Details", "Search", "Library", "Discover", "Streams", "Addons"):
                 return self.move_browse_focus(section, focus, direction)
             cards = self.cards.get(section, [])
             if not cards:

@@ -195,6 +195,29 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         .see-all-card label {{ font-size: {px(22)}; font-weight: bold; }}
 
         button.pill {{ border-radius: {px(8)}; padding: {px(8)} {px(18)}; }}
+
+        /* Addons page: compact outlined buttons, one panel with hairline-separated rows. */
+        button.small-button {{ font-size: {px(18)}; font-weight: bold; padding: {px(7)} {px(16)};
+                               background-color: transparent; border-radius: {px(8)};
+                               box-shadow: inset 0 0 0 1px alpha(@text_primary, 0.22); }}
+        button.small-button:focus {{ background-color: alpha(@text_primary, 0.08);
+                                     box-shadow: none; }}
+        button.small-button:disabled {{ color: alpha(@text_primary, 0.25);
+                                        box-shadow: inset 0 0 0 1px alpha(@text_primary, 0.06); }}
+        button.primary-button {{ background-color: @text_primary; color: @background;
+                                 box-shadow: none; }}
+        button.primary-button:focus {{ background-color: @text_primary; color: @background; }}
+        button.destructive-text {{ color: #F0605A; }}
+        .addon-list {{ background-color: alpha(@card, 0.9); border-radius: {px(14)};
+                       box-shadow: inset 0 0 0 1px alpha(@text_primary, 0.07); }}
+        .addon-row {{ padding: {px(18)} {px(24)};
+                      border-bottom: 1px solid alpha(@text_primary, 0.07); }}
+        .addon-row:last-child {{ border-bottom: none; }}
+        .addon-dot {{ font-size: {px(14)}; margin-top: {px(4)}; }}
+        .addon-dot.on {{ color: #3DD68C; }}
+        .addon-dot.off {{ color: alpha(@text_primary, 0.3); }}
+        .addon-name {{ font-size: {px(22)}; font-weight: bold; }}
+        .addon-url {{ font-size: {px(17)}; color: @text_secondary; }}
         .stream-card {{ padding: {px(14)} {px(18)}; }}
         .player-hud {{ padding: {px(28)} {px(40)} {px(32)} {px(40)};
                        background-image: linear-gradient(to top, alpha(black, 0.85) 0%,

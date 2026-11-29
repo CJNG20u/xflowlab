@@ -305,6 +305,24 @@ class ProfileData:
                     enumerate(ids),
                 )
 
+    def replace_addon(self, old_url: str, new_url: str, manifest_json: str) -> None:
+        """Change an addon's link in place, keeping its position and enabled state."""
+        with self._connection(write=True) as conn:
+            exists = conn.execute("SELECT 1 FROM addons WHERE profile_id = ? AND url = ?",
+                                  (self.profile_id, new_url)).fetchone()
+            if exists and new_url != old_url:
+                conn.execute("DELETE FROM addons WHERE profile_id = ? AND url = ?",
+                             (self.profile_id, old_url))
+                conn.execute("UPDATE addons SET manifest_json = ? WHERE profile_id = ? AND url = ?",
+                             (manifest_json, self.profile_id, new_url))
+            else:
+                conn.execute("UPDATE addons SET url = ?, manifest_json = ? "
+                             "WHERE profile_id = ? AND url = ?",
+                             (new_url, manifest_json, self.profile_id, old_url))
+
+    def delete_all_addons(self) -> None:
+        self._query("DELETE FROM addons WHERE profile_id = ?")
+
     def delete_addon(self, url: str) -> None:
         self._query("DELETE FROM addons WHERE profile_id = ? AND url = ?", url)
 

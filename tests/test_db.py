@@ -121,3 +121,21 @@ def test_rejected_restore_preserves_live_db(db: Database) -> None:
     with pytest.raises(ValueError, match="unexpected database schema"):
         db.restore()
     assert db.list_profiles() == before
+
+
+def test_replace_and_delete_all_addons(db: Database) -> None:
+    profile = db.for_profile(db.initialize()[0].id)
+    profile.install_addon("https://a.test/manifest.json", "{}")
+    profile.install_addon("https://b.test/manifest.json", "{}")
+    profile.toggle_addon(profile.list_addons()[1].id)
+    # Editing a link keeps the addon's position and enabled state.
+    profile.replace_addon("https://a.test/manifest.json", "https://a2.test/manifest.json", '{"x":1}')
+    addons = profile.list_addons()
+    assert [addon.url for addon in addons] == [
+        CINEMETA, "https://a2.test/manifest.json", "https://b.test/manifest.json"]
+    assert addons[1].enabled is False and addons[1].manifest_json == '{"x":1}'
+    # Editing to a link that is already installed merges instead of failing.
+    profile.replace_addon("https://a2.test/manifest.json", "https://b.test/manifest.json", "{}")
+    assert [addon.url for addon in profile.list_addons()] == [CINEMETA, "https://b.test/manifest.json"]
+    profile.delete_all_addons()
+    assert profile.list_addons() == []
