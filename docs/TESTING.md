@@ -1,3 +1,19 @@
+# xCinemaLab 1.10.0 Settings, Addons and motion
+
+- [ ] Settings: categories on the left in rounded items with icons and ›, grouped by lines.
+  Moving Up/Down changes the right pane; Right/OK enters it; Left/Back returns. Toggle OLED
+  black, Reduce motion, Next-episode autoplay and Hardware decoding in place; the switch flips
+  and focus stays on the row.
+- [ ] Theme cycles with OK; Custom accent, languages open an on-screen keyboard; Manage profiles,
+  Home rows, Style and preview, Manage addons and Trakt open their pages and Back returns to the
+  same row.
+- [ ] Addons: count, Refresh, Delete all, Add Addon; each addon has a dot, name and link with
+  Edit / Disable / Delete / Up / Down. Up/Down keep focus on the button you pressed.
+- [ ] Motion: rows glide when moving between posters and rows, pages fade in, the hero text fades
+  with the backdrop, the menu slides open. With Reduce motion everything is instant.
+- [ ] The whole app uses the same near-black look (if it looks blue, Appearance → Theme is on
+  Cobalt; press OK until it says Cinema).
+
 # xCinemaLab 1.8.0 Nuvio-style redesign
 
 - [ ] Home on the TV: backdrop fills the top-right and fades to black on the left and bottom with

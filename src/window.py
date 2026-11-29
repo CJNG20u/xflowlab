@@ -31,7 +31,9 @@ from . import layout  # noqa: E402
 from .theme import THEMES, Appearance, accent_hex, themed_css, tinted_background  # noqa: E402
 from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
 
-from .views.common import PosterCard, ScrollBody, picture, skeleton, title  # noqa: E402
+from .views.common import (  # noqa: E402
+    PosterCard, ScrollBody, picture, restart_animation, reveal_focus, skeleton, title,
+)
 from .views.details import DetailsView, Playback, episode_number  # noqa: E402
 from .views.discover import DiscoverView  # noqa: E402
 from .views.home import HomeView, catalog_rows, find_meta, resumable  # noqa: E402
@@ -43,6 +45,7 @@ from .views.profiles import avatar, entry_keys, grid_index, name_editor, profile
 from .views.playback import PlaybackView  # noqa: E402
 from .views.settings import SUBTITLE_SIZES, addon_editor, subtitle_scale  # noqa: E402
 from .views.streams import Stream, StreamsView  # noqa: E402
+from .views.settings_hub import SettingRow, SettingsHub  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
 
 Result = TypeVar("Result")
@@ -50,25 +53,6 @@ log = logging.getLogger(__name__)
 
 DIRECTIONS = {Action.DPAD_UP: "up", Action.DPAD_DOWN: "down",
               Action.DPAD_LEFT: "left", Action.DPAD_RIGHT: "right"}
-SETTINGS_HELP = {
-    "Profiles": "Add, rename, switch or delete viewing profiles. Each profile keeps its own "
-                "addons, library, progress, Trakt account and appearance.",
-    "Back up": "Save every profile, addon list and setting to the backup file.",
-    "Restore": "Replace all current profiles and data with the backup file.",
-    "Player": "Preferred audio and subtitle languages, subtitle size, next-episode autoplay "
-              "and hardware decoding.",
-    "Addons": "Install addons by URL, reorder, disable or remove them.",
-    "Trakt": "Link Trakt with a code on your phone to sync watch history, progress and "
-             "watchlist.",
-    "About": "Version, build commit and where the log file is.",
-    "Appearance": "Theme, custom accent, reduce motion, dynamic background and the Discover "
-                  "menu item.",
-    "Home rows": "Reorder Home rows and choose which ones are shown.",
-    "Subtitles": "Size, position, bold, colors, background box, outline and styled "
-                 "subtitles, with a live preview.",
-    "Clear image cache": "Delete downloaded posters and backdrops. They download again "
-                         "when needed.",
-}
 GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
                   "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
 
@@ -190,9 +174,13 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.set_tint(None)
         self.rail.buttons["Discover"].set_visible(appearance.show_discover)
         self.rail.set_active(self.section())
-        self.settings_stack.set_transition_type(
+        layout.animations = not appearance.reduce_motion
+        self.settings_hub.stack.set_transition_type(
             Gtk.StackTransitionType.NONE if appearance.reduce_motion
             else Gtk.StackTransitionType.CROSSFADE)
+        self.stage_stack.set_transition_duration(0 if appearance.reduce_motion else 220)
+        if self.active_profile is not None:
+            self.render_settings()
         if not appearance.show_discover and self.section() == "Discover":
             self.open_section("Home")
 
@@ -353,7 +341,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         if grid:
             body.append(profile_grid(buttons))
         else:
-            settings = vertical or name in ("Settings", "Appearance")
+            settings = vertical
             row = Gtk.Box(spacing=12, orientation=Gtk.Orientation.VERTICAL if settings
                           else Gtk.Orientation.HORIZONTAL)
             listing = ScrollBody(row) if settings else row
@@ -384,36 +372,14 @@ class CinemaWindow(Adw.ApplicationWindow):
 
     def make_page(self, name: str) -> None:
         if name == "Settings":
-            buttons = [
-                self.button("Profiles", self.open_profiles),
-                self.button("Back up", self.backup),
-                self.button("Restore", self.confirm_restore),
-                self.button("Player", self.open_player_settings),
-                self.button("Addons", self.open_addons),
-                self.button("Trakt", self.trakt.open),
-                self.button("About", self.open_about),
-                self.button("Appearance", self.open_appearance),
-                self.button("Home rows", self.open_home_rows),
-                self.button("Subtitles", self.open_subtitles),
-                self.button("Clear image cache", self.clear_image_cache),
-            ]
-            self.settings_stack = Gtk.Stack(transition_duration=150, vexpand=True)
-            self.settings_stack.add_css_class("settings-panel")
-            for button in buttons:
-                category = button.get_label()
-                panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
-                                margin_start=28, margin_end=28, margin_top=24)
-                heading = Gtk.Label(label=category, xalign=0)
-                heading.add_css_class("section-title")
-                panel.append(heading)
-                text = SETTINGS_HELP.get(category, "")
-                if category == "Back up":
-                    text += f"\n\nBackup file: {self.database.backup_path}"
-                description = Gtk.Label(label=text, xalign=0, wrap=True)
-                description.add_css_class("secondary")
-                panel.append(description)
-                self.settings_stack.add_named(panel, category)
-            self.build_page(name, buttons, aside=self.settings_stack)
+            self.settings_hub = SettingsHub(self.enter_settings_category)
+            self.settings_values: dict[str, object] = {}
+            self.cards["Settings"] = self.settings_hub.categories
+            page = Adw.NavigationPage.new(self.settings_hub, "Settings")
+            page.set_tag("Settings")
+            self.pages["Settings"] = page
+            self.nav.add(page)
+            self.render_settings()
             return
         if name == "Discover":
             self.build_page(name, [self.button("Home", lambda: self.open_section("Home"))])
@@ -508,6 +474,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             return self.discover.focus_rows()
         if section == "Addons":
             return self.addon_rows
+        if section == "Settings":
+            return [self.settings_hub.categories, *self.settings_hub.rows.values()]
         if section == "Details" and self.details is not None:
             return self.details.focus_rows()
         if section == "Streams" and self.streams is not None:
@@ -881,33 +849,6 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         self.submit_browse(profile, lambda: True, change, changed, failed)
 
-    def open_appearance(self) -> None:
-        self.render_appearance()
-        self.nav.push_by_tag("Appearance")
-
-    def render_appearance(self) -> None:
-        appearance = self.appearance
-        buttons = [
-            self.button(name, lambda name=name: self.save_appearance(replace(appearance, theme=name)))
-            for name in THEMES
-        ]
-        buttons[list(THEMES).index(appearance.theme)].add_css_class("suggested-action")
-        accent = self.button("Custom accent" + (f" · {appearance.accent}" if appearance.accent else ""),
-                             lambda: self.edit_accent(accent))
-        motion = "On" if appearance.reduce_motion else "Off"
-        oled = "On" if appearance.oled else "Off"
-        discover = "On" if appearance.show_discover else "Off"
-        buttons.extend([
-            accent,
-            self.button(f"Reduce motion · {motion}", lambda: self.save_appearance(
-                replace(appearance, reduce_motion=not appearance.reduce_motion))),
-            self.button(f"OLED black · {oled}", lambda: self.save_appearance(
-                replace(appearance, oled=not appearance.oled))),
-            self.button(f"Show Discover in menu · {discover}", lambda: self.save_appearance(
-                replace(appearance, show_discover=not appearance.show_discover))),
-        ])
-        self.build_page("Appearance", buttons)
-
     def edit_accent(self, anchor: Gtk.Widget) -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         entry = Gtk.Entry(text=self.appearance.accent, placeholder_text="RRGGBB", max_length=7)
@@ -939,15 +880,9 @@ class CinemaWindow(Adw.ApplicationWindow):
         profile = self.active_profile
         if profile is None:
             return
-        focused = self.page_focus()
-        buttons = self.cards["Appearance"]
-        index = buttons.index(focused) if focused in buttons else 0
 
         def saved(_: None) -> None:
             self.apply_appearance(appearance)
-            if self.section() == "Appearance":
-                self.render_appearance()
-                self.cards["Appearance"][index].grab_focus()
 
         self.run_db(lambda: profile.set_setting("appearance", asdict(appearance)), saved)
 
@@ -1096,84 +1031,147 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         self.run_db(store, lambda _: self.load_subtitles(index))
 
-    def open_about(self) -> None:
-        back = self.button("Back", self.handle_back)
-        self.build_page("About", [back])
-        body = self.pages["About"].get_child()
-        info = Gtk.Label(xalign=0, wrap=True)
-        body.insert_child_after(info, body.get_first_child())
-
-        def describe(commit: str) -> None:
-            info.set_label(f"Version {VERSION}\nBuild commit {commit}\nLogs {log_path()}")
-
-        describe("Loading…")
-        self.nav.push_by_tag("About")
+    def load_settings_values(self) -> None:
+        """Read everything the Settings panes show, off the main loop, then redraw them."""
         profile = self.active_profile
-        if profile is not None:
-            self.submit_browse(profile, lambda: self.section() == "About",
-                               build_commit, describe, lambda _: describe("Unavailable"))
+        if profile is None:
+            return
 
-    def clear_image_cache(self) -> None:
-        self.confirm(self.cards["Settings"][-1], "Clear downloaded images from the cache?", "Clear",
+        def read() -> dict[str, object]:
+            auth = profile.get_trakt_auth()
+            return {
+                "alang": str(profile.get_setting("alang", "") or ""),
+                "slang": str(profile.get_setting("slang", "") or ""),
+                "sub_scale": subtitle_scale(profile),
+                "next_episode": bool(profile.get_setting("next_episode", True)),
+                "hwdec": profile.get_setting("hwdec", "auto") != "off",
+                "addons": len(profile.list_addons()),
+                "trakt": auth.username if auth is not None else "",
+                "commit": build_commit(),
+            }
+
+        def loaded(values: dict[str, object]) -> None:
+            self.settings_values = values
+            self.render_settings()
+
+        self.submit_browse(profile, lambda: True, read, loaded, self.notify)
+
+    def render_settings(self) -> None:
+        values = self.settings_values
+        hub = self.settings_hub
+        appearance = self.appearance
+
+        def toggle_appearance(field: str) -> Callable[[Gtk.Button], None]:
+            return lambda _: self.save_appearance(
+                replace(appearance, **{field: not getattr(appearance, field)}))
+
+        def next_theme(_: Gtk.Button) -> None:
+            names = list(THEMES)
+            self.save_appearance(replace(
+                appearance, theme=names[(names.index(appearance.theme) + 1) % len(names)]))
+
+        def save(key: str, value: object) -> Callable[[Gtk.Button], None]:
+            return lambda _: self.save_setting(key, value)
+
+        def language(key: str) -> Callable[[Gtk.Button], None]:
+            def edit(button: Gtk.Button) -> None:
+                current = str(values.get(key, ""))
+                body, focus = name_editor(current, lambda text: (
+                    self.close_popover(), self.save_setting(key, text.strip()))[-1],
+                    placeholder="Language codes (eng, spa)", comma=True)
+                self.show_popover(button, body, focus)
+            return edit
+
+        scale = values.get("sub_scale", 1.0)
+        sizes = list(SUBTITLE_SIZES)
+        next_size = sizes[(sizes.index(scale) + 1) % len(sizes)] if scale in sizes else 1.0
+        trakt = ("Not available in this build" if not self.trakt.client.configured
+                 else f"Connected as {values['trakt']}" if values.get("trakt")
+                 else "Not connected")
+        count = len(self.profiles)
+        addons = values.get("addons")
+        panes: dict[str, list[SettingRow]] = {
+            "Profiles": [SettingRow(
+                "Manage profiles", "Add, rename, switch or delete profiles",
+                f"{count} profile{'s' if count != 1 else ''}" if count else "",
+                action=lambda _: self.open_profiles(), chevron=True)],
+            "Appearance": [
+                SettingRow("Theme", "Colors for every screen", appearance.theme, action=next_theme),
+                SettingRow("Custom accent", "Your own focus and highlight color",
+                           appearance.accent or "Theme color", action=self.edit_accent),
+                SettingRow("OLED black", "Pure black background for OLED TVs",
+                           switch=appearance.oled, action=toggle_appearance("oled")),
+                SettingRow("Reduce motion", "Turn off zoom, fades and smooth scrolling",
+                           switch=appearance.reduce_motion,
+                           action=toggle_appearance("reduce_motion")),
+                SettingRow("Show Discover in menu", "Browse full catalogs from the sidebar",
+                           switch=appearance.show_discover,
+                           action=toggle_appearance("show_discover")),
+            ],
+            "Home": [SettingRow("Home rows", "Reorder rows and choose which ones are shown",
+                                action=lambda _: self.open_home_rows(), chevron=True)],
+            "Playback": [
+                SettingRow("Audio languages", "Preferred audio tracks, in order",
+                           str(values.get("alang") or "Default"), action=language("alang")),
+                SettingRow("Subtitle languages", "Preferred subtitle tracks, in order",
+                           str(values.get("slang") or "Default"), action=language("slang")),
+                SettingRow("Next-episode autoplay", "Play the next episode after a countdown",
+                           switch=bool(values.get("next_episode", True)),
+                           action=save("next_episode", not values.get("next_episode", True))),
+                SettingRow("Hardware decoding", "Use the GPU to decode video",
+                           switch=bool(values.get("hwdec", True)),
+                           action=save("hwdec", "off" if values.get("hwdec", True) else "auto")),
+            ],
+            "Subtitles": [
+                SettingRow("Size", "Applies to the next video",
+                           SUBTITLE_SIZES.get(scale, "Default"), action=save("sub_scale", next_size)),
+                SettingRow("Style and preview", "Position, bold, colors, background and outline",
+                           action=lambda _: self.open_subtitles(), chevron=True),
+            ],
+            "Addons": [SettingRow(
+                "Manage addons", "Install, edit, reorder, disable or remove addons",
+                f"{addons} installed" if isinstance(addons, int) else "",
+                action=lambda _: self.open_addons(), chevron=True)],
+            "Integrations": [SettingRow("Trakt", "Sync watch history, progress and watchlist",
+                                        trakt, action=lambda _: self.trakt.open(), chevron=True)],
+            "Backup": [
+                SettingRow("Back up now", str(self.database.backup_path), action=self.backup),
+                SettingRow("Restore from backup", "Replace all profiles and data with the backup",
+                           action=self.confirm_restore),
+            ],
+            "Advanced": [SettingRow("Clear image cache",
+                                    "Delete downloaded posters and backdrops",
+                                    action=self.clear_image_cache)],
+            "About": [
+                SettingRow("Version", value=VERSION),
+                SettingRow("Build", value=str(values.get("commit") or "…")),
+                SettingRow("Logs", value=str(log_path())),
+            ],
+        }
+        for name, rows in panes.items():
+            hub.set_rows(name, rows)
+        hub.show(hub.current)
+
+    def save_setting(self, key: str, value: object) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        self.run_db(lambda: profile.set_setting(key, value), lambda _: self.load_settings_values())
+
+    def enter_settings_category(self, name: str) -> None:
+        """OK on a category moves focus into its pane."""
+        self.settings_hub.show(name)
+        rows = self.settings_hub.rows.get(name, [])
+        if rows:
+            rows[0].grab_focus()
+
+    def clear_image_cache(self, anchor: Gtk.Widget) -> None:
+        self.confirm(anchor, "Clear downloaded images from the cache?", "Clear",
                      self.remove_cached_images)
 
     def remove_cached_images(self) -> None:
         self.close_popover()
         self.run_db(self.images.clear, lambda _: self.notify("Image cache cleared."))
-
-    def open_player_settings(self, selected: int = 0) -> None:
-        profile = self.active_profile
-        if profile is None:
-            return
-        anchor = self.cards["Settings"][3]
-
-        def load() -> tuple[str, str, float, bool, bool]:
-            return (str(profile.get_setting("alang", "") or ""),
-                    str(profile.get_setting("slang", "") or ""),
-                    subtitle_scale(profile), bool(profile.get_setting("next_episode", True)),
-                    profile.get_setting("hwdec", "auto") != "off")
-
-        def show(values: tuple[str, str, float, bool, bool]) -> None:
-            if self.section() != "Settings" or self.active_profile is not profile:
-                return
-
-            def save(key: str, value: object, index: int) -> None:
-                def saved(_: None) -> None:
-                    if self.popover is current and self.section() == "Settings":
-                        self.close_popover()
-                        self.open_player_settings(index)
-
-                current = self.popover
-                self.run_db(lambda: profile.set_setting(key, value), saved)
-
-            def edit(key: str, value: str, index: int) -> None:
-                self.close_popover()
-                body, focus = name_editor(value, lambda text: save(key, text.strip(), index),
-                                          placeholder="Language codes (eng, spa)", comma=True)
-                self.show_popover(anchor, body, focus)
-
-            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            alang, slang, scale, enabled, hardware = values
-            sizes = list(SUBTITLE_SIZES)
-            next_size = sizes[(sizes.index(scale) + 1) % len(sizes)]
-            state = "On" if enabled else "Off"
-            buttons = [
-                self.button(f"Audio languages · {alang or 'Default'}",
-                            lambda: edit("alang", alang, 0)),
-                self.button(f"Subtitle languages · {slang or 'Default'}",
-                            lambda: edit("slang", slang, 1)),
-                self.button(f"Subtitle size · {SUBTITLE_SIZES[scale]}",
-                            lambda: save("sub_scale", next_size, 2)),
-                self.button(f"Next-episode autoplay · {state}",
-                            lambda: save("next_episode", not enabled, 3)),
-                self.button(f"Hardware decoding · {'Auto' if hardware else 'Off'}",
-                            lambda: save("hwdec", "off" if hardware else "auto", 4)),
-            ]
-            for button in buttons:
-                body.append(button)
-            self.show_popover(anchor, body, buttons[selected])
-
-        self.run_db(load, show)
 
     def open_addons(self) -> None:
         self.open_section("Addons")
@@ -1543,16 +1541,16 @@ class CinemaWindow(Adw.ApplicationWindow):
         body.append(self.button(label, action))
         self.show_popover(anchor, body, cancel)
 
-    def backup(self) -> None:
-        self.confirm(self.cards["Settings"][1], "Save a backup of all profiles to the backup file?",
+    def backup(self, anchor: Gtk.Widget) -> None:
+        self.confirm(anchor, "Save a backup of all profiles to the backup file?",
                      "Back up", self.save_backup)
 
     def save_backup(self) -> None:
         self.close_popover()
         self.run_db(self.database.backup, lambda _: self.toast.add_toast(Adw.Toast.new("Backup saved")))
 
-    def confirm_restore(self) -> None:
-        self.confirm(self.cards["Settings"][2], "Replace all current profiles and data with the backup?",
+    def confirm_restore(self, anchor: Gtk.Widget) -> None:
+        self.confirm(anchor, "Replace all current profiles and data with the backup?",
                      "Restore", self.restore_backup)
 
     def restore_backup(self) -> None:
@@ -1569,8 +1567,11 @@ class CinemaWindow(Adw.ApplicationWindow):
         if (focus is not None and page is not None and self.popover is None
                 and focus.is_ancestor(page)):
             self.last_focus[self.section()] = focus
-            if self.section() == "Settings" and focus in self.cards.get("Settings", []):
-                self.settings_stack.set_visible_child_name(focus.get_label())
+            reveal_focus(focus)
+            if self.section() == "Settings":
+                category = self.settings_hub.category_of(focus)
+                if category is not None:
+                    self.settings_hub.show(category)
             if self.section() == "Home" and self.home is not None:
                 self.home.follow_focus(focus)
                 if isinstance(focus, PosterCard):
@@ -1592,6 +1593,9 @@ class CinemaWindow(Adw.ApplicationWindow):
     def on_page(self, *_args: object) -> None:
         self.reset_exit()
         section = self.section()
+        page = self.nav.get_visible_page()
+        if page is not None and page.get_child() is not None and section != "Playback":
+            restart_animation(page.get_child(), "page-enter")
         if section != "Trakt":
             self.trakt.cancel_sign_in()
         if section != "Playback" and self.playback is not None:
@@ -1622,6 +1626,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.library.load()
         if section == "Discover" and self.discover is not None:
             self.discover.load()
+        if section == "Settings":
+            self.load_settings_values()
         if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams"):
             self.set_tint(None)
         self.restore_focus()
@@ -1723,6 +1729,32 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         self.submit_browse(profile, current, status, show, self.notify)
 
+    def move_settings_focus(self, focus: Gtk.Widget | None, direction: str) -> bool:
+        """Categories on the left, the current category's rows on the right."""
+        hub = self.settings_hub
+        categories = [button for button in hub.categories if button.get_visible()]
+        category = hub.category_of(focus)
+        pane = hub.pane_of(focus)
+        if category is not None:
+            if direction in ("up", "down"):
+                categories[next_index(categories.index(focus), direction, len(categories))
+                           ].grab_focus()
+            elif direction == "right":
+                rows = hub.rows.get(category, [])
+                if rows:
+                    rows[0].grab_focus()
+            else:
+                self.rail_button("Settings").grab_focus()
+        elif pane is not None:
+            rows = hub.rows[pane]
+            if direction in ("up", "down"):
+                rows[next_index(rows.index(focus), direction, len(rows))].grab_focus()
+            elif direction == "left":
+                hub.category_buttons[pane].grab_focus()
+        else:
+            self.restore_focus()
+        return True
+
     def rail_button(self, section: str) -> Gtk.Button:
         """The rail entry for a page; pages without one (Addons, hidden Discover) use Home."""
         button = self.rail.buttons.get(section)
@@ -1772,6 +1804,12 @@ class CinemaWindow(Adw.ApplicationWindow):
         return False
 
     def handle_back(self) -> None:
+        if self.section() == "Settings" and self.popover is None and self.dialog is None:
+            pane = self.settings_hub.pane_of(self.page_focus())
+            if pane is not None:
+                self.reset_exit()
+                self.settings_hub.category_buttons[pane].grab_focus()
+                return
         if (self.playback is not None and self.popover is None and self.dialog is None
                 and self.playback.hide_hud()):
             self.reset_exit()
@@ -1844,6 +1882,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                 elif direction in ("up", "down"):
                     rail[next_index(rail.index(focus), direction, len(rail))].grab_focus()
                 return True
+            if section == "Settings":
+                return self.move_settings_focus(focus, direction)
             if section in ("Home", "Details", "Search", "Library", "Discover", "Streams", "Addons"):
                 return self.move_browse_focus(section, focus, direction)
             cards = self.cards.get(section, [])
@@ -1855,7 +1895,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             elif direction == "left" and section in ("Settings", "Addons"):
                 self.rail_button(section).grab_focus()
                 return True
-            elif section in ("Settings", "Addons", "Appearance", "Home rows", "Subtitles"):
+            elif section in ("Addons", "Home rows", "Subtitles"):
                 target = next_index(index, direction, len(cards)) if direction in ("up", "down") else index
             else:
                 target = next_index(index, direction, len(cards)) if direction in ("left", "right") else index

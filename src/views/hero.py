@@ -9,7 +9,7 @@ from gi.repository import GLib, Gtk, Pango
 from .. import layout
 from ..addons import Json
 from ..images import ImageLoader
-from .common import label, string, title
+from .common import label, restart_animation, string, title
 
 PREVIEW_DELAY_MS = 350
 # Below this window height the hero would push the first rows off screen.
@@ -164,6 +164,7 @@ class Hero(Gtk.Box):
         self.synopsis.set_label(string(meta.get("description")))
         self.synopsis.set_visible(bool(self.synopsis.get_label()))
         self.show_art(artwork(meta))
+        restart_animation(self, "hero-enter")
         if logo:
             size = layout.current
             self.images.show(self.logo, logo, size.px(size.logo_width) * 2,

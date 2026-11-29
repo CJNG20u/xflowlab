@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.9.0
+Version:        1.10.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.10.0-1
+- Settings redesign (categories + inline rows), smooth scrolling, page and hero fades, sliding rail.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.9.0-1
 - Addons page redesign: header actions, one panel, per-addon Edit/Disable/Delete/Up/Down.
 

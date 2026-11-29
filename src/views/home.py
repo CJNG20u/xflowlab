@@ -13,7 +13,7 @@ from ..images import ImageLoader
 from ..trakt import cached_snapshot, merge_progress
 from .. import layout
 from .common import (
-    Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, string,
+    Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, scroll_to, string,
 )
 from .hero import MIN_WINDOW_HEIGHT, Hero
 
@@ -147,10 +147,7 @@ class HomeView(Gtk.Box):
         ok, bounds = box.compute_bounds(self.body)
         if not ok:
             return
-        adjustment = self.scroll.get_vadjustment()
-        top = max(adjustment.get_lower(), bounds.get_y())
-        limit = max(adjustment.get_lower(), adjustment.get_upper() - adjustment.get_page_size())
-        adjustment.set_value(min(top, limit))
+        scroll_to(self.scroll.get_vadjustment(), bounds.get_y(), self.scroll)
 
     def make_row(self, name: str, parent: Gtk.Box, key: str = "",
                  after: Gtk.Widget | None = None) -> Row:

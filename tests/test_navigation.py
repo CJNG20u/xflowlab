@@ -232,7 +232,13 @@ def test_window(tmp_path, monkeypatch):
     assert window.section() == "Home"
     assert window.active_profile.profile_id == profiles[-1].id
     window.open_section("Settings")
-    window.handle_action(Action.OK_SHORT)
+    hub = window.settings_hub
+    categories = hub.category_buttons
+    assert window.get_focus() == categories["Profiles"]
+    assert hub.stack.get_visible_child_name() == "Profiles"
+    window.handle_action(Action.OK_SHORT)  # OK on a category enters its pane
+    assert window.get_focus() == hub.rows["Profiles"][0]
+    window.handle_action(Action.OK_SHORT)  # Manage profiles
     assert window.section() == "Profiles"
     window.handle_action(Action.OK_SHORT)
     window.handle_action(Action.OK_SHORT)  # type A on the on-screen keyboard
@@ -240,36 +246,45 @@ def test_window(tmp_path, monkeypatch):
     assert popover.get_child().get_first_child().get_text() == "A"
     window.handle_action(Action.BACK)
     assert not popover.get_visible()
-
-    window.open_section("Settings")
-    settings = {button.get_label(): button for button in window.cards["Settings"]}
-    settings["Player"].grab_focus()
-    window.handle_action(Action.OK_SHORT)
-    wait_for(lambda: window.popover is not None)
-    window.handle_action(Action.DPAD_DOWN)
-    window.handle_action(Action.DPAD_DOWN)
-    assert window.page_focus().get_label() == "Subtitle size · Default"
-    window.handle_action(Action.OK_SHORT)
-    wait_for(lambda: window.popover is not None
-             and window.page_focus() is not None
-             and window.page_focus().get_label() == "Subtitle size · Large")
-    assert window.active_profile.get_setting("sub_scale") == 1.25
     window.handle_action(Action.BACK)
-    assert window.page_focus() == settings["Player"]
+    assert window.section() == "Settings"
+    assert window.get_focus() == hub.rows["Profiles"][0]
+    window.handle_action(Action.BACK)  # Back from a row returns to its category
+    assert window.get_focus() == categories["Profiles"]
 
-    settings["Appearance"].grab_focus()
-    window.handle_action(Action.OK_SHORT)
-    assert window.section() == "Appearance"
-    assert not window.rail.get_visible()
+    # The right pane follows the focused category; Right enters it, Left returns.
     window.handle_action(Action.DPAD_DOWN)
-    window.handle_action(Action.OK_SHORT)
+    assert window.get_focus() == categories["Appearance"]
+    assert hub.stack.get_visible_child_name() == "Appearance"
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus() == hub.rows["Appearance"][0]
+    window.handle_action(Action.OK_SHORT)  # Theme: Cinema -> Cobalt
     wait_for(lambda: window.appearance.theme == "Cobalt")
     assert window.active_profile.get_setting("appearance")["theme"] == "Cobalt"
-    assert window.get_focus() == window.cards["Appearance"][1]
-    window.handle_action(Action.BACK)
-    assert window.get_focus() == settings["Appearance"]
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.OK_SHORT)  # OLED black switch
+    wait_for(lambda: window.appearance.oled and window.get_focus() == hub.rows["Appearance"][2])
+    window.handle_action(Action.DPAD_LEFT)
+    assert window.get_focus() == categories["Appearance"]
 
-    settings["Home rows"].grab_focus()
+    categories["Playback"].grab_focus()
+    window.handle_action(Action.DPAD_RIGHT)
+    wait_for(lambda: window.settings_values.get("next_episode") is True)
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.OK_SHORT)  # Next-episode autoplay off
+    wait_for(lambda: window.active_profile.get_setting("next_episode") is False
+             and window.settings_values.get("next_episode") is False)
+    assert window.get_focus() == hub.rows["Playback"][2]
+
+    categories["Subtitles"].grab_focus()
+    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.OK_SHORT)  # Size: Default -> Large
+    wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25)
+
+    categories["Home"].grab_focus()
+    window.handle_action(Action.DPAD_RIGHT)
     window.handle_action(Action.OK_SHORT)
     assert window.section() == "Home rows"
     wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Shown")
@@ -279,14 +294,16 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Hidden")
     assert window.active_profile.get_setting("home_rows")["hidden"] == ["continue"]
     window.handle_action(Action.BACK)
-    assert window.page_focus() == settings["Home rows"]
+    assert window.page_focus() == hub.rows["Home"][0]
 
-    settings["Subtitles"].grab_focus()
-    assert window.settings_stack.get_visible_child_name() == "Subtitles"
-    window.handle_action(Action.OK_SHORT)
+    categories["Subtitles"].grab_focus()
+    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.OK_SHORT)  # Style and preview
     assert window.section() == "Subtitles"
     wait_for(lambda: len(window.cards["Subtitles"]) > 2
              and window.cards["Subtitles"][2].get_label() == "Bold · Off")
+    assert window.cards["Subtitles"][0].get_label() == "Size · Large"
     window.handle_action(Action.DPAD_DOWN)
     window.handle_action(Action.DPAD_DOWN)
     window.handle_action(Action.OK_SHORT)
@@ -296,23 +313,19 @@ def test_window(tmp_path, monkeypatch):
     css = window.subtitle_css.to_string()
     assert "font-weight: bold" in css or "font-weight: 700" in css
     window.handle_action(Action.BACK)
-    assert window.page_focus() == settings["Subtitles"]
+    assert window.page_focus() == hub.rows["Subtitles"][1]
 
-    settings["About"].grab_focus()
-    window.handle_action(Action.OK_SHORT)
-    info = window.pages["About"].get_child().get_first_child().get_next_sibling()
-    wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.9.0" in info.get_label()
-    assert "Build commit" in info.get_label()
-    assert "xcinemalab.log" in info.get_label()
-    window.handle_action(Action.BACK)
-    assert window.page_focus() == settings["About"]
+    categories["About"].grab_focus()
+    assert hub.stack.get_visible_child_name() == "About"
+    assert hub.rows["About"] == []  # information only, nothing to focus
+    wait_for(lambda: window.settings_values.get("commit"))
 
     window.images.directory = tmp_path / "images"
     window.images.directory.mkdir()
     cache_file = window.images.directory / "poster.img"
     cache_file.touch()
-    settings["Clear image cache"].grab_focus()
+    categories["Advanced"].grab_focus()
+    window.handle_action(Action.DPAD_RIGHT)
     window.handle_action(Action.OK_SHORT)
     assert window.page_focus().get_label() == "Cancel"
     window.handle_action(Action.DPAD_DOWN)
@@ -327,7 +340,9 @@ def test_window(tmp_path, monkeypatch):
 
     monkeypatch.setattr(window.addon_client, "fetch_manifest", manifest)
     window.open_section("Settings")
-    settings["Addons"].emit("clicked")
+    categories["Addons"].grab_focus()
+    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.OK_SHORT)  # Manage addons
 
     def wait_for_addons(count):
         deadline = time.monotonic() + 5
@@ -385,6 +400,9 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.DPAD_RIGHT)
     window.handle_action(Action.BACK)
     assert window.section() == "Settings"
+    assert window.get_focus() == hub.rows["Addons"][0]
+    window.handle_action(Action.BACK)  # row -> category
+    assert window.get_focus() == categories["Addons"]
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     window.close()

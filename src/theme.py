@@ -84,8 +84,17 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
     def px(value: float) -> str:
         return f"{max(1, round(value * scale))}px"
 
-    motion = "" if appearance.reduce_motion else """
-        button { transition: transform 180ms ease-out, outline-color 180ms ease-out; }
+    rise = px(16)
+    keyframes = "" if appearance.reduce_motion else f"""
+        @keyframes page-enter {{ from {{ opacity: 0; transform: translateY({rise}); }}
+                                to {{ opacity: 1; transform: none; }} }}
+        @keyframes hero-enter {{ from {{ opacity: 0.25; }} to {{ opacity: 1; }} }}
+        .page-enter {{ animation: page-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }}
+        .hero-enter {{ animation: hero-enter 260ms ease-out; }}
+    """
+    motion = "" if appearance.reduce_motion else keyframes + """
+        button { transition: transform 180ms ease-out, outline-color 180ms ease-out,
+                             background-color 160ms ease-out, color 160ms ease-out; }
         button.poster:focus { transform: scale(1.04); }
         button:focus { transform: scale(1.02); }
         .side-rail button:focus { transform: none; }
@@ -195,6 +204,39 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         .see-all-card label {{ font-size: {px(22)}; font-weight: bold; }}
 
         button.pill {{ border-radius: {px(8)}; padding: {px(8)} {px(18)}; }}
+
+        /* Settings: grouped categories on the left, rows in a card on the right. */
+        .settings-hub {{ padding-top: {px(12)}; }}
+        button.category-item {{ border-radius: {px(26)}; padding: {px(16)} {px(22)};
+                                background-color: alpha(@card, 0.9);
+                                color: alpha(@text_primary, 0.8); }}
+        button.category-item label {{ font-size: {px(22)}; }}
+        button.category-item.selected {{ background-color: alpha(@text_primary, 0.10);
+                                         color: @text_primary; }}
+        button.category-item:focus {{ background-color: alpha(@text_primary, 0.12);
+                                      color: @text_primary; outline-offset: 0; }}
+        .chevron {{ font-size: {px(26)}; color: @text_secondary; }}
+        .settings-separator {{ background-color: alpha(@text_primary, 0.08);
+                               margin: {px(4)} {px(20)}; min-height: 1px; }}
+        .pane-title {{ font-size: {px(40)}; }}
+        .pane-subtitle {{ font-size: {px(20)}; color: @text_secondary; }}
+        .pane-note {{ font-size: {px(18)}; color: @text_secondary; }}
+        .settings-card {{ background-color: alpha(@card, 0.9); border-radius: {px(24)};
+                          padding: {px(20)}; }}
+        button.setting-row, .setting-row.static {{
+            background-color: @background; border-radius: {px(26)};
+            padding: {px(18)} {px(26)};
+        }}
+        button.setting-row:focus {{ background-color: alpha(@text_primary, 0.06);
+                                    outline-offset: 0; }}
+        .row-name {{ font-size: {px(22)}; }}
+        .row-description {{ font-size: {px(16)}; color: @text_secondary; }}
+        .row-value {{ font-size: {px(20)}; color: @text_secondary; }}
+        .toggle {{ min-width: {px(58)}; min-height: {px(32)}; border-radius: {px(16)};
+                   padding: {px(4)}; background-color: alpha(@text_primary, 0.22); }}
+        .toggle.on {{ background-color: @accent; }}
+        .toggle .knob {{ min-width: {px(24)}; min-height: {px(24)}; border-radius: {px(12)};
+                         background-color: #FFFFFF; }}
 
         /* Addons page: compact outlined buttons, one panel with hairline-separated rows. */
         button.small-button {{ font-size: {px(18)}; font-weight: bold; padding: {px(7)} {px(16)};

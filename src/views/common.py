@@ -4,10 +4,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import gi
+
 from .. import layout
 from ..addons import Json
 from ..images import ImageLoader
-from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 
 Job = Callable[[Callable, Callable, Callable[[str], None]], None]
@@ -47,6 +51,59 @@ def picture(width: int, height: int, *, cover: bool = True) -> Gtk.Picture:
     return widget
 
 
+_running: dict[int, Adw.TimedAnimation] = {}
+
+
+def animate(widget: Gtk.Widget, start: float, end: float, apply: Callable[[float], None], *,
+            duration: int = layout.SCROLL_MS, key: object = None) -> None:
+    """Ease ``apply`` from ``start`` to ``end`` (ease-out cubic); instant with Reduce motion.
+
+    A new animation for the same ``key`` replaces the running one, so holding a direction key
+    keeps gliding instead of queueing jumps.
+    """
+    ident = id(key if key is not None else widget)
+    previous = _running.pop(ident, None)
+    if previous is not None:
+        previous.pause()
+    if not layout.animations or abs(end - start) < 1 or not widget.get_mapped():
+        apply(end)
+        return
+    target = Adw.CallbackAnimationTarget.new(apply)
+    animation = Adw.TimedAnimation.new(widget, start, end, duration, target)
+    animation.set_easing(Adw.Easing.EASE_OUT_CUBIC)
+    animation.connect("done", lambda *_: _running.pop(ident, None))
+    _running[ident] = animation
+    animation.play()
+
+
+def scroll_to(adjustment: Gtk.Adjustment, value: float, widget: Gtk.Widget) -> None:
+    limit = max(adjustment.get_lower(), adjustment.get_upper() - adjustment.get_page_size())
+    value = max(adjustment.get_lower(), min(value, limit))
+    animate(widget, adjustment.get_value(), value, adjustment.set_value, key=adjustment)
+
+
+def restart_animation(widget: Gtk.Widget, css_class: str) -> None:
+    """Replay a CSS keyframe animation (page / hero fade-in) by re-adding its class."""
+    if not layout.animations:
+        return
+    widget.remove_css_class(css_class)
+
+    def add() -> bool:
+        widget.add_css_class(css_class)
+        return GLib.SOURCE_REMOVE
+
+    GLib.idle_add(add)
+
+
+def reveal_focus(widget: Gtk.Widget) -> None:
+    """Glide every scrolling container around ``widget`` so it is fully visible."""
+    parent = widget.get_parent()
+    while parent is not None:
+        if isinstance(parent, ScrollBody) and parent.follow_focus:
+            parent.reveal(widget)
+        parent = parent.get_parent()
+
+
 class ScrollBody(Gtk.ScrolledWindow):
     """Scroll focused controls into view and schedule work as widgets become visible."""
 
@@ -59,10 +116,33 @@ class ScrollBody(Gtk.ScrolledWindow):
             hscrollbar_policy=Gtk.PolicyType.EXTERNAL if horizontal else Gtk.PolicyType.NEVER,
             vscrollbar_policy=Gtk.PolicyType.NEVER if horizontal else Gtk.PolicyType.EXTERNAL,
         )
-        self.viewport = Gtk.Viewport(child=body, scroll_to_focus=follow_focus)
+        # Focus scrolling is done by reveal() (smooth), not by the viewport's instant jump.
+        self.viewport = Gtk.Viewport(child=body, scroll_to_focus=False)
+        self.follow_focus = follow_focus
+        self.horizontal = horizontal
+        self.body = body
         self.set_child(self.viewport)
         self._pending: list[tuple[Gtk.Widget, Callable[[], None]]] = []
         self._checked_at = 0
+
+    def reveal(self, widget: Gtk.Widget) -> None:
+        """Scroll (smoothly) just enough that ``widget`` and some room around it are visible."""
+        ok, bounds = widget.compute_bounds(self.body)
+        if not ok:
+            return
+        size = layout.current
+        margin = size.px(size.focus_pad) * 2
+        if self.horizontal:
+            adjustment = self.get_hadjustment()
+            start, length = bounds.get_x(), bounds.get_width()
+        else:
+            adjustment = self.get_vadjustment()
+            start, length = bounds.get_y(), bounds.get_height()
+        value, page = adjustment.get_value(), adjustment.get_page_size()
+        if start - margin < value:
+            scroll_to(adjustment, start - margin, self)
+        elif start + length + margin > value + page:
+            scroll_to(adjustment, start + length + margin - page, self)
 
     def when_visible(self, widget: Gtk.Widget, callback: Callable[[], None]) -> None:
         if not self._pending:

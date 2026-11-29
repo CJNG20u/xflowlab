@@ -10,6 +10,7 @@ from collections.abc import Callable
 from gi.repository import Gtk
 
 from .. import layout
+from .common import animate
 
 # Root pages: the rail shows on these, Back from any of them (except Home) returns Home.
 ROOT_PAGES = ("Home", "Discover", "Search", "Library", "Addons", "Settings")
@@ -31,6 +32,7 @@ class SideRail(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(size.rail_spacing),
                          valign=Gtk.Align.FILL, halign=Gtk.Align.START)
         self.add_css_class("side-rail")
+        self.set_overflow(Gtk.Overflow.HIDDEN)
         self.group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
                              spacing=size.px(size.rail_spacing), valign=Gtk.Align.CENTER,
                              vexpand=True, margin_start=size.px(20))
@@ -63,9 +65,16 @@ class SideRail(Gtk.Box):
             return
         self.expanded = expanded
         size = layout.current
-        self.set_size_request(size.px(size.rail_expanded if expanded else size.rail_width), -1)
+        target = size.px(size.rail_expanded if expanded else size.rail_width)
+        start = self.get_size_request()[0]
+        if start <= 0:
+            start = target
+        # Labels appear at once when opening (clipped while the strip slides out) and go away
+        # at once when closing, so text never wraps mid-animation.
         for label in self.labels:
             label.set_visible(expanded)
+        animate(self, start, target, lambda width: self.set_size_request(round(width), -1),
+                duration=layout.SLIDE_MS)
         if expanded:
             self.add_css_class("expanded")
         else:

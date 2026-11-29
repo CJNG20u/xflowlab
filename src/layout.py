@@ -54,6 +54,10 @@ class Layout:
 
 # Updated by the window from the real surface size before pages are built.
 current = Layout()
+# False with Appearance → Reduce motion: scrolling jumps and nothing fades or slides.
+animations = True
+SCROLL_MS = 240
+SLIDE_MS = 180
 
 
 def set_scale(factor: float) -> Layout:

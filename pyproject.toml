@@ -1,6 +1,6 @@
 [project]
 name = "xcinemalab"
-version = "1.9.0"
+version = "1.10.0"
 requires-python = ">=3.10"
 dependencies = ["requests"]
 

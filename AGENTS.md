@@ -72,6 +72,7 @@ src/
     trakt.py            Trakt Settings, device QR code and background sync
     profiles.py         Profile picker
     rail.py             Focus-driven navigation for root pages
+    settings_hub.py     Two-pane Settings: categories and rows
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
 xcinemalab.spec
@@ -140,8 +141,17 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   addon filter chips ("All (n)", one per answering addon) above stream cards. Cards show badges
   from `src/stream_badges.py`; order is addon order, then resolution, then the addon's order.
   The last chosen chip is remembered per profile (`stream_chip`).
-- Settings is two columns: the category list on the left, and on the right a panel describing
-  the focused category that crossfades (150 ms, none with Reduce motion). OK opens the category.
+- **Settings** (`views/settings_hub.py`): grouped rounded categories with icon and › on the
+  left (Profiles, Appearance, Home | Playback, Subtitles | Addons, Integrations | Backup,
+  Advanced, About). The right pane follows the focused category: title, subtitle and a card of
+  rows (title, description, and a value, an on/off switch, or ›). Right/OK enters the pane,
+  Left/Back returns to the category. Quick settings change in place; Profiles, Home rows,
+  subtitle style, Addons and Trakt open their own pages.
+- **Addons** page: header with count and Refresh / Delete all / Add Addon, then one panel with a
+  row per addon (status dot, name, link, Edit / Disable / Delete / Up / Down); D-pad grid.
+- **Motion:** focus scrolling glides (`common.animate`/`scroll_to`/`reveal_focus`, ease-out
+  240 ms; viewports never jump), pages fade/rise in (240 ms), hero text fades when the title
+  changes, the backdrop crossfades and the rail slides open. Reduce motion turns all of it off.
 - Settings → Subtitles: size (50–200 %, shared with Player → Subtitle size), position, bold,
   text/background/outline colors, background opacity and styled (ASS) subtitles, with a live
   preview. Stored as `subtitle_style` (`src/subtitles.py`) and passed to mpv `sub-*` options at
