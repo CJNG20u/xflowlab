@@ -11,7 +11,10 @@ from ..db import Addon, ProfileData, Progress
 from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
 from ..trakt import cached_snapshot, merge_progress
-from .common import Job, PosterCard, Row, ScrollBody, WideCard, label, make_row, string
+from .. import layout
+from .common import (
+    Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, string,
+)
 from .hero import MIN_WINDOW_HEIGHT, Hero
 
 
@@ -28,12 +31,18 @@ def continue_items(progress: Iterable[Progress]) -> list[Progress]:
 
 
 def row_title(catalog: Json, addon_name: str) -> str:
-    """"Popular Movies" rather than "Popular · Cinemeta"; other addons keep their name."""
+    """"Popular - Movie" rather than "Popular · Cinemeta"; other addons keep their name."""
     name = string(catalog.get("name")) or catalog["id"]
-    kind = {"movie": "Movies", "series": "Series"}.get(catalog["type"], catalog["type"].title())
+    kind = {"movie": "Movie", "series": "Series"}.get(catalog["type"], catalog["type"].title())
     if kind.lower() not in name.lower():
-        name = f"{name} {kind}"
+        name = f"{name} - {kind}"
     return name if addon_name == "Cinemeta" else f"{name} · {addon_name}"
+
+
+def row_height() -> int:
+    """Height a poster row needs before its posters arrive (keeps the page from jumping)."""
+    size = layout.current
+    return size.px(size.poster_height + 2 * size.focus_pad + 44)
 
 
 def catalog_rows(addons: list[Addon]) -> list[tuple[str, str, Addon, Json]]:
@@ -70,8 +79,10 @@ class HomeView(Gtk.Box):
     def __init__(self, profile: ProfileData, client: AddonClient, images: ImageLoader,
                  submit: Job, open_details: Callable[[PosterCard], None],
                  focus_ready: Callable[[], None], *, trakt_configured: bool = False,
-                 show_art: Callable[[str], None] = lambda _url: None) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+                 show_art: Callable[[str], None] = lambda _url: None,
+                 see_all: Callable[[Addon, Json], None] | None = None) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.see_all = see_all
         self.profile = profile
         self.client = client
         self.images = images
@@ -83,11 +94,17 @@ class HomeView(Gtk.Box):
         self.layout = RowLayout()
         self.heading = label("Home", "section-title")
         self.append(self.heading)
+        # The hero region is a fixed-height box (upper half of the screen) holding the text;
+        # the rows scroll underneath it. The artwork itself is drawn by the window stage.
+        self.hero_region = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=False)
         self.hero = Hero(images, show_art)
-        self.hero.set_visible(False)
-        self.append(self.hero)
-        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
-        self.scroll = ScrollBody(self.body)
+        self.hero_region.append(self.hero)
+        self.append(self.hero_region)
+        size = layout.current
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                            spacing=size.px(size.row_spacing) - 2 * size.px(size.focus_pad))
+        # Vertical scrolling is driven by focus (the focused row moves to the top), not by GTK.
+        self.scroll = ScrollBody(self.body, follow_focus=False)
         self.append(self.scroll)
         self.continue_row = self.make_row("Continue Watching", self.body, CONTINUE)
         self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
@@ -102,14 +119,38 @@ class HomeView(Gtk.Box):
         """Show the hero only when the screen is tall enough to keep rows visible below it."""
         self.window_height = height
         shown = height >= MIN_WINDOW_HEIGHT and bool(self.hero.current)
-        self.hero.set_visible(shown)
-        self.hero.set_height(round(height * 0.48) if shown else 0)
+        size = layout.current
+        self.hero_region.set_visible(shown)
+        self.hero_region.set_size_request(-1, round(height * size.hero_fraction) if shown else -1)
+        self.hero.set_margin_top(round(height * size.hero_top))
         self.heading.set_visible(not shown)
 
     def preview(self, meta: Json, *, immediate: bool = False) -> None:
         self.hero.preview(meta, immediate=immediate)
-        if not self.hero.get_visible():
+        if not self.hero_region.get_visible():
             self.set_window_height(self.window_height)
+
+    def row_of(self, widget: Gtk.Widget) -> Gtk.Widget | None:
+        """The row box (direct child of the body) that contains ``widget``."""
+        while widget is not None and widget.get_parent() is not self.body:
+            widget = widget.get_parent()
+        return widget
+
+    def follow_focus(self, widget: Gtk.Widget) -> None:
+        """Scroll so the focused card's row sits at the top of the rows area (heading visible).
+
+        Horizontal scrolling inside the row is left to its viewport (scroll-to-focus).
+        """
+        box = self.row_of(widget)
+        if box is None:
+            return
+        ok, bounds = box.compute_bounds(self.body)
+        if not ok:
+            return
+        adjustment = self.scroll.get_vadjustment()
+        top = max(adjustment.get_lower(), bounds.get_y())
+        limit = max(adjustment.get_lower(), adjustment.get_upper() - adjustment.get_page_size())
+        adjustment.set_value(min(top, limit))
 
     def make_row(self, name: str, parent: Gtk.Box, key: str = "",
                  after: Gtk.Widget | None = None) -> Row:
@@ -211,7 +252,7 @@ class HomeView(Gtk.Box):
         row = self.make_row(row_title(catalog, addon_name), self.body,
                             catalog_key(addon.url, catalog["type"], catalog["id"]))
         self.body.reorder_child_after(row.box, after)
-        row.box.set_size_request(-1, 280)
+        row.box.set_size_request(-1, row_height())
         pending = Gtk.Button(label="Load catalog")
         pending.set_valign(Gtk.Align.START)
         row.append(pending)
@@ -229,7 +270,7 @@ class HomeView(Gtk.Box):
         if not row.buttons:
             row.append(Gtk.Button(label="Loading catalog…"))
         waiting = row.buttons[0]
-        row.box.set_size_request(-1, 280)
+        row.box.set_size_request(-1, row_height())
         waiting.set_label("Loading catalog…")
         row.loading("")
 
@@ -260,6 +301,7 @@ class HomeView(Gtk.Box):
                 for _ in range(8):
                     meta = next(items, None)
                     if meta is None:
+                        self.add_see_all(row, addon, catalog)
                         return GLib.SOURCE_REMOVE
                     self.poster(row, meta)
                 return GLib.SOURCE_CONTINUE
@@ -285,6 +327,14 @@ class HomeView(Gtk.Box):
         self.submit(lambda: self.client.catalog(addon.url, catalog["type"], catalog["id"],
                                                 refresh=refresh),
                     loaded, failed)
+
+    def add_see_all(self, row: Row, addon: Addon, catalog: Json) -> None:
+        if self.see_all is None:
+            return
+        card = SeeAllCard()
+        card.connect("clicked", lambda _: self.see_all(addon, catalog))
+        row.append(card)
+        self.focus_ready()
 
     def update_continue(self, addons: list[Addon], progress: list[Progress]) -> None:
         row = self.continue_row

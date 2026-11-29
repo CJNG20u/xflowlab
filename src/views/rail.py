@@ -1,34 +1,48 @@
-"""Focus-driven navigation rail for top-level destinations."""
+"""Minimal icon sidebar for the root pages, drawn over the content.
+
+Collapsed it is a narrow strip of monochrome icons, vertically centred. When it holds focus it
+widens and shows labels on top of a fade, without moving the content underneath.
+"""
 from __future__ import annotations
 
 from collections.abc import Callable
 
 from gi.repository import Gtk
 
-DESTINATIONS = {
+from .. import layout
+
+# Root pages: the rail shows on these, Back from any of them (except Home) returns Home.
+ROOT_PAGES = ("Home", "Discover", "Search", "Library", "Addons", "Settings")
+# Rail entries in display order. Discover is optional (Appearance), Addons lives in Settings.
+RAIL_ITEMS = {
     "Home": "go-home-symbolic",
-    "Discover": "find-location-symbolic",
     "Search": "system-search-symbolic",
     "Library": "user-bookmarks-symbolic",
-    "Addons": "application-x-addon-symbolic",
+    "Discover": "view-grid-symbolic",
     "Settings": "emblem-system-symbolic",
 }
+# Kept for callers that iterate the root pages.
+DESTINATIONS = ROOT_PAGES
 
 
 class SideRail(Gtk.Box):
     def __init__(self, select: Callable[[str], None]) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        size = layout.current
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(size.rail_spacing),
+                         valign=Gtk.Align.FILL, halign=Gtk.Align.START)
         self.add_css_class("side-rail")
+        self.group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                             spacing=size.px(size.rail_spacing), valign=Gtk.Align.CENTER,
+                             vexpand=True, margin_start=size.px(20))
+        self.append(self.group)
         self.buttons: dict[str, Gtk.Button] = {}
         self.labels: list[Gtk.Label] = []
-        for name, icon in DESTINATIONS.items():
-            button = Gtk.Button()
+        for name, icon in RAIL_ITEMS.items():
+            button = Gtk.Button(halign=Gtk.Align.START)
             button.update_property([Gtk.AccessibleProperty.LABEL], [name])
-            button.set_tooltip_text(name)
-            body = Gtk.Box(spacing=14)
+            body = Gtk.Box(spacing=size.px(18))
             image = Gtk.Image.new_from_icon_name(icon)
-            image.set_pixel_size(28)
-            image.set_size_request(72, -1)
+            image.set_pixel_size(size.px(size.rail_icon))
             body.append(image)
             label = Gtk.Label(label=name, xalign=0)
             body.append(label)
@@ -36,17 +50,26 @@ class SideRail(Gtk.Box):
             button.connect("clicked", lambda _button, section=name: select(section))
             self.buttons[name] = button
             self.labels.append(label)
-            self.append(button)
+            self.group.append(button)
+        self.buttons["Discover"].set_visible(False)
         self.expanded: bool | None = None
         self.set_expanded(False)
+
+    def visible_buttons(self) -> list[Gtk.Button]:
+        return [button for button in self.buttons.values() if button.get_visible()]
 
     def set_expanded(self, expanded: bool) -> None:
         if self.expanded == expanded:
             return
         self.expanded = expanded
-        self.set_size_request(260 if expanded else 72, -1)
+        size = layout.current
+        self.set_size_request(size.px(size.rail_expanded if expanded else size.rail_width), -1)
         for label in self.labels:
             label.set_visible(expanded)
+        if expanded:
+            self.add_css_class("expanded")
+        else:
+            self.remove_css_class("expanded")
 
     def set_active(self, section: str) -> None:
         for name, button in self.buttons.items():

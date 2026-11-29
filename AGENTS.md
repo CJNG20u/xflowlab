@@ -94,27 +94,39 @@ tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + n
 
 ## Visual design
 
-- Themes define seven roles in `src/theme.py`: `background`, `card`, `accent`, `focus_ring`,
-  `focus_bg`, `text_primary`, and `text_secondary`. Use these roles through the single generated
-  GTK CSS provider. Keep interface color values in the theme module.
-- Cobalt is the default. Emerald, Sunset, and Mono are built in. Store the theme, optional
-  six-digit custom accent, and Reduce motion preference per profile.
-- Give focused buttons and posters a high-contrast 2–3 px ring and tinted fill. Focused buttons and
-  posters scale to 1.02× with a transition of at most 120 ms when Reduce motion is off.
-- Show the left rail on Home, Discover, Search, Library, Addons, and Settings. Use a 72 px
-  symbolic icon strip with the current destination accented. Left from the first content column
-  enters the rail, which expands to 260 px and reveals labels. Right restores content focus and
-  collapses the rail. Hide it on nested pages, including Details, Streams, and playback.
-- Home: the focused poster's backdrop is drawn full-bleed by the window "stage" (top-right,
-  72 % × 68 % of the screen, outside the safe area) and fades into the background on the left and
-  bottom; the rail and rows sit on top. The hero is text only (logo or title, year · runtime ·
-  genres, yellow IMDb badge, 3-line synopsis), updates 400 ms after focus rests, and is
-  display-only. It hides under 700 px window height. The rail is icons on the background (no panel).
-- Continue Watching uses 16:9 cards (backdrop, "Resume" badge, S/E code, title, progress bar) and
-  is hidden when empty. Catalog rows are titled "Popular Movies" (addon name only if not Cinemeta).
-- Dynamic background (Appearance, default on) tints the window from the focused artwork's
-  average color, computed off the main loop on a 24 px thumbnail, capped near-black (luminance
-  ≤ 20) and applied by redefining `@background` so the stage fade stays seamless.
+Reference: the Nuvio Android TV interface. It must feel like a TV app, not a desktop GTK window.
+
+- **Sizes:** every size comes from `src/layout.py` (designed at 1920×1080, scaled by
+  `layout.scale_for(width, height)`, 0.6–2.0, set from the monitor before widgets are built).
+  CSS sizes come from `themed_css(appearance, scale)`. Don't hard-code pixel sizes elsewhere.
+- **Colors:** themes define seven roles in `src/theme.py` (`background`, `card`, `accent`,
+  `focus_ring`, `focus_bg`, `text_primary`, `text_secondary`). Default "Cinema": #0B0B0B /
+  #141414 / coral accent #E0675A / #F5F5F5 / #A0A0A0. Cobalt, Emerald, Sunset and Mono remain.
+  **OLED black** (Appearance) forces #000000 page and #0A0A0A surfaces with any theme.
+  No background tint (the old dynamic background is retired), no scrollbars, no pill shapes.
+- **Focus:** cards get a thin rounded accent ring and scale 1.04 (transform only, so neighbours
+  never move; rows have `focus_pad` around them so nothing is clipped). Reduce motion turns off
+  scaling and the crossfades.
+- **Rail:** floats over the content (expanding never moves the rows): Home, Search, Library,
+  (Discover if enabled in Appearance), Settings. Monochrome ~30 px icons, vertically centred,
+  ~100 px wide; on focus it widens to ~280 px with labels over a fade. Selected page = bright
+  icon; focused item = ring. Shown on root pages only (Home, Discover, Search, Library, Addons,
+  Settings). Addons is reached from Settings.
+- **Home:** the window "stage" draws the focused title's backdrop full-bleed (top-right, 86 % ×
+  78 % of the screen) with left-to-right and bottom-to-top fades into the background; two
+  pictures crossfade and late images for an old title are dropped. The hero region is the upper
+  50 % of the screen; its text sits upper-left (13 % down): logo kept to its aspect ratio within
+  ~430×130 (title text fallback), "Movie · Drama · 2h 22m · 1994" + yellow IMDb badge and score,
+  3-line synopsis. It follows focus (350 ms debounce) and is display-only. Hidden under 700 px.
+- **Rows:** vertically scrolling list of horizontal carousels below the hero. The focused row
+  scrolls to the top of the rows area (heading stays visible, next row peeks in at the bottom);
+  inside a row the viewport keeps the focused card visible, and cards run off the right edge.
+  Every row remembers its last focused card (Up/Down return to it). Left from the first card
+  enters the rail; Right from the rail restores content focus.
+- **Cards:** Continue Watching = 16:9 (~340×191) with a thin progress line, title and S:E
+  underneath; hidden when empty. Catalog rows = 2:3 posters (~190×285), titled
+  "Popular - Movie" (addon name added if not Cinemeta), ending with a "See All ›" card that opens
+  the catalog in Discover.
 - Discover (rail item, can be hidden in Appearance) browses any catalog that needs no typed
   extra: type pills, catalog pills, genre pills from the catalog's `genre` options, and a grid
   paged with `skip` through a focusable "Load more" button.

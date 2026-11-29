@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .. import layout
 from ..addons import Json
 from ..images import ImageLoader
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
@@ -49,14 +50,16 @@ def picture(width: int, height: int, *, cover: bool = True) -> Gtk.Picture:
 class ScrollBody(Gtk.ScrolledWindow):
     """Scroll focused controls into view and schedule work as widgets become visible."""
 
-    def __init__(self, body: Gtk.Widget, *, horizontal: bool = False) -> None:
+    def __init__(self, body: Gtk.Widget, *, horizontal: bool = False,
+                 follow_focus: bool = True) -> None:
+        # EXTERNAL: scrollable by focus/code, but no scrollbar is ever drawn (TV, not desktop).
         super().__init__(
             hexpand=True,
             vexpand=not horizontal,
-            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC if horizontal else Gtk.PolicyType.NEVER,
-            vscrollbar_policy=Gtk.PolicyType.NEVER if horizontal else Gtk.PolicyType.AUTOMATIC,
+            hscrollbar_policy=Gtk.PolicyType.EXTERNAL if horizontal else Gtk.PolicyType.NEVER,
+            vscrollbar_policy=Gtk.PolicyType.NEVER if horizontal else Gtk.PolicyType.EXTERNAL,
         )
-        self.viewport = Gtk.Viewport(child=body, scroll_to_focus=True)
+        self.viewport = Gtk.Viewport(child=body, scroll_to_focus=follow_focus)
         self.set_child(self.viewport)
         self._pending: list[tuple[Gtk.Widget, Callable[[], None]]] = []
         self._checked_at = 0
@@ -102,7 +105,20 @@ class ScrollBody(Gtk.ScrolledWindow):
         return True
 
 
+def card_frame(width: int, height: int) -> tuple[Gtk.Overlay, Gtk.Picture]:
+    """Rounded, clipped artwork box of a fixed size; the picture never changes its size."""
+    frame = Gtk.Overlay(child=Gtk.Box(width_request=width, height_request=height),
+                        halign=Gtk.Align.START)
+    frame.add_css_class("card-art")
+    frame.set_overflow(Gtk.Overflow.HIDDEN)
+    art = picture(width, height)
+    frame.add_overlay(art)
+    return frame, art
+
+
 class PosterCard(Gtk.Button):
+    """Portrait 2:3 poster. The title shows only while the artwork is missing."""
+
     def __init__(self, meta: Json, images: ImageLoader, row: ScrollBody,
                  *, subtitle: str = "") -> None:
         super().__init__()
@@ -113,30 +129,49 @@ class PosterCard(Gtk.Button):
     def update(self, meta: Json, subtitle: str, images: ImageLoader, row: ScrollBody) -> None:
         self.meta = {**self.meta, **meta}
         meta = self.meta
+        size = layout.current
+        width, height = size.px(size.poster_width), size.px(size.poster_height)
         name = title(meta)
-        art = picture(140, 210)
+        frame, art = card_frame(width, height)
         fallback = label(name)
         fallback.set_justify(Gtk.Justification.CENTER)
         fallback.set_xalign(0.5)
         fallback.set_ellipsize(Pango.EllipsizeMode.END)
+        fallback.set_lines(3)
         fallback.set_max_width_chars(12)
-        frame = Gtk.Overlay(child=Gtk.Box(width_request=140, height_request=210))
-        frame.add_overlay(art)
         frame.add_overlay(fallback)
         art.connect("notify::paintable", lambda *_: fallback.set_visible(art.get_paintable() is None))
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"{name} {subtitle}".strip()])
         if subtitle:
-            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(8))
             body.append(frame)
-            caption = label(subtitle)
+            caption = label(subtitle, "card-subtitle")
             caption.set_ellipsize(Pango.EllipsizeMode.END)
-            caption.set_max_width_chars(12)
+            caption.set_wrap(False)
+            caption.set_size_request(width, -1)
             body.append(caption)
             self.set_child(body)
         else:
             self.set_child(frame)
         if string(meta.get("poster")):
-            row.when_visible(art, lambda: images.show(art, meta["poster"], 280, 420))
+            row.when_visible(art, lambda: images.show(art, meta["poster"], 2 * width, 2 * height))
+
+
+class SeeAllCard(Gtk.Button):
+    """Last card of a catalog row: opens the full catalog in Discover."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.add_css_class("poster")
+        size = layout.current
+        frame = Gtk.Overlay(child=Gtk.Box(width_request=size.px(size.poster_width),
+                                          height_request=size.px(size.poster_height)))
+        frame.add_css_class("card-art")
+        frame.add_css_class("see-all-card")
+        frame.add_overlay(Gtk.Label(label="See All ›", halign=Gtk.Align.CENTER,
+                                    valign=Gtk.Align.CENTER))
+        self.set_child(frame)
+        self.update_property([Gtk.AccessibleProperty.LABEL], ["See All"])
 
 
 def episode_code(video_id: str) -> str:
@@ -148,9 +183,7 @@ def episode_code(video_id: str) -> str:
 
 
 class WideCard(PosterCard):
-    """16:9 Continue Watching card: backdrop, badge, title, episode and a progress bar."""
-
-    WIDTH, HEIGHT = 320, 180
+    """16:9 Continue Watching card: artwork with a thin progress line, title and S/E below."""
 
     def __init__(self, meta: Json, images: ImageLoader, row: ScrollBody, *,
                  progress: object) -> None:
@@ -165,40 +198,33 @@ class WideCard(PosterCard):
         self.meta = {**self.meta, **meta}
         meta = self.meta
         item = self.progress
+        size = layout.current
+        width, height = size.px(size.wide_width), size.px(size.wide_height)
         name = title(meta)
-        frame = Gtk.Overlay(child=Gtk.Box(width_request=self.WIDTH, height_request=self.HEIGHT))
-        frame.set_overflow(Gtk.Overflow.HIDDEN)
-        art = picture(self.WIDTH, self.HEIGHT)
-        frame.add_overlay(art)
-        shade = Gtk.Box(can_target=False)
-        shade.add_css_class("wide-shade")
-        frame.add_overlay(shade)
-        badge = Gtk.Label(label="Resume", halign=Gtk.Align.END, valign=Gtk.Align.START,
-                          margin_top=8, margin_end=8)
-        badge.add_css_class("card-badge")
-        frame.add_overlay(badge)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.END,
-                       margin_start=12, margin_end=12, margin_bottom=14)
-        code = episode_code(getattr(item, "video_id", ""))
-        if code:
-            line = label(code, "wide-code")
-            text.append(line)
-        heading = label(name, "wide-title")
-        heading.set_ellipsize(Pango.EllipsizeMode.END)
-        heading.set_wrap(False)
-        text.append(heading)
-        frame.add_overlay(text)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(8))
+        frame, art = card_frame(width, height)
         position = getattr(item, "position_s", 0) or 0
         duration = getattr(item, "duration_s", 0) or 0
         if duration > 0:
-            bar = Gtk.ProgressBar(valign=Gtk.Align.END, fraction=min(1.0, position / duration))
-            bar.add_css_class("wide-progress")
+            bar = Gtk.ProgressBar(valign=Gtk.Align.END, fraction=min(1.0, position / duration),
+                                  margin_start=size.px(12), margin_end=size.px(12),
+                                  margin_bottom=size.px(12))
+            bar.add_css_class("card-progress")
             frame.add_overlay(bar)
+        body.append(frame)
+        heading = label(name, "card-title")
+        heading.set_ellipsize(Pango.EllipsizeMode.END)
+        heading.set_wrap(False)
+        heading.set_size_request(width, -1)
+        body.append(heading)
+        code = episode_code(getattr(item, "video_id", ""))
+        if code:
+            body.append(label(code.replace(" ", ":"), "card-subtitle"))
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"{name} {code} Resume".strip()])
-        self.set_child(frame)
+        self.set_child(body)
         url = string(meta.get("background")) or string(meta.get("poster"))
         if url:
-            row.when_visible(art, lambda: images.show(art, url, 2 * self.WIDTH, 2 * self.HEIGHT))
+            row.when_visible(art, lambda: images.show(art, url, 2 * width, 2 * height))
 
 
 @dataclass
@@ -230,14 +256,20 @@ class Row:
 
 
 def make_row(name: str, parent: Gtk.Box) -> Row:
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    box.append(label(name, "row-title"))
+    size = layout.current
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(4))
+    heading = label(name, "row-title")
+    heading.set_margin_start(size.px(size.focus_pad))
+    box.append(heading)
     status = label("")
     box.append(status)
     placeholder = skeleton(posters=True)
     placeholder.set_visible(False)
     box.append(placeholder)
-    items = Gtk.Box(spacing=12, margin_start=5, margin_end=5, margin_top=5, margin_bottom=5)
+    # Padding on every side leaves room for the focus ring and the 1.04 zoom of the first/last card.
+    pad = size.px(size.focus_pad)
+    items = Gtk.Box(spacing=size.px(size.card_spacing), margin_start=pad, margin_end=pad * 6,
+                    margin_top=pad, margin_bottom=pad)
     scroll = ScrollBody(items, horizontal=True)
     box.append(scroll)
     parent.append(box)

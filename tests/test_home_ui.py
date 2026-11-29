@@ -47,8 +47,14 @@ def test_hero_meta_line():
     hero = gtk_module("views.hero")
     line = hero.meta_line({"releaseInfo": "2019", "runtime": "132 min",
                            "genres": ["Drama", "Crime", "Thriller", "Mystery"], "imdbRating": "8.1"})
-    assert line == "2019 · 132 min · Drama, Crime, Thriller · ★ 8.1"
+    assert line == "Drama, Crime · 2h 12m · 2019 · ★ 8.1"
+    assert hero.meta_line({"type": "movie", "genres": ["Drama"], "runtime": "142 min",
+                           "releaseInfo": "1994", "imdbRating": "9.3"}, rating=False) == \
+        "Movie · Drama · 2h 22m · 1994"
     assert hero.meta_line({"imdbRating": "0"}) == ""
+    assert hero.runtime_text(45) == "45m" and hero.runtime_text("TBA") == "TBA"
+    assert hero.logo_size(4.0, 430, 130) == (430, 108)   # wide logo: width-bound
+    assert hero.logo_size(1.0, 430, 130) == (130, 130)   # square logo: height-bound
 
 
 def test_discover_sources_and_extras():
@@ -77,3 +83,33 @@ def test_discover_sources_and_extras():
     assert discover.page_extras(by_genre, "", 20) == {"genre": "Anime"}
     disabled = Addon(2, addon.url, addon.manifest_json, 1, False)
     assert discover.discover_sources([disabled]) == []
+
+
+def test_layout_scale():
+    from src import layout
+
+    assert layout.scale_for(1920, 1080) == 1.0
+    assert layout.scale_for(1280, 720) == pytest.approx(2 / 3)
+    assert layout.scale_for(3840, 2160) == 2.0
+    assert layout.scale_for(2560, 1080) == 1.0  # ultrawide: height-bound
+    assert layout.scale_for(0) == 1.0
+    size = layout.Layout(scale=2.0)
+    assert size.px(size.poster_width) == 380 and size.px(0.2) == 1
+
+
+def test_oled_black_and_cinema_default():
+    from src.theme import Appearance, themed_css
+
+    assert Appearance().theme == "Cinema"
+    assert "@define-color background #0B0B0B" in themed_css(Appearance())
+    assert "@define-color background #000000" in themed_css(Appearance.load({"oled": True}))
+    # The retired tint can't be switched back on from old settings.
+    assert Appearance.load({"dynamic_background": True}).dynamic_background is False
+
+
+def test_row_titles():
+    home = gtk_module("views.home")
+    assert home.row_title({"id": "top", "type": "movie", "name": "Popular"}, "Cinemeta") == \
+        "Popular - Movie"
+    assert home.row_title({"id": "x", "type": "series", "name": "Trending Series"}, "TMDB") == \
+        "Trending Series · TMDB"

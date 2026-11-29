@@ -1,3 +1,20 @@
+# xCinemaLab 1.8.0 Nuvio-style redesign
+
+- [ ] Home on the TV: backdrop fills the top-right and fades to black on the left and bottom with
+  no visible edge; logo/title, "Movie · Genre · 2h 22m · Year", IMDb badge and synopsis sit in the
+  upper-left; rows start around the middle of the screen with the next row peeking in.
+- [ ] Moving along a row changes the backdrop (crossfade), logo and text without flicker; fast
+  scrolling never shows an old backdrop after a newer one.
+- [ ] Rail: 4 centred icons (Home, Search, Library, Settings). Left from the first card opens it
+  with labels over a fade without moving the rows; Right goes back to the same card.
+- [ ] Up/Down between rows: the focused row moves to the top with its heading visible, and each
+  row returns to the card you last had in it. The coral ring and zoom are never cut off.
+- [ ] Continue Watching shows wide cards with a thin progress line and the title underneath.
+  The "See All" card at the end of a catalog row opens that catalog in Discover.
+- [ ] Appearance → OLED black makes the page pure black. Check Settings, Details, Streams and the
+  player still look right, and that playback is edge to edge.
+- [ ] If the TV runs at 4K with 100 % scaling, or 720p, sizes still match the 1080p look.
+
 # xCinemaLab 1.6.0 UI pass (do this once, end to end, with the remote only)
 
 - [ ] Fresh profile with only Cinemeta: Home, Discover, Search, Library, Settings all load

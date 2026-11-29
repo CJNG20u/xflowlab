@@ -1,33 +1,54 @@
-"""Home hero text that follows the focused poster; the artwork is drawn by the window stage."""
+"""Home hero text in the upper-left; the artwork is drawn full-bleed by the window stage."""
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from gi.repository import GLib, Gtk, Pango
 
+from .. import layout
 from ..addons import Json
 from ..images import ImageLoader
-from .common import label, picture, string, title
+from .common import label, string, title
 
-PREVIEW_DELAY_MS = 400
+PREVIEW_DELAY_MS = 350
 # Below this window height the hero would push the first rows off screen.
 MIN_WINDOW_HEIGHT = 700
 
 
+def runtime_text(value: object) -> str:
+    """"142 min" / 142 → "2h 22m"; unknown formats pass through unchanged."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        minutes = int(value)
+    else:
+        text = string(value)
+        match = re.fullmatch(r"(\d+)\s*(?:min|mins|minutes|m)?", text, re.IGNORECASE)
+        if not match:
+            return text
+        minutes = int(match.group(1))
+    if minutes <= 0:
+        return ""
+    hours, rest = divmod(minutes, 60)
+    return f"{hours}h {rest:02d}m" if hours else f"{rest}m"
+
+
 def meta_line(meta: Json, *, rating: bool = True) -> str:
-    """"2019 · 2h 12m · Drama, Crime · ★ 8.1" from whatever the addon provided."""
+    """"Movie · Drama · 2h 22m · 1994" (+ " · ★ 8.1" when ``rating``)."""
     parts = []
-    year = string(meta.get("releaseInfo")) or str(meta.get("year") or "").strip()
-    if year:
-        parts.append(year)
-    runtime = string(meta.get("runtime"))
-    if runtime:
-        parts.append(runtime)
+    kind = {"movie": "Movie", "series": "Series"}.get(str(meta.get("type") or ""))
+    if kind:
+        parts.append(kind)
     genres = meta.get("genres") or meta.get("genre")
     if isinstance(genres, list):
         names = [genre for genre in genres if isinstance(genre, str) and genre.strip()]
         if names:
-            parts.append(", ".join(names[:3]))
+            parts.append(", ".join(names[:2]))
+    runtime = runtime_text(meta.get("runtime"))
+    if runtime:
+        parts.append(runtime)
+    year = string(meta.get("releaseInfo")) or str(meta.get("year") or "").strip()
+    if year:
+        parts.append(year)
     value = imdb_rating(meta)
     if rating and value:
         parts.append(f"★ {value}")
@@ -43,41 +64,51 @@ def artwork(meta: Json) -> str:
     return string(meta.get("background")) or string(meta.get("poster"))
 
 
-class Hero(Gtk.Box):
-    """Logo or title, details line with an IMDb badge, and a 3-line synopsis.
+def logo_size(aspect: float, max_width: int, max_height: int) -> tuple[int, int]:
+    """Largest size with the logo's own aspect ratio inside the box (never stretched)."""
+    if aspect <= 0:
+        return max_width, max_height
+    width = min(max_width, round(max_height * aspect))
+    return width, max(1, round(width / aspect))
 
-    Display-only: OK on the focused poster opens Details, holding OK opens quick actions.
-    ``show_art`` receives the backdrop URL so the window can draw it full-bleed behind the page.
-    """
+
+class Hero(Gtk.Box):
+    """Display-only: it follows focus. OK on the focused card opens Details."""
 
     def __init__(self, images: ImageLoader, show_art: Callable[[str], None]) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12,
-                         valign=Gtk.Align.END, halign=Gtk.Align.START)
+        size = layout.current
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14),
+                         valign=Gtk.Align.START, halign=Gtk.Align.START,
+                         margin_start=size.px(size.focus_pad))
         self.images = images
         self.show_art = show_art
         self.add_css_class("home-hero")
-        # The spacer gives the hero its height; the text sits at its bottom.
-        self.spacer = Gtk.Box(vexpand=True)
-        self.append(self.spacer)
-        self.logo = picture(460, 150, cover=False)
-        self.logo.set_halign(Gtk.Align.START)
-        self.logo.set_visible(False)
-        self.append(self.logo)
+        # A fixed box sized to the loaded logo's aspect ratio keeps it left-aligned and bounded.
+        self.logo_box = Gtk.Box(halign=Gtk.Align.START)
+        self.logo_frame = Gtk.Overlay(child=self.logo_box, halign=Gtk.Align.START, visible=False)
+        self.logo = Gtk.Picture(can_shrink=True, content_fit=Gtk.ContentFit.CONTAIN)
+        self.logo_frame.add_overlay(self.logo)
+        self.append(self.logo_frame)
         self.name = label("", "hero-title")
-        self.name.set_max_width_chars(28)
+        self.name.set_max_width_chars(26)
         self.append(self.name)
-        details = Gtk.Box(spacing=12)
+        details = Gtk.Box(spacing=size.px(10))
         self.details = label("", "hero-meta")
         self.details.set_hexpand(False)
+        self.details.set_wrap(False)
         details.append(self.details)
+        self.rating_badge = Gtk.Label(label="IMDb", visible=False)
+        self.rating_badge.add_css_class("imdb-badge")
+        details.append(self.rating_badge)
         self.rating = Gtk.Label(visible=False)
-        self.rating.add_css_class("imdb-badge")
+        self.rating.add_css_class("imdb-score")
         details.append(self.rating)
         self.append(details)
         self.synopsis = label("", "hero-synopsis")
         self.synopsis.set_lines(3)
         self.synopsis.set_ellipsize(Pango.EllipsizeMode.END)
-        self.synopsis.set_max_width_chars(58)
+        self.synopsis.set_size_request(size.px(size.synopsis_width), -1)
+        self.synopsis.set_max_width_chars(70)
         self.append(self.synopsis)
         self.current = ""
         self.timer = 0
@@ -85,16 +116,13 @@ class Hero(Gtk.Box):
         self.logo.connect("notify::paintable", self.logo_ready)
         self.connect("destroy", lambda *_: self.cancel())
 
-    def set_height(self, height: int) -> None:
-        self.set_size_request(-1, height)
-
     def cancel(self) -> None:
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
 
     def preview(self, meta: Json, *, immediate: bool = False) -> None:
-        """Show meta after the focus has rested on it, so fast scrolling stays smooth."""
+        """Show meta once focus rests on it, so fast scrolling stays smooth."""
         self.cancel()
         if immediate or not self.current:
             self.show(meta)
@@ -108,9 +136,14 @@ class Hero(Gtk.Box):
         self.timer = GLib.timeout_add(PREVIEW_DELAY_MS, apply)
 
     def logo_ready(self, *_args: object) -> None:
-        # Swap the title for the logo only once a logo has actually loaded.
-        loaded = bool(self.logo_url) and self.logo.get_paintable() is not None
-        self.logo.set_visible(loaded)
+        paintable = self.logo.get_paintable()
+        loaded = bool(self.logo_url) and paintable is not None
+        if loaded:
+            size = layout.current
+            width, height = logo_size(paintable.get_intrinsic_aspect_ratio(),
+                                      size.px(size.logo_width), size.px(size.logo_height))
+            self.logo_box.set_size_request(width, height)
+        self.logo_frame.set_visible(loaded)
         self.name.set_visible(not loaded)
 
     def show(self, meta: Json) -> None:
@@ -118,16 +151,21 @@ class Hero(Gtk.Box):
         if key == self.current:
             return
         self.current = key
-        self.logo_url = string(meta.get("logo"))
+        logo = string(meta.get("logo"))
+        self.logo_url = logo
         self.logo.set_paintable(None)
         self.name.set_label(title(meta))
         self.details.set_label(meta_line(meta, rating=False))
         self.details.set_visible(bool(self.details.get_label()))
         rating = imdb_rating(meta)
-        self.rating.set_label(f"IMDb {rating}")
+        self.rating.set_label(rating)
         self.rating.set_visible(bool(rating))
+        self.rating_badge.set_visible(bool(rating))
         self.synopsis.set_label(string(meta.get("description")))
         self.synopsis.set_visible(bool(self.synopsis.get_label()))
         self.show_art(artwork(meta))
-        if self.logo_url:
-            self.images.show(self.logo, self.logo_url, 920, 300)
+        if logo:
+            size = layout.current
+            self.images.show(self.logo, logo, size.px(size.logo_width) * 2,
+                             size.px(size.logo_height) * 2,
+                             current=lambda: self.logo_url == logo)

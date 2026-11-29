@@ -36,7 +36,7 @@ def test_focus(index: int, direction: str, count: int, expected: int) -> None:
 def test_appearance() -> None:
     from src.theme import THEMES, Appearance, themed_css
 
-    assert list(THEMES) == ["Cobalt", "Emerald", "Sunset", "Mono"]
+    assert list(THEMES) == ["Cinema", "Cobalt", "Emerald", "Sunset", "Mono"]
     assert "scale(1.02)" in themed_css(Appearance())
     appearance = Appearance.load({"theme": "Emerald", "accent": "ffee00", "reduce_motion": True})
     css = themed_css(appearance)
@@ -118,22 +118,48 @@ def test_window(tmp_path, monkeypatch):
             context.iteration(False)
 
     wait_for_idle()
+    # Two posters, then the "See All" card at the end of the catalog row.
     wait_for(lambda: len(window.home.focus_rows()) == 2 and
-             len(window.home.focus_rows()[1]) == 2)
+             len(window.home.focus_rows()[1]) == 3)
     resume_row, movies = window.home.focus_rows()
     assert fetched_catalogs == ["movies"]
-    assert list(window.rail.buttons) == ["Home", "Discover", "Search", "Library", "Addons", "Settings"]
+    assert window.home.continue_row.box.get_first_child().get_label() == "Continue Watching"
+    assert [name for name, button in window.rail.buttons.items() if button.get_visible()] == \
+        ["Home", "Search", "Library", "Settings"]
     assert window.rail.buttons["Home"].has_css_class("active")
     resume_row[0].grab_focus()
-    assert window.rail.get_size_request()[0] == 72
+    assert window.rail.expanded is False
     window.handle_action(Action.DPAD_LEFT)
     assert window.get_focus() == window.rail.buttons["Home"]
-    assert window.rail.get_size_request()[0] == 260
+    assert window.rail.expanded is True
     window.handle_action(Action.DPAD_DOWN)
-    assert window.get_focus() == window.rail.buttons["Discover"]
+    assert window.get_focus() == window.rail.buttons["Search"]
     window.handle_action(Action.DPAD_RIGHT)
     assert window.get_focus() == resume_row[0]
-    assert window.rail.get_size_request()[0] == 72
+    assert window.rail.expanded is False
+
+    # Rows remember their last card: go right in the catalog row, up, then back down.
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == movies[0]
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus() == movies[1]
+    wait_for(lambda: window.home.hero.current == "movie:tt02")  # hero follows focus
+    window.handle_action(Action.DPAD_UP)
+    assert window.get_focus() == resume_row[0]
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == movies[1]
+    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.DPAD_RIGHT)  # stays on the last card ("See All")
+    assert window.get_focus() == movies[2]
+    window.handle_action(Action.OK_SHORT)
+    assert window.section() == "Discover"
+    wait_for(lambda: window.discover.source is not None
+             and window.discover.source.catalog["id"] == "movies")
+    window.handle_action(Action.BACK)
+    assert window.section() == "Home"
+    movies[0].grab_focus()
+    resume_row[0].grab_focus()
+
     window.open_section("Discover")
     assert window.section() == "Discover"
     assert window.rail.buttons["Discover"].has_css_class("active")
@@ -153,8 +179,9 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.BACK)
     assert window.get_focus() == resume_row[0]
 
-    window.handle_action(Action.DPAD_DOWN)
-    window.handle_action(Action.DPAD_RIGHT)
+    window.handle_action(Action.DPAD_DOWN)  # the catalog row remembers its "See All" card
+    assert window.get_focus() == movies[2]
+    window.handle_action(Action.DPAD_LEFT)
     assert window.get_focus() == movies[1]
     window.handle_action(Action.OK_SHORT)
     wait_for(lambda: window.details.library_button.get_sensitive())
@@ -236,8 +263,8 @@ def test_window(tmp_path, monkeypatch):
     assert not window.rail.get_visible()
     window.handle_action(Action.DPAD_DOWN)
     window.handle_action(Action.OK_SHORT)
-    wait_for(lambda: window.appearance.theme == "Emerald")
-    assert window.active_profile.get_setting("appearance")["theme"] == "Emerald"
+    wait_for(lambda: window.appearance.theme == "Cobalt")
+    assert window.active_profile.get_setting("appearance")["theme"] == "Cobalt"
     assert window.get_focus() == window.cards["Appearance"][1]
     window.handle_action(Action.BACK)
     assert window.get_focus() == settings["Appearance"]
@@ -275,7 +302,7 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_SHORT)
     info = window.pages["About"].get_child().get_first_child().get_next_sibling()
     wait_for(lambda: "Loading…" not in info.get_label())
-    assert "Version 1.7.0" in info.get_label()
+    assert "Version 1.8.0" in info.get_label()
     assert "Build commit" in info.get_label()
     assert "xcinemalab.log" in info.get_label()
     window.handle_action(Action.BACK)

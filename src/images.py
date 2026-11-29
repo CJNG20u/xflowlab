@@ -51,7 +51,15 @@ class ImageLoader:
         self.cache_generation = 0
         self.colors: dict[str, tuple[float, float, float] | None] = {}
 
-    def show(self, picture: Gtk.Picture, url: object, width: int, height: int) -> None:
+    def show(self, picture: Gtk.Picture, url: object, width: int, height: int, *,
+             current: Callable[[], bool] | None = None,
+             ready: Callable[[], None] | None = None) -> None:
+        """Load ``url`` into ``picture`` off the main loop.
+
+        ``current`` is asked again when the image arrives; if it says False (the user has
+        moved on during fast remote navigation) the stale image is dropped. ``ready`` runs
+        after the image was applied.
+        """
         if self.closed or not isinstance(url, str):
             return
         try:
@@ -67,13 +75,15 @@ class ImageLoader:
             future.add_done_callback(lambda _: GLib.idle_add(self._forget, key))
 
         def apply(result: Future) -> bool:
-            if not self.closed:
+            if not self.closed and (current is None or current()):
                 try:
                     pixbuf = result.result()
                 except (OSError, ValueError, GLib.Error, requests.RequestException):
                     pass
                 else:
                     picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+                    if ready is not None:
+                        ready()
             return GLib.SOURCE_REMOVE
 
         future.add_done_callback(lambda result: GLib.idle_add(apply, result))

@@ -84,6 +84,7 @@ class DiscoverView(Gtk.Box):
         self.skip = 0
         self.generation = 0
         self.loaded = False
+        self.wanted: tuple[str, str, str] | None = None
         self.append(label("Discover", "section-title"))
         self.type_bar, self.type_buttons = self.pill_bar()
         for name, type_ in TYPES:
@@ -161,6 +162,12 @@ class DiscoverView(Gtk.Box):
         self.sources = discover_sources(addons)
         self.set_type(self.type)
 
+    def show_catalog(self, addon_url: str, type_: str, catalog_id: str) -> None:
+        """Select one catalog (Home "See All"), now or as soon as the catalogs have loaded."""
+        self.wanted = (addon_url, type_, catalog_id)
+        if self.sources:
+            self.set_type("")
+
     def visible_sources(self) -> list[Source]:
         return [source for source in self.sources if not self.type or source.type == self.type]
 
@@ -184,6 +191,11 @@ class DiscoverView(Gtk.Box):
             self.status.set_visible(True)
             self.focus_ready()
             return
+        wanted = next((source for source in sources if self.wanted ==
+                       (source.addon.url, source.type, source.catalog["id"])), None)
+        self.wanted = None
+        if wanted is not None:
+            self.source = wanted
         self.set_source(self.source if self.source in sources else sources[0])
 
     def set_source(self, source: Source) -> None:

@@ -27,6 +27,7 @@ from .subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle, color_name  #
 from .images import ImageLoader  # noqa: E402
 from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
+from . import layout  # noqa: E402
 from .theme import THEMES, Appearance, accent_hex, themed_css, tinted_background  # noqa: E402
 from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
 
@@ -117,21 +118,28 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.nav.set_animate_transitions(False)
         self.nav.set_pop_on_escape(False)
         self.toast = Adw.ToastOverlay()
-        root = Gtk.Box(spacing=32)
-        self.safe_area = root
+        # Size everything for the screen before any widget is built (1080p = 1.0).
+        layout.set_scale(self.monitor_scale())
+        size = layout.current
+        # The rail floats over the content so expanding it never moves the rows.
+        root = Gtk.Overlay(child=self.nav)
+        self.nav.set_margin_start(size.px(size.content_start) - size.px(size.focus_pad))
         self.rail = SideRail(self.open_section)
         self.rail.set_visible(False)
-        root.append(self.rail)
-        root.append(self.nav)
-        # Full-bleed artwork behind the whole UI (outside the safe area): anchored top-right and
-        # faded into the background on the left and bottom, with the rail and rows on top.
+        root.add_overlay(self.rail)
+        # Full-bleed artwork behind the whole UI: anchored top-right, faded into the background
+        # on the left and bottom, with the rail and rows on top. Two pictures crossfade.
         stage = Gtk.Overlay(child=Gtk.Box(hexpand=True, vexpand=True))
         self.stage_box = Gtk.Box()
         self.stage_frame = Gtk.Overlay(child=self.stage_box, halign=Gtk.Align.END,
                                        valign=Gtk.Align.START, can_target=False, visible=False)
         self.stage_frame.set_overflow(Gtk.Overflow.HIDDEN)
-        self.stage_art = picture(-1, -1)
-        self.stage_frame.add_overlay(self.stage_art)
+        self.stage_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
+                                     transition_duration=220)
+        self.stage_pictures = [picture(-1, -1), picture(-1, -1)]
+        for index, art in enumerate(self.stage_pictures):
+            self.stage_stack.add_named(art, str(index))
+        self.stage_frame.add_overlay(self.stage_stack)
         fade = Gtk.Box(hexpand=True, vexpand=True)
         fade.add_css_class("stage-fade")
         self.stage_frame.add_overlay(fade)
@@ -140,6 +148,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         stage.add_overlay(root)
         stage.set_measure_overlay(root, True)
         self.toast.set_child(stage)
+        self.row_memory: dict[int, Gtk.Widget] = {}
         self.set_content(self.toast)
         for name in DESTINATIONS:
             if name != "Addons":
@@ -165,11 +174,21 @@ class CinemaWindow(Adw.ApplicationWindow):
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         self.load_profiles()
 
+    @staticmethod
+    def monitor_scale() -> float:
+        display = Gdk.Display.get_default()
+        monitors = display.get_monitors() if display is not None else None
+        if monitors is not None and monitors.get_n_items():
+            geometry = monitors.get_item(0).get_geometry()
+            return layout.scale_for(geometry.width, geometry.height)
+        return 1.0
+
     def apply_appearance(self, appearance: Appearance) -> None:
         self.appearance = appearance
-        self.css.load_from_data(themed_css(appearance).encode())
+        self.css.load_from_data(themed_css(appearance, layout.current.scale).encode())
         self.set_tint(None)
         self.rail.buttons["Discover"].set_visible(appearance.show_discover)
+        self.rail.set_active(self.section())
         self.settings_stack.set_transition_type(
             Gtk.StackTransitionType.NONE if appearance.reduce_motion
             else Gtk.StackTransitionType.CROSSFADE)
@@ -226,24 +245,32 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.update_safe_area(surface, surface.get_width(), surface.get_height())
 
     def set_stage_art(self, url: str) -> None:
+        """Crossfade the full-bleed backdrop. A late image for an old title is dropped."""
         if url == self.stage_url:
             return
         self.stage_url = url
-        self.stage_art.set_paintable(None)
-        if url:
-            self.images.show(self.stage_art, url, 1920, 1080)
-        self.stage_frame.set_visible(bool(url) and self.section() == "Home")
+        if not url:
+            self.stage_frame.set_visible(False)
+            return
+        shown = self.stage_stack.get_visible_child_name()
+        target = self.stage_pictures[0 if shown == "1" else 1]
+        name = "0" if shown == "1" else "1"
+
+        def ready() -> None:
+            self.stage_stack.set_visible_child_name(name)
+            self.stage_frame.set_visible(self.section() == "Home")
+
+        self.images.show(target, url, 1920, 1080, current=lambda: self.stage_url == url,
+                         ready=ready)
 
     def update_safe_area(self, _surface: Gdk.Surface, width: int, height: int) -> None:
-        self.stage_box.set_size_request(round(width * 0.72), round(height * 0.68))
+        size = layout.current
+        self.stage_box.set_size_request(round(width * size.stage_width),
+                                        round(height * size.stage_height))
         if height != self.window_height:
             self.window_height = height
             if self.home is not None:
                 self.home.set_window_height(height)
-        self.safe_area.set_margin_top(round(height * 0.05))
-        self.safe_area.set_margin_bottom(round(height * 0.05))
-        self.safe_area.set_margin_start(round(width * 0.05))
-        self.safe_area.set_margin_end(round(width * 0.05))
 
     @staticmethod
     def button(label: str, callback: Callable[[], None]) -> Gtk.Button:
@@ -428,10 +455,18 @@ class CinemaWindow(Adw.ApplicationWindow):
         view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
                         lambda: self.content_ready("Home"),
                         trakt_configured=self.trakt.client.configured,
-                        show_art=self.set_stage_art)
+                        show_art=self.set_stage_art, see_all=self.see_all)
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)
+        self.pages["Home"].add_css_class("home-page")
+
+    def see_all(self, addon: Addon, catalog: Json) -> None:
+        """Open the whole catalog of a Home row in Discover."""
+        if self.discover is None:
+            return
+        self.discover.show_catalog(addon.url, catalog["type"], catalog["id"])
+        self.open_section("Discover")
 
     def prepare_collection_pages(self, profile: ProfileData) -> None:
         def submit_search(job: Callable, done: Callable, failed: Callable) -> None:
@@ -731,6 +766,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.player_stop = self.stop_playback
                 page = Adw.NavigationPage.new(view, "Playback")
                 page.set_tag("Playback")
+                page.add_css_class("playback-page")
                 self.nav.push(page)
                 view.start(stream, position, watched, alang, slang, sub_scale,
                            sub_options=sub_options, hwdec=hwdec)
@@ -856,14 +892,14 @@ class CinemaWindow(Adw.ApplicationWindow):
         accent = self.button("Custom accent" + (f" · {appearance.accent}" if appearance.accent else ""),
                              lambda: self.edit_accent(accent))
         motion = "On" if appearance.reduce_motion else "Off"
-        dynamic = "On" if appearance.dynamic_background else "Off"
+        oled = "On" if appearance.oled else "Off"
         discover = "On" if appearance.show_discover else "Off"
         buttons.extend([
             accent,
             self.button(f"Reduce motion · {motion}", lambda: self.save_appearance(
                 replace(appearance, reduce_motion=not appearance.reduce_motion))),
-            self.button(f"Dynamic background · {dynamic}", lambda: self.save_appearance(
-                replace(appearance, dynamic_background=not appearance.dynamic_background))),
+            self.button(f"OLED black · {oled}", lambda: self.save_appearance(
+                replace(appearance, oled=not appearance.oled))),
             self.button(f"Show Discover in menu · {discover}", lambda: self.save_appearance(
                 replace(appearance, show_discover=not appearance.show_discover))),
         ])
@@ -1435,10 +1471,10 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.last_focus[self.section()] = focus
             if self.section() == "Settings" and focus in self.cards.get("Settings", []):
                 self.settings_stack.set_visible_child_name(focus.get_label())
-            if isinstance(focus, PosterCard):
-                if self.section() == "Home" and self.home is not None:
+            if self.section() == "Home" and self.home is not None:
+                self.home.follow_focus(focus)
+                if isinstance(focus, PosterCard):
                     self.home.preview(focus.meta)
-                self.set_tint(focus.meta)
 
     def restore_focus(self) -> None:
         name = self.section()
@@ -1451,7 +1487,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         elif rows:
             rows[0][0].grab_focus()
         elif self.rail.get_visible():
-            self.rail.buttons[name].grab_focus()
+            self.rail_button(name).grab_focus()
 
     def on_page(self, *_args: object) -> None:
         self.reset_exit()
@@ -1460,7 +1496,14 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.trakt.cancel_sign_in()
         if section != "Playback" and self.playback is not None:
             self.stop_playback()
-        self.stage_frame.set_visible(section == "Home" and bool(self.stage_url))
+        self.stage_frame.set_visible(section == "Home" and bool(self.stage_url)
+                                     and self.stage_stack.get_visible_child() is not None)
+        size = layout.current
+        # Root pages leave room for the rail; nested pages use a smaller margin; video is edge
+        # to edge.
+        self.nav.set_margin_start(0 if section == "Playback" else
+                                  size.px(size.content_start) - size.px(size.focus_pad)
+                                  if section in DESTINATIONS else size.px(64))
         show_rail = self.active_profile is not None and section in DESTINATIONS
         self.rail.set_visible(show_rail)
         self.rail.set_active(section)
@@ -1580,28 +1623,37 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         self.submit_browse(profile, current, status, show, self.notify)
 
+    def rail_button(self, section: str) -> Gtk.Button:
+        """The rail entry for a page; pages without one (Addons, hidden Discover) use Home."""
+        button = self.rail.buttons.get(section)
+        if button is None or not button.get_visible():
+            button = self.rail.buttons["Home" if section != "Addons" else "Settings"]
+        return button
+
     def move_browse_focus(self, section: str, focus: Gtk.Widget | None, direction: str) -> bool:
-        rail_button = self.rail.buttons.get(section)
-        if (section in ("Home", "Search") and isinstance(focus, PosterCard)
-                and direction in ("left", "right")):
-            target = (focus.get_next_sibling() if direction == "right"
-                      else focus.get_prev_sibling() or rail_button)
-            if target is not None:
-                target.grab_focus()
-            return True
+        """D-pad between rows of cards. Every row remembers its last focused card."""
+        rail_button = self.rail_button(section) if self.rail.get_visible() else None
         rows = self.focus_rows(section)
         for row_index, row in enumerate(rows):
             try:
                 index = row.index(focus)
             except ValueError:
                 continue
-            if direction == "left" and index == 0 and rail_button is not None:
-                rail_button.grab_focus()
+            if direction == "left" and index == 0:
+                if rail_button is not None:
+                    rail_button.grab_focus()
             elif direction in ("left", "right"):
-                row[next_index(index, direction, len(row))].grab_focus()
+                target = row[next_index(index, direction, len(row))]
+                self.row_memory[id(row)] = target
+                target.grab_focus()
             else:
-                target = rows[next_index(row_index, direction, len(rows))]
-                target[min(index, len(target) - 1)].grab_focus()
+                self.row_memory[id(row)] = focus
+                target_row = rows[next_index(row_index, direction, len(rows))]
+                remembered = self.row_memory.get(id(target_row))
+                if remembered in target_row:
+                    remembered.grab_focus()
+                else:
+                    target_row[min(index, len(target_row) - 1)].grab_focus()
             return True
         self.restore_focus()
         return True
@@ -1684,7 +1736,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 (pop or root).child_focus(GTK_DIRECTIONS[direction])
                 return True
             section = self.section()
-            rail = [button for button in self.rail.buttons.values() if button.get_visible()]
+            rail = self.rail.visible_buttons()
             if focus in rail:
                 if direction == "right":
                     self.restore_focus()
@@ -1700,7 +1752,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             if section in ("Profiles", "Choose a profile", "Loading"):
                 target = grid_index(index, direction, len(cards))
             elif direction == "left" and section in ("Settings", "Addons"):
-                self.rail.buttons[section].grab_focus()
+                self.rail_button(section).grab_focus()
                 return True
             elif section in ("Settings", "Addons", "Appearance", "Home rows", "Subtitles"):
                 target = next_index(index, direction, len(cards)) if direction in ("up", "down") else index
