@@ -9,3 +9,11 @@
 - Press Back twice within two seconds to exit.
 - Check the state directory log and test HDMI-CEC where available.
 - Playback stop policy is unit-tested; actual playback integration is a later milestone.
+
+# M2 — 0.2.0 HTPC checklist
+
+- Start with a fresh XDG data directory. Verify that the Default profile opens Home.
+- In Settings → Profiles, add and rename profiles using the D-pad keyboard. Use Back to cancel an edit.
+- Restart with five or more profiles. Verify focus starts at the first avatar, moves between rows, and OK opens Home in the selected profile.
+- In Settings → Profiles, switch profiles and verify the Active label follows the selection. Delete the current profile and verify a remaining profile becomes active. Verify the final profile has no Delete action.
+- Back up from Settings, then add or rename a profile. Restore, confirm replacement, and verify the original names and profiles reappear. The backup file path is shown in Settings.
