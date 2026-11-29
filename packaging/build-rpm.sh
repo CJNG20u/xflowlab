@@ -5,7 +5,7 @@ NAME=xcinemalab
 VER=$(sed -n 's/^Version:[[:space:]]*//p' /src/$NAME.spec)
 PYMPV=$(sed -n 's/^%global pympv_ver[[:space:]]*//p' /src/$NAME.spec)
 
-dnf install -y rpm-build rpmdevtools python3-pip desktop-file-utils python3-pytest python3-gobject gtk4 libadwaita xorg-x11-server-Xvfb xauth
+dnf install -y rpm-build rpmdevtools python3-pip desktop-file-utils python3-pytest python3-requests python3-gobject gtk4 libadwaita xorg-x11-server-Xvfb xauth
 rpmdev-setuptree
 TOP=$(rpm --eval %_topdir)
 

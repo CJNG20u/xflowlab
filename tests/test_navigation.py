@@ -32,7 +32,7 @@ def test_focus(zone, index, direction, count, section, expected):
     assert move_focus(zone, index, direction, count, section) == expected
 
 
-def test_window(tmp_path):
+def test_window(tmp_path, monkeypatch):
     import os
     import time
     if not os.environ.get("DISPLAY"):
@@ -96,4 +96,43 @@ def test_window(tmp_path):
     assert popover.get_child().get_first_child().get_text() == "A"
     window.handle_action(Action.BACK)
     assert not popover.get_visible()
+    def manifest(url):
+        return {
+            "id": url, "name": "Example" if "example" in url else "Cinemeta",
+            "version": "1.0.0", "types": ["movie"], "resources": ["meta"], "catalogs": [],
+        }
+
+    monkeypatch.setattr(window.addon_client, "fetch_manifest", manifest)
+    window.open_section("Settings")
+    window.cards["Settings"][-1].emit("clicked")
+
+    def wait_for_addons(count):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            while context.pending():
+                context.iteration(False)
+            buttons = window.cards["Addons"]
+            if len(buttons) == count and buttons[0].get_label() == "Install by URL":
+                return
+            time.sleep(0.01)
+        pytest.fail("Addons view did not finish updating")
+
+    wait_for_addons(2)
+    assert window.cards["Addons"][1].get_child().get_first_child().get_label() == "Cinemeta"
+    window.handle_action(Action.OK_SHORT)
+    popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
+    entry = popover.get_child().get_first_child().get_next_sibling()
+    entry.set_text("stremio://example.test/manifest.json")
+    entry.emit("activate")
+    wait_for_addons(3)
+    assert window.cards["Addons"][2].get_child().get_first_child().get_label() == "Example"
+    window.handle_action(Action.DPAD_DOWN)
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == window.cards["Addons"][2]
+    window.handle_action(Action.OK_SHORT)
+    popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
+    assert popover.get_child().get_first_child().get_label() == "Disable"
+    window.handle_action(Action.BACK)
+    window.handle_action(Action.BACK)
+    assert window.section() == "Settings"
     window.close()

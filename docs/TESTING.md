@@ -17,3 +17,10 @@
 - Restart with five or more profiles. Verify focus starts at the first avatar, moves between rows, and OK opens Home in the selected profile.
 - In Settings → Profiles, switch profiles and verify the Active label follows the selection. Delete the current profile and verify a remaining profile becomes active. Verify the final profile has no Delete action.
 - Back up from Settings, then add or rename a profile. Restore, confirm replacement, and verify the original names and profiles reappear. The backup file path is shown in Settings.
+
+# M3 — 0.3.0 HTPC checklist
+
+- In Settings → Addons, verify Cinemeta is enabled and shows its version and movie/series types.
+- Install an addon using the URL entry, then install another with Paste. Try an invalid URL and verify the error and Retry are visible.
+- Use the remote to move an addon up and down, disable and enable it, and remove it. Restart and verify the order and enabled state persist.
+- Switch profiles and verify each has its own addon list. While an addon loads, press Back and verify Settings remains usable.

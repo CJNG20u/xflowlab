@@ -1,6 +1,7 @@
 """Fullscreen remote-first application shell."""
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -13,12 +14,15 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from .db import Database, Profile, ProfileData  # noqa: E402
+from .addons import AddonClient, AddonError, manifest_url, stored_manifest  # noqa: E402
+from .db import Addon, Database, Profile, ProfileData  # noqa: E402
 from .navigation import Back, BackPolicy, move_focus  # noqa: E402
 from .remote_input import Action, RemoteInput, iter_popovers  # noqa: E402
 from .theme import themed_css  # noqa: E402
 
 from .views.profiles import COLUMNS, avatar, grid_index, name_editor, profile_grid  # noqa: E402
+
+from .views.settings import addon_editor, addon_row  # noqa: E402
 
 Result = TypeVar("Result")
 log = logging.getLogger(__name__)
@@ -39,6 +43,9 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.database = database if database is not None else Database()
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.busy = False
+        self.addon_client = AddonClient()
+        self.addon_worker = ThreadPoolExecutor(max_workers=1)
+        self.addon_job: Future | None = None
         self.closed = False
         self.profiles: list[Profile] = []
         self.active_profile: ProfileData | None = None
@@ -176,6 +183,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.button("Profiles", self.open_profiles),
                 self.button("Back up", self.backup),
                 self.button("Restore", self.confirm_restore),
+                self.button("Addons", self.open_addons),
             ], note=f"Database backup file: {self.database.backup_path}")
             return
         buttons = []
@@ -187,6 +195,171 @@ class CinemaWindow(Adw.ApplicationWindow):
                 card.add_css_class("poster")
             buttons.append(card)
         self.build_page(name, buttons)
+
+    def open_addons(self) -> None:
+        self.render_addons([], "Loading addons…", loading=True)
+        self.nav.push_by_tag("Addons")
+        self.load_addons()
+
+    def render_addons(self, addons: list[Addon], note: str = "", *,
+                      retry: Callable[[], None] | None = None,
+                      selected: int | None = None, loading: bool = False) -> None:
+        install = self.button("Install by URL", self.edit_addon_url)
+        buttons = [install]
+        if retry is not None:
+            buttons.append(self.button("Retry", retry))
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        title = Gtk.Label(label="Addons", xalign=0)
+        title.add_css_class("section-title")
+        body.append(title)
+        if note or not addons:
+            body.append(Gtk.Label(label=note or "No addons installed.", xalign=0, wrap=True))
+        listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        focus = install
+        for index, addon in enumerate(addons):
+            row = addon_row(addon)
+            row.connect("clicked", self.addon_actions, addon, index, len(addons))
+            buttons.append(row)
+            if addon.id == selected:
+                focus = row
+        for button in buttons:
+            listing.append(button)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.set_child(Gtk.Viewport(child=listing, scroll_to_focus=True))
+        body.append(scroll)
+        if loading:
+            focus = self.button("Back", self.handle_back)
+            body.append(focus)
+            listing.set_sensitive(False)
+            buttons = [focus]
+        elif retry is not None:
+            focus = buttons[1]
+        self.cards["Addons"] = buttons
+        self.last_focus["Addons"] = focus
+        if "Addons" in self.pages:
+            self.pages["Addons"].set_child(body)
+            if self.section() == "Addons":
+                focus.grab_focus()
+        else:
+            page = Adw.NavigationPage.new(body, "Addons")
+            page.set_tag("Addons")
+            self.pages["Addons"] = page
+            self.nav.add(page)
+
+    def run_addon_job(self, job: Callable[[], Result], done: Callable[[Result], None],
+                      failed: Callable[[str], None]) -> None:
+        profile = self.active_profile
+
+        def finish(future: Future[Result]) -> bool:
+            if (self.closed or self.addon_job is not future or self.active_profile is not profile
+                    or self.section() != "Addons"):
+                return GLib.SOURCE_REMOVE
+            try:
+                result = future.result()
+            except AddonError as error:
+                failed(str(error))
+            except Exception:
+                log.exception("Addon operation failed")
+                failed("Could not update addons.")
+            else:
+                done(result)
+            return GLib.SOURCE_REMOVE
+
+        if self.addon_job is not None:
+            self.addon_job.cancel()
+        self.addon_job = self.addon_worker.submit(job)
+        self.addon_job.add_done_callback(lambda future: GLib.idle_add(finish, future))
+
+    def load_addons(self, selected: int | None = None) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def loaded(addons: list[Addon]) -> None:
+            missing = [addon for addon in addons if stored_manifest(addon) is None]
+            if not missing:
+                self.render_addons(addons, selected=selected)
+                return
+            self.render_addons(addons, "Loading addon details…", loading=True)
+
+            def hydrate() -> tuple[list[Addon], bool]:
+                failed = False
+                for addon in missing:
+                    try:
+                        manifest = self.addon_client.fetch_manifest(addon.url)
+                    except AddonError:
+                        failed = True
+                    else:
+                        profile.update_addon_manifest(addon, json.dumps(manifest))
+                return profile.list_addons(), failed
+
+            def hydrated(result: tuple[list[Addon], bool]) -> None:
+                updated, failed = result
+                self.render_addons(updated, "Some addon details could not be loaded." if failed else "",
+                                   retry=self.load_addons if failed else None, selected=selected)
+
+            self.run_addon_job(hydrate, hydrated, lambda error: self.render_addons(
+                addons, error, retry=self.load_addons))
+
+        self.render_addons([], "Loading addons…", loading=True)
+        self.run_addon_job(profile.list_addons, loaded, lambda error: self.render_addons(
+            [], error, retry=self.load_addons))
+
+    def edit_addon_url(self, value: str = "") -> None:
+        body, entry = addon_editor(self.install_addon, value)
+        self.show_popover(self.cards["Addons"][0], body, entry)
+
+    def install_addon(self, value: str) -> None:
+        self.close_popover()
+
+        def change(profile: ProfileData) -> None:
+            url = manifest_url(value)
+            manifest = self.addon_client.fetch_manifest(url)
+            profile.install_addon(url, json.dumps(manifest))
+
+        self.change_addons(change, note="Installing addon…",
+                           retry=lambda: self.edit_addon_url(value))
+
+    def change_addons(self, change: Callable[[ProfileData], None], *,
+                      selected: int | None = None, note: str = "Updating addons…",
+                      retry: Callable[[], None] | None = None) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def job() -> list[Addon]:
+            change(profile)
+            return profile.list_addons()
+
+        def failed(error: str) -> None:
+            def show(addons: list[Addon]) -> None:
+                self.render_addons(addons, error, retry=retry or (lambda: self.change_addons(
+                    change, selected=selected, note=note)))
+
+            self.run_addon_job(profile.list_addons, show, lambda _: show([]))
+
+        self.render_addons([], note, loading=True)
+        self.run_addon_job(job, lambda addons: self.render_addons(
+            addons, selected=selected), failed)
+
+    def addon_actions(self, anchor: Gtk.Button, addon: Addon, index: int, count: int) -> None:
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        def apply(change: Callable[[ProfileData], None], selected: int | None = addon.id) -> None:
+            self.close_popover()
+            self.change_addons(change, selected=selected)
+
+        toggle = self.button("Disable" if addon.enabled else "Enable",
+                             lambda: apply(lambda profile: profile.toggle_addon(addon.id)))
+        body.append(toggle)
+        for label, offset in (("Move up", -1), ("Move down", 1)):
+            if 0 <= index + offset < count:
+                body.append(self.button(label, lambda offset=offset: apply(
+                    lambda profile: profile.move_addon(addon.id, offset))))
+        body.append(self.button("Remove", lambda: self.confirm(
+            anchor, "Remove this addon?", "Remove",
+            lambda: apply(lambda profile: profile.delete_addon(addon.url), None))))
+        self.show_popover(anchor, body, toggle)
 
     def open_profiles(self) -> None:
         self.refresh_profiles(self.profiles)
@@ -400,6 +573,14 @@ class CinemaWindow(Adw.ApplicationWindow):
                 else:
                     cards[grid_index(index, direction, len(cards))].grab_focus()
                 return True
+            if section == "Addons" and focus not in self.sidebar:
+                index = cards.index(focus) if focus in cards else 0
+                if direction == "left":
+                    self.sidebar[SECTIONS.index("Settings")].grab_focus()
+                elif direction in ("up", "down"):
+                    offset = -1 if direction == "up" else 1
+                    cards[max(0, min(index + offset, len(cards) - 1))].grab_focus()
+                return True
             zone = "sidebar" if focus in self.sidebar else "content"
             items = self.sidebar if zone == "sidebar" else cards
             index = items.index(focus) if focus in items else 0
@@ -421,6 +602,10 @@ class CinemaWindow(Adw.ApplicationWindow):
     def on_close(self, *_args: object) -> bool:
         self.closed = True
         self.worker.shutdown(wait=False, cancel_futures=True)
+        if self.addon_job is not None:
+            self.addon_job.cancel()
+        self.addon_worker.submit(self.addon_client.close)
+        self.addon_worker.shutdown(wait=False)
         self.remote.close()
         Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
         return False

@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -17,6 +17,7 @@ BuildRequires:  python3
 BuildRequires:  python3-pip
 BuildRequires:  desktop-file-utils
 BuildRequires:  python3-pytest
+BuildRequires:  python3-requests
 BuildRequires:  python3-gobject
 BuildRequires:  gtk4
 BuildRequires:  libadwaita
@@ -80,6 +81,9 @@ update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.3.0-1
+- Add the Stremio client and per-profile addon management
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 0.2.0-1
 - Add profile-scoped SQLite storage, profile management, and database backups
 

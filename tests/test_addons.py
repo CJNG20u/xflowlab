@@ -1,0 +1,193 @@
+import json
+from collections.abc import Iterator
+from copy import deepcopy
+from pathlib import Path
+from threading import Event
+from unittest.mock import Mock, call
+
+import pytest
+import requests
+
+from src.addons import AddonClient, AddonError
+from src.db import CINEMETA, Addon, Database
+
+BASE = "https://example.test/config"
+URL = BASE + "/manifest.json"
+MANIFEST = {
+    "id": "test.addon", "name": "Test Addon", "version": "1.0.0",
+    "resources": ["catalog", "meta", {"name": "stream", "types": ["series"],
+                                      "idPrefixes": ["custom:"]}],
+    "types": ["movie", "series"], "idPrefixes": ["tt"],
+    "catalogs": [{"type": "movie", "id": "top", "extra": [
+        {"name": "search"}, {"name": "skip"}, {"name": "genre", "isRequired": True},
+    ]}],
+}
+
+
+@pytest.fixture
+def http() -> Mock:
+    return Mock(spec=requests.Session)
+
+
+def response(data: object) -> Mock:
+    reply = Mock(spec=requests.Response)
+    reply.json.side_effect = lambda: deepcopy(data)
+    return reply
+
+
+@pytest.fixture
+def client(http: Mock) -> Iterator[AddonClient]:
+    client = AddonClient(http)
+    yield client
+    client.close()
+
+
+def test_manifest_fetch_and_normalization(client: AddonClient, http: Mock) -> None:
+    http.get.return_value = response(MANIFEST)
+    assert client.fetch_manifest("  stremio://EXAMPLE.test/config/manifest.json  ") == MANIFEST
+    http.get.assert_called_once_with(URL, timeout=10)
+    http.get.return_value.raise_for_status.assert_called_once()
+
+
+@pytest.mark.parametrize("value", ["ftp://example.test/manifest.json", BASE,
+                                  URL + "#fragment", "https://:443/manifest.json"])
+def test_invalid_urls(client: AddonClient, http: Mock, value: str) -> None:
+    with pytest.raises(AddonError, match="ending in /manifest.json"):
+        client.fetch_manifest(value)
+    http.get.assert_not_called()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("name", ""), ("types", "movie"), ("catalogs", [{}]), ("idPrefixes", [1]),
+    ("resources", [{"name": "stream", "types": "series"}]),
+])
+def test_invalid_manifests(client: AddonClient, http: Mock, field: str, value: object) -> None:
+    http.get.return_value = response(dict(MANIFEST, **{field: value}))
+    with pytest.raises(AddonError, match="invalid manifest"):
+        client.fetch_manifest(URL)
+
+
+def test_resources(client: AddonClient, http: Mock) -> None:
+    episode = {"id": "tt123:1:2", "season": 1, "episode": 2}
+    meta = {"id": "tt123", "videos": [episode]}
+    streams = [
+        {"url": "https://video.test/play", "behaviorHints": {
+            "proxyHeaders": {"request": {"Referer": BASE}},
+        }},
+        {"ytId": "video"}, {"infoHash": "abc", "fileIdx": 1},
+        {"externalUrl": "https://video.test/external"},
+    ]
+    http.get.side_effect = [
+        response({"metas": []}), response({"metas": [meta]}), response({"meta": meta}),
+        response({"streams": streams}),
+    ]
+    assert client.catalog(URL, "movie", "top") == []
+    assert client.catalog(URL, "movie", "top", {
+        "search": "a & b/é", "skip": 0, "genre": "Sci-Fi",
+    }) == [meta]
+    assert client.meta(URL, "series", "tt123") == meta
+    assert client.streams(URL, "series", episode["id"]) == streams
+    assert http.get.call_args_list == [
+        call(BASE + "/catalog/movie/top.json", timeout=10),
+        call(BASE + "/catalog/movie/top/genre=Sci-Fi&search=a%20%26%20b%2F%C3%A9&skip=0.json",
+             timeout=10),
+        call(BASE + "/meta/series/tt123.json", timeout=10),
+        call(BASE + "/stream/series/tt123:1:2.json", timeout=10),
+    ]
+
+
+@pytest.mark.parametrize("method,key,ttl", [
+    ("catalog", "metas", 1800), ("meta", "meta", 21600), ("streams", "streams", 300),
+])
+def test_cache_expiry(http: Mock, method: str, key: str, ttl: int) -> None:
+    clock = Mock(return_value=0)
+    client = AddonClient(http, clock=clock)
+    value = {"id": "tt123"}
+    data = value if method == "meta" else [value]
+    http.get.side_effect = [response({}), response({key: data}), response({key: data})]
+    fetch = getattr(client, method)
+    try:
+        with pytest.raises(AddonError, match="invalid"):
+            fetch(URL, "movie", "tt123")
+        result = fetch(URL, "movie", "tt123")
+        (result if method == "meta" else result[0])["id"] = "changed"
+        clock.return_value = ttl - 1
+        assert fetch(URL, "movie", "tt123") == data
+        assert http.get.call_count == 2
+        clock.return_value = ttl
+        assert fetch(URL, "movie", "tt123") == data
+        assert http.get.call_count == 3
+    finally:
+        client.close()
+
+
+def test_parallel_results_and_error_isolation(client: AddonClient, http: Mock) -> None:
+    started, release = Event(), Event()
+
+    def get(url: str, *, timeout: int) -> Mock:
+        assert timeout == 10
+        if url.startswith(BASE + "/"):
+            started.set()
+            assert release.wait(3)
+            raise requests.Timeout()
+        assert started.wait(3)
+        return response({"streams": []})
+
+    http.get.side_effect = get
+    addons = [
+        Addon(1, URL, json.dumps(MANIFEST), 0, True),
+        Addon(2, "https://fast.test/manifest.json",
+              json.dumps(dict(MANIFEST, name="Fast")), 1, True),
+        Addon(3, "https://disabled.test/manifest.json", None, 2, False),
+        Addon(4, "https://wrong-type.test/manifest.json",
+              json.dumps(dict(MANIFEST, resources=[{"name": "stream", "types": ["movie"]}])),
+              3, True),
+    ]
+    results = client.query(addons, "stream", "series", "custom:1:2")
+    try:
+        fast = next(results)
+        assert (fast.position, fast.name, fast.data, fast.error) == (1, "Fast", [], None)
+    finally:
+        release.set()
+    slow, = results
+    assert (slow.position, slow.name) == (0, MANIFEST["name"])
+    assert isinstance(slow.error, AddonError)
+    assert http.get.call_count == 2
+
+
+def test_discovery_and_filters(client: AddonClient, http: Mock) -> None:
+    http.get.side_effect = [response(MANIFEST), response({"meta": {"id": "tt123"}})]
+    addon = Addon(1, URL, None, 0, True)
+    result, = client.query([addon], "meta", "movie", "tt123")
+    assert result.data == {"id": "tt123"}
+    cached = Addon(1, URL, json.dumps(MANIFEST), 0, True)
+    assert list(client.query([cached], "meta", "movie", "other:123")) == []
+    assert list(client.query([cached], "stream", "series", "tt123:1:2")) == []
+    assert list(client.query([cached], "catalog", "movie", "unknown")) == []
+    assert list(client.query([cached], "catalog", "movie", "top", {"search": "x"})) == []
+    assert http.get.call_count == 2
+
+    http.get.side_effect = None
+    http.get.return_value = response({"metas": []})
+    result, = client.query([cached], "catalog", "movie", "top", {"genre": "Drama"})
+    assert result.data == []
+
+
+def test_addon_management_is_profile_scoped(tmp_path: Path) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    first, = db.initialize()
+    other = db.add_profile("Other")
+    profile = db.for_profile(first.id)
+    default, = profile.list_addons()
+    assert default.url == CINEMETA and default.enabled
+    encoded = json.dumps(MANIFEST)
+    profile.update_addon_manifest(default, encoded)
+    profile.install_addon(URL, encoded)
+    _, new = profile.list_addons()
+    profile.move_addon(new.id, -1)
+    profile.toggle_addon(new.id)
+    profile.install_addon(URL, encoded)
+    assert [(a.url, a.enabled) for a in profile.list_addons()] == [(URL, False), (CINEMETA, True)]
+    profile.delete_addon(CINEMETA)
+    assert [a.url for a in profile.list_addons()] == [URL]
+    assert [a.url for a in db.for_profile(other.id).list_addons()] == [CINEMETA]
