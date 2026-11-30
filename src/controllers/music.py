@@ -186,7 +186,7 @@ class MusicController:
         if not available and (self.section() == "Music" or self.section().startswith("Music · ")):
             self.open_section("Home")
 
-    def new_music_view(self, heading: str, tag: str) -> MusicView:
+    def new_music_view(self, heading: str, tag: str, kind=MusicView) -> MusicView:
         profile, config = self.active_profile, self.music_config
 
         def submit(job: Callable, done: Callable, failed: Callable) -> None:
@@ -220,7 +220,7 @@ class MusicController:
         def artwork(cover: str) -> str:
             return self.music_proxy.url(self.local.base() if self.local else "", "getCoverArt", cover)
 
-        view = MusicView(heading, self.images, submit, artwork, self.open_music_item,
+        view = kind(heading, self.images, submit, artwork, self.open_music_item,
                          lambda: self.content_ready(tag))
         return view
 
@@ -247,12 +247,12 @@ class MusicController:
 
             view.add_row(name, fetch, lazy=True, paged=name != "Random albums")
 
-    def push_music_page(self, heading: str) -> MusicView:
+    def push_music_page(self, heading: str, kind=MusicView) -> MusicView:
         if focus := self.page_focus():
             self.last_focus[self.section()] = focus
         self.music_page_number += 1
         tag = f"Music · {self.music_page_number}"
-        view = self.new_music_view(heading, tag)
+        view = self.new_music_view(heading, tag, kind)
         page = Adw.NavigationPage.new(view, heading)
         page.set_tag(tag)
         self.nav.push(page)

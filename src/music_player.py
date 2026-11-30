@@ -51,7 +51,7 @@ class MusicPlayer:
 
     def changed(self, name: str, value: Any) -> None:
         if name == "time-pos" and isinstance(value, (int, float)) and isfinite(value):
-            second = int(value)
+            second = int(value * 4)
             if second == self.last_second:
                 return
             self.last_second = second

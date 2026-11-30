@@ -1144,6 +1144,9 @@ class CinemaWindow(MusicPlaybackController, MusicController, SettingsController,
         if (not self.ambient.active and self.popover is None and ambient_due(
                 self.ambient_prefs, time.monotonic() - self.last_input,
                 self.playback is not None)):
+            if self.music_active:
+                self.start_music_ambient()
+                return GLib.SOURCE_CONTINUE
             artwork = [self.stage_url] if self.stage_url else []
             if self.home is not None:
                 artwork += [str(card.meta.get("background") or "") for row in self.home.rows

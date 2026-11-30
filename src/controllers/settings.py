@@ -594,6 +594,8 @@ class SettingsController:
             panes["Appearance"].append(SettingGroup("Navigation", [
                 SettingRow("Show Music in the menu", "Personal Subsonic music library",
                            switch=appearance.show_music, action=toggle_appearance("show_music")),
+                SettingRow("Music ambient screen", "Use album art and a clock after idle",
+                           switch=appearance.music_ambient, action=toggle_appearance("music_ambient")),
             ]))
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))

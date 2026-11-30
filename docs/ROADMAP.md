@@ -14,6 +14,10 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M61 (1.59.0) adds fullscreen artwork, seek controls, transport, favorites, audio properties,
+  server lyrics and an opt-in music ambient screen with a moving readout. Media keys route to
+  music while browsing. MPRIS is deferred. See `src/views/now_playing.py`,
+  `src/music_lyrics.py`, and `tests/test_music_lyrics.py`.
 - M60 (1.58.0) adds background audio in libmpv, queue editing, Repeat and Shuffle, a
   Now Playing dock and remote controls. Audio stops before video opens. Queue state is
   saved per profile, and authenticated stream URLs stay in the loopback relay. Native
@@ -71,7 +75,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M61, the fullscreen Now Playing experience. M61–M62 are scoped
+- Next is M62, music playlists, favorites and listening history. M62 is scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone

@@ -445,6 +445,18 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.59.0 — Now Playing and music ambient
+
+- Tests cover timestamp ordering, offset, gaps, and fallback to plain lyrics.
+- [ ] Open Now Playing from the bar and Info, seek using the remote and verify codec,
+  bitrate and sample rate when available. Try Next, Previous, Stop and playback Back.
+- [ ] Play a track with synchronized lyrics and seek across several lines. Try plain
+  lyrics and a song without lyrics. Toggle OLED and check the backdrop is black.
+- [ ] Enable the music ambient screen and the general idle mode. Check the album art,
+  clock movement and wake behavior while music advances, then try OLED black.
+- [ ] Toggle a track's favorite state using an ordinary music account and confirm it
+  on the server. Check a server that denies the operation.
+
 ### 1.58.0 — Music playback and queue
 
 - Tests cover queue order, repeat boundaries, resume, profile isolation, Range relay and

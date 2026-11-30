@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from dataclasses import replace
 from math import isfinite
 from time import monotonic
 
@@ -11,10 +12,11 @@ from gi.repository import GLib, Gtk
 from .. import layout
 from ..music_library import MusicItem
 from ..music_player import MusicPlayer
+from ..music_lyrics import fetch_lyrics
+from ..subsonic import SubsonicClient
 from ..music_queue import REPEAT, SETTING, MusicQueue
-from ..playback_logic import format_time
 from ..remote_input import Action
-from ..views.common import label
+from ..views.now_playing import NowPlayingView
 from ..views.tv import dialog_button, menu_list
 
 QUALITY = "music_bitrate"
@@ -36,7 +38,9 @@ class MusicPlaybackController:
         self.music_duration = 0.0
         self.music_bitrate = 0
         self.music_last_save = 0.0
-        self.music_playback_note = None
+        self.music_playback_view: NowPlayingView | None = None
+        self.music_audio: dict[str, object] = {}
+        self.music_favorite: Gtk.Widget | None = None
         self.music_playback_tag = ""
         self.music_queue_tag = ""
         self.music_queue_view = None
@@ -72,17 +76,28 @@ class MusicPlaybackController:
             abbreviated = track.title if len(track.title) < 54 else track.title[:51] + "…"
             self.music_now_button.set_label(f"Now playing · {abbreviated}")
         self.music_bar_button.set_label("Play" if self.music_paused else "Pause")
-        if self.music_playback_note is not None:
-            position = format_time(self.music_queue.position)
-            duration = format_time(self.music_duration)
-            title = track.title if track else "Queue is empty."
-            if self.music_loading:
-                time = "Loading audio…"
-            elif track:
-                time = f"{position} / {duration}"
-            else:
-                time = ""
-            self.music_playback_note.set_label(f"{title}\n{time}")
+        if view := self.music_playback_view:
+            changed = view.track is None or track is None or view.track.id != track.id
+            view.show_track(track, oled=self.appearance.oled)
+            view.timing(self.music_queue.position, self.music_duration, self.music_loading)
+            if self.music_favorite is not None:
+                self.music_favorite.set_visible(track is not None)
+                self.music_favorite.set_label("Unfavorite" if track and track.starred else "Favorite")
+            view.show_audio_info(self.music_audio)
+            if changed and track is not None and self.section() == self.music_playback_tag:
+                self.load_music_lyrics(view, track)
+
+    def start_music_ambient(self) -> None:
+        track = self.music_queue.current
+        if not self.music_active or track is None or not self.appearance.music_ambient:
+            return
+        art = self.music_proxy.url(self.local.base() if self.local else "",
+                                   "getCoverArt", track.artwork)
+        prefs = self.ambient_prefs
+        if self.appearance.oled:
+            prefs = replace(prefs, mode="Black")
+        name = " · ".join(filter(None, (track.title, track.artist)))
+        self.ambient.start(replace(prefs, clock=True), [art] if art else [], caption=name)
 
     def persist_music_queue(self) -> None:
         profile = self.active_profile
@@ -110,6 +125,7 @@ class MusicPlaybackController:
         self.music_stopping = False
         self.music_paused = False
         self.music_duration = float(track.duration)
+        self.music_audio.clear()
         if not retry:
             self.music_retries = 0
         self.music_player.load(self.music_generation, url, self.music_queue.position,
@@ -117,6 +133,8 @@ class MusicPlaybackController:
         self.persist_music_queue()
         self.update_music_bar()
         self.refresh_music_queue_view()
+        if self.ambient.active and self.ambient.caption.get_visible():
+            self.start_music_ambient()
 
     def music_event(self, generation: int, key: str, value: object) -> None:
         if self.closed or generation != self.music_generation or not self.music_active:
@@ -138,6 +156,8 @@ class MusicPlaybackController:
             self.music_volume = float(value)
         elif key == "mute" and isinstance(value, bool):
             self.music_muted = value
+        elif key in ("audio-codec-name", "audio-bitrate", "audio-params"):
+            self.music_audio[key] = value
         elif key == "ended":
             if self.music_queue.advance(1, automatic=True):
                 self.play_music_queue()
@@ -164,6 +184,8 @@ class MusicPlaybackController:
             self.persist_music_queue()
         self.music_active = self.music_loading = False
         self.music_stopping = True
+        if hasattr(self, "ambient") and self.ambient.active and self.ambient.caption.get_visible():
+            self.ambient.stop()
         self.music_generation += 1
         generation = self.music_generation
         self.update_music_bar()
@@ -201,6 +223,19 @@ class MusicPlaybackController:
             else:
                 self.music_player.command("add", "volume", 5 if action == Action.VOLUME_UP else -5)
             return True
+        if action == Action.MUSIC_NEXT:
+            self.move_music(1)
+            return True
+        if action == Action.MUSIC_PREVIOUS:
+            self.move_music(-1)
+            return True
+        if action == Action.MEDIA_STOP:
+            self.stop_music()
+            return True
+        if (self.music_playback_view is not None and focus is self.music_playback_view.timeline
+                and action in (Action.DPAD_LEFT, Action.DPAD_RIGHT)):
+            self.music_player.command("seek", -10 if action == Action.DPAD_LEFT else 10)
+            return True
         if action == Action.INFO:
             self.open_music_playback()
             return True
@@ -220,10 +255,10 @@ class MusicPlaybackController:
     def open_music_playback(self) -> None:
         if self.section() == self.music_playback_tag or self.music_queue.current is None:
             return
-        view = self.push_music_page("Now playing")
+        view = self.push_music_page("Now playing", NowPlayingView)
         self.music_playback_tag = self.section()
-        self.music_playback_note = label("", "section-title")
-        view.content.append(self.music_playback_note)
+        self.music_playback_view = view
+        view.seek = lambda seconds: self.music_player.command("seek", seconds, "absolute")
 
         def toggle_shuffle(_button: Gtk.Button) -> None:
             self.music_queue.toggle_shuffle()
@@ -239,18 +274,56 @@ class MusicPlaybackController:
         view.buttons([("Previous", lambda _: self.move_music(-1)),
                       ("Play / Pause", lambda _: self.toggle_music_pause()),
                       ("Next", lambda _: self.move_music(1)),
-                      ("−10 seconds", lambda _: self.music_player.command("seek", -10)),
-                      ("+10 seconds", lambda _: self.music_player.command("seek", 10)),
+                      ("Queue", lambda _: self.open_music_queue()),
+                      ("Favorite", lambda _: self.favorite_music()),
                       ("Volume −", lambda _: self.music_player.command("add", "volume", -5)),
                       ("Volume +", lambda _: self.music_player.command("add", "volume", 5)),
                       ("Mute", lambda _: self.music_player.command("cycle", "mute")),
-                      ("Queue", lambda _: self.open_music_queue()),
                       ("Stop", lambda _: self.stop_music()),
+                      ("Back", lambda _: self.handle_back()),
                       (f"Shuffle: {'On' if self.music_queue.shuffled else 'Off'}", toggle_shuffle),
                       (f"Repeat: {self.music_queue.repeat}", toggle_repeat)])
         shuffle, repeat = view.control_rows[-1]
+        self.music_favorite = view.control_rows[1][4]
+        view.add_lyrics_controls()
         self.update_music_bar()
         self.restore_focus()
+
+    def load_music_lyrics(self, view: NowPlayingView, track: MusicItem) -> None:
+        config = self.music_config
+
+        def load():
+            with SubsonicClient(config) as client:
+                return fetch_lyrics(client, track)
+
+        def ready(lyrics) -> None:
+            if self.music_playback_view is view and view.track is not None and view.track.id == track.id:
+                view.set_lyrics(lyrics)
+                view.timing(self.music_queue.position, self.music_duration, self.music_loading)
+
+        view.submit(load, ready, lambda _error: None)
+
+    def favorite_music(self) -> None:
+        track = self.music_queue.current
+        view = self.music_playback_view
+        if track is None or view is None:
+            return
+        config = self.music_config
+        favorite = not track.starred
+
+        def save() -> None:
+            with SubsonicClient(config) as client:
+                client.call("star" if favorite else "unstar", {"id": track.id}, retry=False)
+
+        def saved(_: None) -> None:
+            self.music_queue.tracks[:] = [
+                replace(item, starred=favorite) if item.id == track.id else item
+                for item in self.music_queue.tracks]
+            self.persist_music_queue()
+            self.update_music_bar()
+            self.notify("Favorited this track." if favorite else "Removed from favorites.")
+
+        view.submit(save, saved, self.notify)
 
     def open_music_queue(self) -> None:
         view = self.push_music_page("Music queue")

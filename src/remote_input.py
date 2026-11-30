@@ -43,6 +43,9 @@ class Action(enum.Enum):
     BACK = "BACK"
     INFO = "INFO"
     PLAY_PAUSE = "PLAY_PAUSE"
+    MUSIC_NEXT = "MUSIC_NEXT"
+    MUSIC_PREVIOUS = "MUSIC_PREVIOUS"
+    MEDIA_STOP = "MEDIA_STOP"
     VOLUME_UP = "VOLUME_UP"
     VOLUME_DOWN = "VOLUME_DOWN"
     MUTE = "MUTE"
@@ -78,7 +81,10 @@ for _action, _names in {
     Action.VOLUME_UP: ("XF86AudioRaiseVolume", "plus", "KP_Add", "equal"),
     Action.VOLUME_DOWN: ("XF86AudioLowerVolume", "minus", "KP_Subtract"),
     Action.MUTE: ("XF86AudioMute", "m", "M"),
-    Action.AUDIO_TRACK: ("a", "A", "XF86AudioNext"),
+    Action.AUDIO_TRACK: ("a", "A"),
+    Action.MUSIC_NEXT: ("XF86AudioNext",),
+    Action.MUSIC_PREVIOUS: ("XF86AudioPrev",),
+    Action.MEDIA_STOP: ("XF86AudioStop",),
     Action.SUBTITLES: ("s", "S", "XF86Subtitle"),
 }.items():
     for _kv in _keyvals(*_names):
@@ -269,6 +275,7 @@ CEC_KEYMAP: dict[str, Action] = {
     "left": Action.DPAD_LEFT, "right": Action.DPAD_RIGHT,
     "exit": Action.BACK, "back": Action.BACK, "clear": Action.BACK, "root menu": Action.BACK,
     "display information": Action.INFO, "contents menu": Action.INFO, "setup menu": Action.INFO,
+    "stop": Action.MEDIA_STOP, "forward": Action.MUSIC_NEXT, "backward": Action.MUSIC_PREVIOUS,
     "play": Action.PLAY_PAUSE, "pause": Action.PLAY_PAUSE,
     "pause-play function": Action.PLAY_PAUSE, "play function": Action.PLAY_PAUSE,
     "volume up": Action.VOLUME_UP, "volume down": Action.VOLUME_DOWN, "mute": Action.MUTE,

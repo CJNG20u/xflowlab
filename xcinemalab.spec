@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.58.0
+Version:        1.59.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.59.0-1
+- Add fullscreen Now Playing, lyrics, media keys and music ambient mode
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.58.0-1
 - Play music in the background with libmpv and a profile-local queue
 

@@ -360,7 +360,8 @@ class NavigationController:
                 self.remote.after_ok_release(lambda: view.handle_action(action, focus)
                                              if self.playback is view else None)
                 return True
-            return self.playback.handle_action(action, focus)
+            return self.playback.handle_action(
+                Action.AUDIO_TRACK if action == Action.MUSIC_NEXT else action, focus)
         if pop is None and self.dialog is None and self.music_controls(action, focus):
             return True
         if action in DIRECTIONS:

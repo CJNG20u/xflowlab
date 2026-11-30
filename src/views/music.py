@@ -23,14 +23,14 @@ class MusicView(ScrollBody):
         self.images, self.submit, self.artwork = images, submit, artwork
         self.opened, self.focus_ready = opened, focus_ready
         self.rows: list[Row] = []
-        self.control_rows: list[list[Gtk.Button]] = []
+        self.control_rows: list[list[Gtk.Widget]] = []
         self.entries: dict[Gtk.Button, MusicItem] = {}
 
-    def focus_rows(self) -> list[list[Gtk.Button]]:
+    def focus_rows(self) -> list[list[Gtk.Widget]]:
         groups = (*self.control_rows, *(row.buttons for row in self.rows))
         rows = []
         for group in groups:
-            visible = [button for button in group if button.get_visible()]
+            visible = [button for button in group if button.get_visible() and button.is_sensitive()]
             if visible:
                 rows.append(group if len(visible) == len(group) else visible)
         return rows

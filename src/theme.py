@@ -87,6 +87,7 @@ class Appearance:
     oled: bool = False  # pure black page and near-black surfaces for OLED TVs
     focus_gradient: bool = True  # green→purple focus outline; off = solid accent ring
     show_music: bool = False
+    music_ambient: bool = False
 
     @classmethod
     def load(cls, stored: object) -> Appearance:
@@ -96,7 +97,8 @@ class Appearance:
         return cls(theme if isinstance(theme, str) and theme in THEMES else DEFAULT_THEME,
                    accent_hex(stored.get("accent")), stored.get("reduce_motion") is True,
                    False, stored.get("show_discover") is True, stored.get("oled") is True,
-                   stored.get("focus_gradient") is not False, stored.get("show_music") is True)
+                   stored.get("focus_gradient") is not False, stored.get("show_music") is True,
+                   stored.get("music_ambient") is True)
 
     @property
     def palette(self) -> Palette:
