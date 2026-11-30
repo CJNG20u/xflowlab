@@ -56,6 +56,8 @@ src/
   stream_badges.py      Resolution/HDR/audio/codec/size/cached/release-group badges from stream text
   stream_selector.py    Smart Playback ranking, filters, preferences and source memory (pure logic)
   playback_logic.py     Chapter skips, time labels and scrub acceleration (pure logic)
+  playback_prefs.py     Player behaviour, per-series speed/sync, reconnect logic (pure logic)
+  skip_segments.py      IntroDB/AniSkip/chapter skip segments, cache and preferences
   subtitles.py          Subtitle style settings, mpv options and preview CSS (pure logic)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
@@ -224,8 +226,11 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   actions Play/Pause, Audio, Subtitles, Aspect (Auto/16:9/4:3/2.35:1/Fill via mpv
   `video-aspect-override` and `panscan`), Episodes (series) and Streams (back to the picker,
   position is kept through saved progress). Back hides the HUD before stopping playback.
-- Skip intro / Skip credits: chapters titled Intro/Opening/OP/Recap or Credits/Ending/ED show a
-  focusable button for the rest of that chapter (`src/playback_logic.py`).
+- Skip segments (`src/skip_segments.py`, settings `skip_segments`, per series `series_skip`):
+  IntroDB (IMDb ids) and AniSkip (`mal:` ids) timestamps, looked up after playback starts on
+  the browse pool and cached 7 days, plus chapter markers they don't cover. Button ("Skip
+  intro/recap/opening/ending/credits") or Automatic (once per segment) or Off. Never invent
+  timestamps; segments longer than the file are dropped.
 - Series: at the end, offer "Next episode" with a countdown (setting, default on, 5–30 s). After
   `still_watching` episodes started by the countdown in a row it asks "Are you still watching?"
   instead (`window.autoplay_chain`, reset by any manual pick).

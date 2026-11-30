@@ -48,6 +48,10 @@ from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.settings_hub import SettingGroup, SettingRow, SettingsHub  # noqa: E402
 from .views.tv import TVDialog, action_row, dialog_button, menu_list  # noqa: E402
 from .views.auto_pick import AutoPick, candidate  # noqa: E402
+from .skip_segments import (  # noqa: E402
+    MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
+    MediaId, SkipPrefs, SkipProvider,
+)
 from .playback_prefs import (  # noqa: E402
     SERIES_SETTING, SETTING as PLAYBACK_SETTING, PlaybackPrefs, SeriesPrefs, recall_series,
     remember_series,
@@ -89,6 +93,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.addon_client = AddonClient()
         self.trakt = TraktSettings(self)
         self.images = ImageLoader()
+        self.skip_provider = SkipProvider(self.images.directory.parent)
         self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
         self.home: HomeView | None = None
         self.home_dirty = True
@@ -746,7 +751,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         origin.failure.set_visible(False)
 
         def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
-                               PlaybackPrefs, SeriesPrefs]:
+                               PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None]:
             items = [item for item in list_progress(profile)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
@@ -765,7 +770,10 @@ class CinemaWindow(Adw.ApplicationWindow):
                     bool(profile.get_setting("next_episode", True)),
                     SubtitleStyle.load(profile.get_setting(SUBTITLE_SETTING)).mpv_options(),
                     "no" if profile.get_setting("hwdec", "auto") == "off" else "auto-copy-safe",
-                    prefs, series)
+                    prefs, series, SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
+                    (profile.get_setting(SKIP_SERIES_SETTING) or {}).get(request.meta_id)
+                    if request.type == "series" and isinstance(
+                        profile.get_setting(SKIP_SERIES_SETTING), dict) else None)
 
         def save(progress: Progress) -> None:
             def store() -> None:
@@ -787,10 +795,10 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.notify(f"Playback failed. {reason}")
 
         def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str,
-                                  PlaybackPrefs, SeriesPrefs]) -> None:
+                                  PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None]) -> None:
             self.pending_playback = None
             (position, watched, alang, slang, sub_scale, next_enabled, sub_options,
-             hwdec, prefs, series) = settings
+             hwdec, prefs, series, skip, skip_series) = settings
             next_id = self.details.next_episode(request.video_id) if self.details else None
 
             def play_episode(video_id: str, automatic: bool = False) -> None:
@@ -810,6 +818,17 @@ class CinemaWindow(Adw.ApplicationWindow):
                     return  # movies: only for this viewing
                 self.worker.submit(lambda: profile.set_setting(SERIES_SETTING, remember_series(
                     profile.get_setting(SERIES_SETTING), request.meta_id, updated)))
+
+            def skip_series_changed(mode: str | None) -> None:
+                def store() -> None:
+                    stored = profile.get_setting(SKIP_SERIES_SETTING)
+                    modes = dict(stored) if isinstance(stored, dict) else {}
+                    modes.pop(request.meta_id, None)
+                    if mode in SKIP_MODES:
+                        modes[request.meta_id] = mode
+                    profile.set_setting(SKIP_SERIES_SETTING, modes)
+
+                self.worker.submit(store)
 
             details = self.details
             episodes: list[tuple[str, str]] = []
@@ -835,7 +854,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                                     play_episode=play_episode, switch_stream=self.stop_playback,
                                     started=started, prefs=prefs, series=series,
                                     series_changed=series_changed, chain=self.autoplay_chain,
-                                    keep_awake=self.keep_awake)
+                                    keep_awake=self.keep_awake, skip=skip,
+                                    skip_series=skip_series,
+                                    skip_series_changed=skip_series_changed)
                 self.playback = view
                 self.player_stop = self.stop_playback
                 page = Adw.NavigationPage.new(view, "Playback")
@@ -844,6 +865,16 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.nav.push(page)
                 view.start(stream, position, watched, alang, slang, sub_scale,
                            sub_options=sub_options, hwdec=hwdec)
+                if skip.online and skip.for_series(skip_series).mode != "Off":
+                    media = MediaId(request.type, request.meta_id, request.video_id)
+
+                    def segments_ready(future: Future) -> bool:
+                        if self.playback is view and future.exception() is None:
+                            view.set_online_segments(future.result())
+                        return GLib.SOURCE_REMOVE
+
+                    self.browse_worker.submit(self.skip_provider.lookup, media).add_done_callback(
+                        lambda future: GLib.idle_add(segments_ready, future))
             except Exception:
                 log.exception("Could not start playback")
                 fail("Could not open this stream on the local player.")
@@ -1171,6 +1202,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "commit": build_commit(),
                 "smart": StreamPrefs.load(profile.get_setting(SMART_SETTING)),
                 "player": PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING)),
+                "skip": SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
             }
 
         def loaded(values: dict[str, object]) -> None:
@@ -1331,6 +1363,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             ],
         }
         panes["Playback"].insert(1, self.player_behaviour_group(values))
+        panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
         # Rows are rebuilt with fresh values; keep "where you were" pointing at the new widget so
         # coming back from a sub-page still lands on the same row.
@@ -1370,6 +1403,28 @@ class CinemaWindow(Adw.ApplicationWindow):
                        switch=prefs.keep_awake, action=lambda _: self.save_setting(
                            PLAYBACK_SETTING, replace(prefs, keep_awake=not prefs.keep_awake
                                                      ).dump())),
+        ])
+
+    def skipping_group(self, values: dict[str, object]) -> SettingGroup:
+        stored = values.get("skip")
+        prefs = stored if isinstance(stored, SkipPrefs) else SkipPrefs()
+
+        def store(updated: SkipPrefs) -> None:
+            self.save_setting(SKIP_SETTING, updated.dump())
+
+        modes = list(SKIP_MODES)
+        return SettingGroup("Intro, recap and credits", [
+            SettingRow("Skip segments", "Button shows Skip intro; Automatic skips by itself",
+                       prefs.mode, action=lambda _: store(replace(
+                           prefs, mode=modes[(modes.index(prefs.mode) + 1) % len(modes)]))),
+            SettingRow("Online timestamps",
+                       "IntroDB (IMDb titles) and AniSkip (MyAnimeList ids); "
+                       "chapter markers are always used",
+                       switch=prefs.online,
+                       action=lambda _: store(replace(prefs, online=not prefs.online))),
+            SettingRow("Skip credits and endings", "Also offer to skip end credits",
+                       switch=prefs.credits,
+                       action=lambda _: store(replace(prefs, credits=not prefs.credits))),
         ])
 
     def smart_playback_groups(self, values: dict[str, object]) -> list[SettingGroup]:
@@ -2238,6 +2293,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         if self.addon_job is not None:
             self.addon_job.cancel()
         self.images.close()
+        self.skip_provider.close()
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 
         def close_clients() -> None:

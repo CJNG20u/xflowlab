@@ -18,7 +18,7 @@ Release tags are created by the owner only.
 |---|---|---|---|
 | 1 | Intelligent stream selection | **Done (1.12.0)** — HW check pending | — |
 | 2 | Advanced playback experience | **Done (1.13.0)** — HW check pending | 1 |
-| 3 | Intro/recap/outro skipping | Partial | 2 |
+| 3 | Intro/recap/outro skipping | **Done (1.14.0)** — HW check pending | 2 |
 | 4 | External subtitles | Partial | 2, 13 (subtitles resource) |
 | 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
 | 6 | Home, Discover, Library expansion | Partial | 5 for trending/upcoming rows |
@@ -82,12 +82,24 @@ keep-awake), Settings → Playback → Player behaviour. Tests: `tests/test_play
 | Sleep / screen-lock inhibit | Done | `Gtk.Application.inhibit(IDLE|SUSPEND)` while playing, released on stop — HW check on Plasma Bigscreen |
 | Episode / source switching | Done (existing) | HUD → Episodes / Streams |
 
-## 3 — Intro/recap/outro skipping — Partial
+## 3 — Intro/recap/outro skipping — Done (1.14.0)
 
-Exists: chapter-name based Skip intro / Skip credits (`src/playback_logic.py`). Missing:
-provider interface, IntroDB and AniSkip clients (verify current public APIs and terms first —
-do not guess endpoints), recap/opening/ending variants, auto-skip option, per-series
-preference, timestamp cache, duration matching.
+Code: `src/skip_segments.py` (providers, parsers, cache, prefs), `views/playback.py`
+(`segments()`, `update_skip`, per-series mode in Options), Settings → Playback → Intro, recap
+and credits. Tests: `tests/test_skip_segments.py` (mocked HTTP).
+
+| Feature | Status | Notes |
+|---|---|---|
+| Provider architecture | Done | `SkipProvider.lookup(MediaId)`; parsers per provider |
+| IntroDB | Done | Documented key-free `GET api.introdb.app/segments` (imdb_id, season, episode / is_movie); intro, recap, outro |
+| AniSkip | Done | `v1/skip-times/{mal}/{ep}?types=op&types=ed` as used by public clients; only `mal:` ids — Kitsu ids need a mapping service (not added) |
+| TheIntroDB (theintrodb.org) | Not added | Public API docs could not be read to confirm endpoints; add when verified |
+| Chapter fallback | Done | Chapters not covered by online data |
+| Intro / Recap / Opening / Ending / Credits buttons | Done | |
+| Automatic skipping | Done | Once per segment per playback |
+| Per-series preference | Done | `series_skip` |
+| Cache | Done | `~/.cache/xcinemalab/skip-segments.json`, 7 days; failures not cached |
+| Duration matching / bad data | Done | Segments past the file's duration are dropped |
 
 ## 4 — External subtitles — Partial
 
@@ -190,4 +202,4 @@ playback start/stop → `controllers/playback.py`; addons page → `views/addons
 
 ## Resume here
 
-Next: Milestone 3 — skip-segment providers.
+Next: Milestone 4 — external subtitles.

@@ -214,3 +214,11 @@ the checks above.
 - [ ] While a video plays the TV never dims, locks or sleeps (leave it longer than the KDE screen-off timeout); after Back, the normal timeout works again.
 - [ ] HUD → Options: Speed cycles 0.5×–2×; Audio sync and Subtitle sync move in 100 ms steps; Reset. For a series, the next episode starts with the same speed and sync.
 - [ ] Settings → Playback → Player behaviour: Seek step 5/10/15/30 s (hold Left/Right to speed up), Resume = Start over always starts at 0, Watched at 85 % marks watched earlier, countdown length, Are you still watching after N auto-played episodes (OK = Keep watching, Stop), Keep the screen awake off.
+
+### 1.14.0 — Intro / recap / credits skipping (Milestone 3)
+
+- [ ] A popular IMDb series (e.g. Breaking Bad S01E01): a "Skip intro" button appears during the intro even without chapters (IntroDB). OK skips to its end. Same for "Skip credits" near the end.
+- [ ] Settings → Playback → Intro, recap and credits: Automatic skips by itself with a "Skipped intro" note (only once per segment, so seeking back into it lets you watch it). Off hides everything.
+- [ ] HUD → Options → "Skip intros in this series" overrides the default for that series only, and is remembered for its next episodes.
+- [ ] Online timestamps off: only chapter markers (as before). No network: nothing breaks, chapter markers still work.
+- [ ] An anime from an addon with `mal:` ids: openings/endings from AniSkip. Kitsu-id anime: chapters only (no id mapping by design).

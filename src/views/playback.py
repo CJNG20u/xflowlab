@@ -9,7 +9,8 @@ from time import monotonic
 from gi.repository import GLib, Gtk
 
 from ..db import Progress
-from ..playback_logic import Scrubber, format_time, skip_target
+from ..playback_logic import Scrubber, format_time
+from ..skip_segments import MODES as SKIP_MODES, Segment, SkipPrefs, active, chapter_segments, fits
 from ..playback_prefs import (
     PlaybackPrefs, Recovery, SeriesPrefs, delay_label, speed_label, still_watching_due,
 )
@@ -36,7 +37,9 @@ class PlaybackView(Gtk.Overlay):
                  started: Callable[[], None] | None = None,
                  prefs: PlaybackPrefs | None = None, series: SeriesPrefs | None = None,
                  series_changed: Callable[[SeriesPrefs], None] | None = None,
-                 chain: int = 0, keep_awake: Callable[[bool], None] | None = None) -> None:
+                 chain: int = 0, keep_awake: Callable[[bool], None] | None = None,
+                 skip: SkipPrefs | None = None, skip_series: str | None = None,
+                 skip_series_changed: Callable[[str | None], None] | None = None) -> None:
         super().__init__(focusable=True)
         self.started_callback = started
         self.prefs = prefs or PlaybackPrefs()
@@ -49,6 +52,11 @@ class PlaybackView(Gtk.Overlay):
         self.buffering = False
         self.stream: Stream | None = None
         self.play_options: dict[str, object] = {}
+        self.skip_prefs = skip or SkipPrefs()
+        self.skip_series = skip_series if skip_series in SKIP_MODES else None
+        self.skip_series_changed = skip_series_changed
+        self.online_segments: list[Segment] = []
+        self.skipped: set[tuple[str, float]] = set()
         self.add_css_class("playback")
         from ..player import Player
 
@@ -204,12 +212,36 @@ class PlaybackView(Gtk.Overlay):
             self.remaining.set_label("-" + format_time(max(0.0, duration - pos)))
         self.play_pause.set_label("Play" if self.player.is_paused() else "Pause")
 
+    def set_online_segments(self, segments: list[Segment]) -> None:
+        """Timestamps from IntroDB/AniSkip, arriving after playback started."""
+        if not self.closed:
+            self.online_segments = segments
+
+    def segments(self) -> list[Segment]:
+        """Provider timestamps that fit this file, plus chapter markers they don't cover."""
+        duration = self.player.duration()
+        online = fits(self.online_segments, duration)
+        chapters = [segment for segment in chapter_segments(self.player.chapters(), duration)
+                    if not any(item.start < segment.end and segment.start < item.end
+                               for item in online)]
+        return sorted(online + chapters, key=lambda segment: segment.start)
+
+    @property
+    def effective_skip(self) -> SkipPrefs:
+        return self.skip_prefs.for_series(self.skip_series)
+
     def update_skip(self) -> None:
-        target = None
+        segment = None
         if self.started and not self.ended:
-            target = skip_target(self.player.chapters(), self.player.time_pos(),
-                                 self.player.duration())
-        if target is None:
+            segment = active(self.segments(), self.player.time_pos(), self.effective_skip)
+        if segment is not None and self.effective_skip.mode == "Automatic":
+            key = (segment.kind, segment.start)
+            if key not in self.skipped:
+                self.skipped.add(key)
+                self.player.seek_absolute(segment.end)
+                self.show_osd(segment.label.replace("Skip", "Skipped"))
+            segment = None
+        if segment is None:
             if self.skip_button.get_visible():
                 had_focus = self.skip_button.has_focus()
                 self.skip_button.set_visible(False)
@@ -217,9 +249,8 @@ class PlaybackView(Gtk.Overlay):
                 if had_focus:
                     self.grab_focus()
             return
-        label, seek = target
-        self.skip_seek = seek
-        self.skip_button.set_label(label)
+        self.skip_seek = segment.end
+        self.skip_button.set_label(segment.label)
         if not self.skip_button.get_visible():
             self.skip_button.set_visible(True)
             if not self.hud_visible and not self.prompt.get_visible():
@@ -574,12 +605,26 @@ class PlaybackView(Gtk.Overlay):
             rows.append(row)
         rows.append(dialog_button("Reset speed and sync", lambda: self.change_series(
             SeriesPrefs()), menu=True))
+        if self.request.type == "series":
+            self.skip_mode_button = dialog_button("", self.cycle_series_skip, menu=True)
+            rows.append(self.skip_mode_button)
         self.refresh_options()
         self.show_menu(self.options_button, menu_list(rows), self.speed_button)
+
+    def cycle_series_skip(self) -> None:
+        """This series: profile default → Button → Automatic → Off → default."""
+        order: list[str | None] = [None, *SKIP_MODES]
+        self.skip_series = order[(order.index(self.skip_series) + 1) % len(order)]
+        if self.skip_series_changed is not None:
+            self.skip_series_changed(self.skip_series)
+        self.refresh_options()
 
     def refresh_options(self) -> None:
         if not hasattr(self, "speed_button"):
             return
+        if hasattr(self, "skip_mode_button"):
+            mode = self.skip_series or f"Default ({self.skip_prefs.mode})"
+            self.skip_mode_button.set_label(f"Skip intros in this series · {mode}")
         self.speed_button.set_label(f"Speed · {speed_label(self.series.speed)}")
         for name, heading in (("audio_delay_ms", "Audio sync"), ("sub_delay_ms", "Subtitle sync")):
             self.delay_labels[name].set_label(f"{heading} · {delay_label(getattr(self.series, name))}")
