@@ -153,7 +153,7 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Continue Watching, Trakt Watchlist, addon catalog rows | Done (existing) | |
 | Recently Watched row | Done | Opt-in in Home rows (new rows never appear by surprise) |
 | Popular movies/series | Done (existing) | Cinemeta "Popular" catalog rows |
-| Up Next | Missing | Needs next-episode lookup per series in progress (meta per series) |
+| Up Next | Done (1.29.0) | Opt-in Home row: next released, unwatched episode after the last finished one (series meta via addons, off the main thread) |
 | Trending / new / upcoming / recommendations / Trakt lists | Missing | Needs Trakt public endpoints or TMDB (Milestones 5, 7) |
 | Custom collections, favorites | Missing | Library is the favorites list today |
 | Library filters (type, unwatched, watched, in progress) | Done | |

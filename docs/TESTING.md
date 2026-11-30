@@ -300,6 +300,11 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.29.0 — Up Next
+
+- [ ] Settings → Content & Discovery → Home rows → show "Up Next". Finish an episode: Home shows the next episode (S1:E3) of that series; a half-watched episode stays in Continue Watching instead.
+- [ ] After the last aired episode, the series leaves Up Next until a new one is released.
+
 ### 1.28.0 — Trailers
 
 - [ ] Open The Matrix: Details shows "Trailer"; it plays full screen (needs `yt-dlp`), Back returns to Details, and Continue Watching is unchanged.

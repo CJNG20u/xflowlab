@@ -10,7 +10,9 @@ from ..addons import AddonClient, Json, home_catalogs, stored_manifest
 from ..db import Addon, ProfileData, Progress
 from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
-from ..library_logic import RECENT, recently_watched
+from ..library_logic import (
+    RECENT, UP_NEXT, next_episode, recently_watched, up_next_candidates,
+)
 from ..trakt import cached_snapshot, merge_progress
 from .. import layout, parental
 from .common import (
@@ -110,6 +112,9 @@ class HomeView(Gtk.Box):
         self.continue_row = self.make_row("Continue Watching", self.body, CONTINUE)
         self.recent_row = self.make_row("Recently Watched", self.body, RECENT)
         self.recent_row.box.set_visible(False)
+        self.upnext_row = self.make_row("Up Next", self.body, UP_NEXT)
+        self.upnext_row.box.set_visible(False)
+        self.upnext_key: list[tuple[str, str]] | None = None
         self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
                               if trakt_configured else None)
         self.watchlist: list[Json] | None = None
@@ -193,11 +198,12 @@ class HomeView(Gtk.Box):
         self.update_watchlist(addons, watchlist)
         self.update_continue(addons, progress)
         self.update_recent(addons, progress)
+        self.update_up_next(addons, progress)
         enabled = [addon for addon in addons if addon.enabled]
         if not enabled:
             self.body.append(label("No enabled addons."))
         catalogs = {key: (addon, catalog) for key, _, addon, catalog in catalog_rows(enabled)}
-        fixed = {CONTINUE: self.continue_row, RECENT: self.recent_row}
+        fixed = {CONTINUE: self.continue_row, UP_NEXT: self.upnext_row, RECENT: self.recent_row}
         if self.watchlist_row is not None:
             fixed[WATCHLIST] = self.watchlist_row
         previous: Gtk.Widget | None = None
@@ -205,7 +211,8 @@ class HomeView(Gtk.Box):
             if key in fixed:
                 box = fixed[key].box
                 box.set_visible(layout.visible(key)
-                                and (key not in (CONTINUE, RECENT) or bool(fixed[key].buttons)))
+                                and (key not in (CONTINUE, UP_NEXT, RECENT)
+                                     or bool(fixed[key].buttons)))
                 self.body.reorder_child_after(box, previous)
                 previous = box
             elif layout.visible(key):
@@ -352,6 +359,50 @@ class HomeView(Gtk.Box):
             row.append(card)
             self.hydrate_poster(addons, row, card, "")
         self.focus_ready()
+
+    def update_up_next(self, addons: list[Addon], progress: list[Progress]) -> None:
+        """Next unwatched episode of series you finished an episode of; hidden when empty."""
+        row = self.upnext_row
+        candidates = up_next_candidates(progress) if self.layout.visible(UP_NEXT) else []
+        if candidates == self.upnext_key:
+            return
+        self.upnext_key = candidates
+        if not candidates:
+            row.clear()
+            row.box.set_visible(False)
+            return
+        watched: dict[str, set[str]] = {}
+        for item in progress:
+            if item.watched:
+                watched.setdefault(item.meta_id, set()).add(item.video_id)
+        client = self.client
+
+        def job() -> list[tuple[Json, Json]]:
+            found = []
+            for meta_id, last in candidates:
+                try:
+                    meta = find_meta(client, addons, "series", meta_id)
+                except Exception:
+                    continue
+                video = next_episode(meta, last, watched.get(meta_id, set()))
+                if video is not None:
+                    found.append((meta, video))
+            return found
+
+        def done(found: list[tuple[Json, Json]]) -> None:
+            if self.upnext_key is not candidates:
+                return
+            row.clear()
+            row.message("")
+            for meta, video in found:
+                card = WideCard(meta, self.images, row.scroll, progress=Progress(
+                    "series", meta["id"], video["id"], 0, 0, False, ""))
+                card.connect("clicked", self.open_details)
+                row.append(card)
+            row.box.set_visible(bool(found))
+            self.focus_ready()
+
+        self.submit(job, done, lambda _: None)
 
     def update_recent(self, addons: list[Addon], progress: list[Progress]) -> None:
         """Titles finished most recently (local and Trakt history); hidden when empty."""

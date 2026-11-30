@@ -37,7 +37,7 @@ from ..views.settings_hub import SettingGroup, SettingRow  # noqa: E402
 from ..views.tv import (  # noqa: E402
     action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
 )
-from ..library_logic import RECENT  # noqa: E402
+from ..library_logic import RECENT, UP_NEXT  # noqa: E402
 from ..external_subtitles import (  # noqa: E402
     SETTING as SUBS_SETTING, HI_MODES, NAMES as LANGUAGE_NAMES, SubtitlePrefs, language_name,
 )
@@ -140,7 +140,8 @@ class SettingsController:
         configured = self.trakt.client.configured
 
         def read() -> tuple[list[tuple[str, str]], RowLayout]:
-            names = [(CONTINUE, "Continue Watching"), (RECENT, "Recently Watched")]
+            names = [(CONTINUE, "Continue Watching"), (UP_NEXT, "Up Next"),
+                     (RECENT, "Recently Watched")]
             if configured:
                 names.append((WATCHLIST, "Trakt Watchlist"))
             names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))

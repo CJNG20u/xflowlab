@@ -13,6 +13,8 @@ SORTS = ("Recently added", "Title", "Last watched", "Year", "Rating")
 SETTING = "library_view"  # {"filter": ..., "sort": ...}
 RECENT = "recent"  # Home row key: Recently Watched
 RECENT_LIMIT = 20
+UP_NEXT = "upnext"  # Home row key: Up Next (next unwatched episode of series you watch)
+UP_NEXT_LIMIT = 12
 
 
 @dataclass
@@ -142,3 +144,48 @@ def load_view(stored: object) -> tuple[str, str]:
     chosen = data.get("filter")
     order = data.get("sort")
     return (chosen if chosen in FILTERS else "All", order if order in SORTS else SORTS[0])
+
+
+def up_next_candidates(progress: Iterable[Progress], limit: int = UP_NEXT_LIMIT
+                       ) -> list[tuple[str, str]]:
+    """(series id, last watched episode id), newest first, for series whose most recent
+    activity is a finished episode and that have nothing half-watched (that's Continue)."""
+    latest: dict[str, Progress] = {}
+    busy: set[str] = set()
+    for item in progress:
+        if item.type != "series":
+            continue
+        if not item.watched and item.position_s > 0:
+            busy.add(item.meta_id)
+        current = latest.get(item.meta_id)
+        if current is None or (item.updated_at or "") > (current.updated_at or ""):
+            latest[item.meta_id] = item
+    ready = [item for meta_id, item in latest.items()
+             if item.watched and meta_id not in busy and item.video_id != meta_id]
+    ready.sort(key=lambda item: item.updated_at or "", reverse=True)
+    return [(item.meta_id, item.video_id) for item in ready[:limit]]
+
+
+def next_episode(meta: dict[str, Any], last_video_id: str, watched: set[str],
+                 today: str | None = None) -> dict[str, Any] | None:
+    """The first released, unwatched regular episode after ``last_video_id``."""
+    today = today or datetime.now(timezone.utc).date().isoformat()
+
+    def number(video: dict[str, Any], key: str) -> int:
+        value = video.get(key)
+        return value if isinstance(value, int) else -1
+
+    videos = sorted((video for video in meta.get("videos") or []
+                     if isinstance(video, dict) and isinstance(video.get("id"), str)
+                     and number(video, "season") > 0 and number(video, "episode") >= 0),
+                    key=lambda video: (number(video, "season"), number(video, "episode")))
+    ids = [video["id"] for video in videos]
+    if last_video_id not in ids:
+        return None
+    for video in videos[ids.index(last_video_id) + 1:]:
+        released = video.get("released")
+        if isinstance(released, str) and released[:10] > today:
+            return None  # the next one hasn't aired yet
+        if video["id"] not in watched:
+            return video
+    return None

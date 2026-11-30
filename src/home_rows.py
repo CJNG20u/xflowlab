@@ -8,7 +8,7 @@ CONTINUE = "continue"
 WATCHLIST = "watchlist"
 SETTING = "home_rows"
 # Rows added in later versions that stay off until the viewer shows them (no surprise rows).
-OPT_IN = frozenset({"recent"})
+OPT_IN = frozenset({"recent", "upnext"})
 
 
 def catalog_key(addon_url: str, type_: str, catalog_id: str) -> str:
