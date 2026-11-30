@@ -28,7 +28,7 @@ from .images import ImageLoader  # noqa: E402
 from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
 from . import layout  # noqa: E402
-from .theme import Appearance, themed_css, tinted_background  # noqa: E402
+from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
 from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
 
 from .views.common import (  # noqa: E402
@@ -1361,7 +1361,8 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         switch = dialog_button("Switch to " + profile.name, switch_to_profile, menu=True)
         items = [switch, dialog_button("Rename", lambda: self.edit_profile(
             anchor, profile.name, lambda name: self.database.rename_profile(profile.id, name)
-        ), menu=True)]
+        ), menu=True), dialog_button("Color", lambda: self.pick_profile_color(anchor, profile),
+                                     menu=True)]
         if len(self.profiles) > 1:
             items.append(dialog_button("Delete", lambda: self.confirm(
                 anchor, f"Delete {profile.name}?", "Delete",
@@ -1369,6 +1370,17 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
                 detail="Their addons, progress, library and settings are removed."
             ), destructive=True, menu=True))
         self.show_popover(anchor, menu_list(items), switch, title=profile.name)
+
+    def pick_profile_color(self, anchor: Gtk.Widget, profile: Profile) -> None:
+        self.close_popover()
+        items = [dialog_button(("✓ " if value == profile.color.lower() else "") + name,
+                               lambda value=value: self.change_profiles(
+                                   lambda: self.database.set_profile_color(profile.id, value)),
+                               menu=True)
+                 for name, value in AVATAR_COLORS]
+        current = next((item for item, (_, value) in zip(items, AVATAR_COLORS)
+                        if value == profile.color.lower()), items[0])
+        self.show_popover(anchor, menu_list(items), current, title=f"{profile.name}'s color")
 
     def add_profile(self) -> None:
         self.edit_profile(self.cards["Profiles"][0], "", self.database.add_profile)

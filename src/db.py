@@ -173,6 +173,12 @@ class Database:
         with self._transaction() as conn:
             return self._add_profile(conn, self._name(name))
 
+    def set_profile_color(self, profile_id: int, color: str) -> None:
+        with self._transaction() as conn:
+            if not conn.execute("UPDATE profiles SET color = ? WHERE id = ?",
+                                (color, profile_id)).rowcount:
+                raise ValueError("Profile no longer exists.")
+
     def rename_profile(self, profile_id: int, name: str) -> None:
         with self._transaction() as conn:
             if not conn.execute("UPDATE profiles SET name = ? WHERE id = ?",

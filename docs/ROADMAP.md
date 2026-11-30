@@ -212,7 +212,7 @@ filters in `views/home.py`, `search.py`, `discover.py`; gates in Details and
 | Administrator-protected settings | Done | "Protect Settings" asks the PIN for Settings and Addons |
 | Startup: ask or open last profile | Done | `startup.json` next to the database |
 | Per-profile addons, playback, subtitles, Home, history, tracking | Done (existing) | Everything is stored per profile |
-| Profile avatars and colors | Missing | Initial on accent color today |
+| Profile avatars and colors | Partial (1.30.0) | Per-profile avatar color (8 colours, profile menu → Color); picture avatars not done |
 
 ## 10 — Linux home-theater — Done (1.18.0), needs hardware verification
 

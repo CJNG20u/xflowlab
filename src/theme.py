@@ -43,6 +43,17 @@ DEFAULT_THEME = "Nuvio"
 FOCUS_GRADIENT = ("#56E52C", "#38D9DC", "#5487FF", "#913CFF")
 # Preserve the values stored for newly created profiles by earlier releases.
 LEGACY_PROFILE_COLORS = ("#2864b7", "#9554a9", "#277b61", "#b15338", "#826516", "#426d7e")
+# Profile avatar colours (the first six are the ones earlier releases already stored).
+AVATAR_COLORS = (("Blue", "#2864b7"), ("Purple", "#9554a9"), ("Green", "#277b61"),
+                 ("Rust", "#b15338"), ("Gold", "#826516"), ("Teal", "#426d7e"),
+                 ("Pink", "#b8336a"), ("Slate", "#4a5568"))
+
+
+def avatar_class(color: str) -> str:
+    """CSS class for a stored profile colour; "" (the theme accent) for unknown values."""
+    lowered = color.lower()
+    return next((f"avatar-{index}" for index, (_, value) in enumerate(AVATAR_COLORS)
+                 if value == lowered), "")
 
 
 def accent_hex(value: object) -> str:
@@ -102,6 +113,8 @@ def focus_image(appearance: Appearance, opacity: float = 1.0) -> str:
 
 
 def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
+    avatar_css = " ".join(f".profile-avatar.avatar-{index} {{ background-color: {value}; "
+                          f"color: #ffffff; }}" for index, (_, value) in enumerate(AVATAR_COLORS))
     """The whole stylesheet. Sizes are 1080p values scaled by ``scale`` (see src/layout.py).
 
     Focus outline: every control keeps a transparent border of the same width at all times (so
@@ -198,6 +211,7 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         navigation-view-page.panel-page {{ padding: 0; background-color: #000000; }}
         .profile-avatar {{ min-width: {px(68)}; min-height: {px(68)}; border-radius: {px(34)};
                            font-size: {px(30)}; background-color: @accent; color: @background; }}
+        {avatar_css}
         .section-title {{ font-size: {px(34)}; font-weight: bold; }}
         .row-title {{ font-size: {px(26)}; font-weight: bold; }}
         .secondary {{ color: @text_secondary; }}

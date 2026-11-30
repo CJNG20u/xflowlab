@@ -300,6 +300,11 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.30.0 — Profile colors
+
+- [ ] Existing profiles now show their own avatar colours (blue, purple, green… as stored since the first release) instead of the accent.
+- [ ] Settings → Profiles → a profile → Color → Pink: the avatar turns pink in Settings and on the startup profile picker.
+
 ### 1.29.0 — Up Next
 
 - [ ] Settings → Content & Discovery → Home rows → show "Up Next". Finish an episode: Home shows the next episode (S1:E3) of that series; a half-watched episode stays in Continue Watching instead.

@@ -28,6 +28,11 @@ def test_first_run_and_profile_crud(db: Database) -> None:
     assert second.color != default.color
     db.rename_profile(second.id, "Weekend")
     assert [profile.name for profile in db.initialize()] == ["Default", "Weekend"]
+    db.set_profile_color(second.id, "#b8336a")
+    assert db.list_profiles()[1].color == "#b8336a"
+    from src.theme import avatar_class
+    assert avatar_class(db.list_profiles()[1].color) == "avatar-6"
+    assert avatar_class(default.color) == "avatar-0" and avatar_class("bogus") == ""
     db.delete_profile(second.id)
     assert db.list_profiles() == [default]
 

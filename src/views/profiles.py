@@ -4,6 +4,7 @@ from collections.abc import Callable
 from gi.repository import Gtk
 
 from ..db import Profile
+from ..theme import avatar_class
 
 COLUMNS = 4
 
@@ -13,6 +14,8 @@ def avatar(profile: Profile, *, active: bool = False) -> Gtk.Button:
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     initial = Gtk.Label(label=profile.name[:1].upper(), halign=Gtk.Align.CENTER)
     initial.add_css_class("profile-avatar")
+    if color := avatar_class(profile.color):
+        initial.add_css_class(color)
     body.append(initial)
     label = Gtk.Label(label=profile.name, wrap=True, max_width_chars=16)
     body.append(label)
