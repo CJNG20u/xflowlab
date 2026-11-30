@@ -7,6 +7,8 @@ from dataclasses import dataclass
 CONTINUE = "continue"
 WATCHLIST = "watchlist"
 SETTING = "home_rows"
+# Rows added in later versions that stay off until the viewer shows them (no surprise rows).
+OPT_IN = frozenset({"recent"})
 
 
 def catalog_key(addon_url: str, type_: str, catalog_id: str) -> str:
@@ -19,6 +21,7 @@ class RowLayout:
 
     order: tuple[str, ...] = ()
     hidden: frozenset[str] = frozenset()
+    shown: frozenset[str] = frozenset()  # opt-in rows switched on
 
     @classmethod
     def load(cls, stored: object) -> RowLayout:
@@ -26,14 +29,18 @@ class RowLayout:
             return cls()
         order = stored.get("order", [])
         hidden = stored.get("hidden", [])
+        shown = stored.get("shown", [])
         return cls(
             tuple(key for key in order if isinstance(key, str)) if isinstance(order, list) else (),
             frozenset(key for key in hidden if isinstance(key, str))
             if isinstance(hidden, list) else frozenset(),
+            frozenset(key for key in shown if key in OPT_IN)
+            if isinstance(shown, list) else frozenset(),
         )
 
     def dump(self) -> dict[str, list[str]]:
-        return {"order": list(self.order), "hidden": sorted(self.hidden)}
+        return {"order": list(self.order), "hidden": sorted(self.hidden),
+                "shown": sorted(self.shown)}
 
     def arrange(self, keys: Iterable[str]) -> list[str]:
         """Known keys in the saved order, then new keys in their default order."""
@@ -44,10 +51,14 @@ class RowLayout:
         return saved + [key for key in available if key not in placed]
 
     def visible(self, key: str) -> bool:
+        if key in OPT_IN:
+            return key in self.shown
         return key not in self.hidden
 
     def toggled(self, key: str) -> RowLayout:
-        return RowLayout(self.order, self.hidden ^ {key})
+        if key in OPT_IN:
+            return RowLayout(self.order, self.hidden, self.shown ^ {key})
+        return RowLayout(self.order, self.hidden ^ {key}, self.shown)
 
     def moved(self, keys: Iterable[str], key: str, offset: int) -> RowLayout:
         order = self.arrange(keys)
@@ -58,4 +69,4 @@ class RowLayout:
         if not 0 <= target < len(order):
             return self
         order[index], order[target] = order[target], order[index]
-        return RowLayout(tuple(order), self.hidden)
+        return RowLayout(tuple(order), self.hidden, self.shown)

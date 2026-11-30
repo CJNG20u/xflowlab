@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.19.0
+Version:        1.20.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.20.0-1
+- Library filters, sorts and completion, Recently Watched row, Continue Watching removal, season/series watched marks, remembered Discover view.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.19.0-1
 - Updates check with release notes, sanitized logs, crash logging, private data files, safety copy before restore, licenses view.
 

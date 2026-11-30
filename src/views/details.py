@@ -56,7 +56,8 @@ def text(value: object) -> str:
 class DetailsView(ScrollBody):
     def __init__(self, meta: Json, images: ImageLoader, play: Callable[[Playback], None],
                  toggle_library: Callable[[], None], focus_ready: Callable[[], None],
-                 mark_watched: Callable[[], None] | None = None) -> None:
+                 mark_watched: Callable[[], None] | None = None,
+                 series_marks: Callable[[Gtk.Button], None] | None = None) -> None:
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         super().__init__(self.body)
         self.meta = meta
@@ -95,6 +96,13 @@ class DetailsView(ScrollBody):
             self.mark_button.connect("clicked", lambda _: mark_watched())
         self.can_mark = mark_watched is not None
         actions.append(self.mark_button)
+        # Series: one "Watched…" menu for the shown season or the whole series.
+        self.current_season: int | None = None
+        self.series_button = Gtk.Button(label="Watched…", visible=False)
+        if series_marks is not None:
+            self.series_button.connect("clicked", series_marks)
+        self.can_mark_series = series_marks is not None
+        actions.append(self.series_button)
         self.retry_button = Gtk.Button(label="Retry")
         self.retry_button.set_visible(False)
         actions.append(self.retry_button)
@@ -106,7 +114,8 @@ class DetailsView(ScrollBody):
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
         actions = [button for button in (self.play_button, self.library_button,
-                                         self.mark_button, self.retry_button)
+                                         self.mark_button, self.series_button,
+                                         self.retry_button)
                    if button.get_visible() and button.get_sensitive()]
         return [row for row in [actions, list(self.season_buttons.values()),
                                 *([button] for button in self.episode_buttons)] if row]
@@ -196,6 +205,7 @@ class DetailsView(ScrollBody):
         watched = not is_series and any(item.watched for item in progress)
         self.watched_label.set_visible(watched)
         self.mark_button.set_visible(self.can_mark and not is_series and not watched)
+        self.series_button.set_visible(self.can_mark_series and is_series and bool(self.seasons))
         self.resume = next((item for item in progress if resumable(item)
                             and (not is_series or item.video_id in available)), None)
         self.play_button.set_label("Resume" if self.resume else "Play")
@@ -233,6 +243,7 @@ class DetailsView(ScrollBody):
         self.focus_ready()
 
     def show_season(self, season: int) -> None:
+        self.current_season = season
         for number, button in self.season_buttons.items():
             if number == season:
                 button.add_css_class("suggested-action")

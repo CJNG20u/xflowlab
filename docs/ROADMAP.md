@@ -21,7 +21,7 @@ Release tags are created by the owner only.
 | 3 | Intro/recap/outro skipping | **Done (1.14.0)** — HW check pending | 2 |
 | 4 | External subtitles | **Done (1.15.0)** — HW check pending | 2 |
 | 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
-| 6 | Home, Discover, Library expansion | Partial | 5 for trending/upcoming rows |
+| 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
 | 7 | Tracking and sync | Partial | — |
 | 8 | Set up from phone | Missing | 14 (settings model) |
 | 9 | Profiles and parental controls | Partial | 5 (certifications) |
@@ -131,14 +131,27 @@ recommendations, people pages. **Blocked:** each needs a user-supplied API key (
 install, never logged); confirm with the owner which providers to support first. Must keep
 working with no keys.
 
-## 6 — Home, Discover, Library — Partial
+## 6 — Home, Discover, Library — Partial (1.20.0)
 
-Exists: Continue Watching, Trakt Watchlist, addon catalog rows with order/visibility; Discover
-with type/catalog/genre pills and paging; Library with type filter and sort toggle. Missing:
-Up Next / Recently Watched rows (local data, no provider needed), trending/popular/upcoming
-(need 5 or Trakt), Trakt lists, collections, favorites, watched/unwatched/unfinished filters,
-more sorts, calendar, completion %, remove from Continue Watching, mark season/series watched,
-Discover year/rating filters and remembered filters.
+Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recent`),
+`home_rows.OPT_IN`, Details "Watched…", Discover `discover_view`. Tests:
+`tests/test_library_logic.py`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Continue Watching, Trakt Watchlist, addon catalog rows | Done (existing) | |
+| Recently Watched row | Done | Opt-in in Home rows (new rows never appear by surprise) |
+| Popular movies/series | Done (existing) | Cinemeta "Popular" catalog rows |
+| Up Next | Missing | Needs next-episode lookup per series in progress (meta per series) |
+| Trending / new / upcoming / recommendations / Trakt lists | Missing | Needs Trakt public endpoints or TMDB (Milestones 5, 7) |
+| Custom collections, favorites | Missing | Library is the favorites list today |
+| Library filters (type, unwatched, watched, in progress) | Done | |
+| Sorts (title, added, last watched, year, rating) | Done | Unknown year/rating last |
+| Completion %, watched indicators | Done | "N of M episodes" when the episode list is known |
+| Remove from Continue Watching | Done | Poster long-press |
+| Mark season / series watched or unwatched | Done | Details → Watched…; unwatched is local only |
+| Upcoming episode calendar | Missing | Needs air dates across series (meta per series) |
+| Discover genre, catalog, type, paging, remembered filters, focus | Done | Year/rating filters only exist if an addon offers them as extras — not added |
 
 ## 7 — Tracking and sync — Partial
 

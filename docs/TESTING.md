@@ -263,3 +263,11 @@ the checks above.
 - [ ] `ls -l ~/.local/share/xcinemalab/` shows -rw------- for the database and backups; after a Restore, `xcinemalab-before-restore.sqlite3` holds the replaced data.
 - [ ] Install an addon with a key in its link, play something, then open ~/.local/state/xcinemalab/xcinemalab.log: only `<host>` appears, never the full link or token.
 - [ ] About → Open-source components lists the licenses.
+
+### 1.20.0 — Home, Library, Discover (Milestone 6, part 1)
+
+- [ ] Library: filters All / Movies / Series / Unwatched / In progress / Watched; Sort cycles Recently added / Title / Last watched / Year / Rating; series cards show "3 of 10 episodes". Leave and come back (or restart): the same filter and sort.
+- [ ] Details of a series → Watched…: Mark this season watched/unwatched, or the whole series. Episode marks update; watched marks go to Trakt (unwatched only changes it here — says so).
+- [ ] Long-press a Continue Watching card → Remove from Continue Watching: it disappears and stays gone after a Trakt sync.
+- [ ] Settings → Home rows → Recently Watched → Show row: a row of titles you finished most recently.
+- [ ] Discover: pick a catalog and genre, go Home and back (or restart): the same catalog and genre. "See All" from Home still opens the chosen catalog.

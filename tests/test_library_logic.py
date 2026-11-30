@@ -1,0 +1,62 @@
+from datetime import datetime, timezone
+
+from src.db import Progress
+from src.library_logic import (
+    bulk_marks, completion, episodes, load_view, matches, recently_watched, sort_items, status,
+    watch_states,
+)
+
+SERIES = {"id": "tt1", "type": "series", "name": "Show", "videos": [
+    {"id": "tt1:0:1", "season": 0}, {"id": "tt1:1:1", "season": 1},
+    {"id": "tt1:1:2", "season": 1}, {"id": "tt1:2:1", "season": 2}]}
+MOVIE = {"id": "tt9", "type": "movie", "name": "Alpha", "year": "1999", "imdbRating": "7.1"}
+OTHER = {"id": "tt8", "type": "movie", "name": "beta", "releaseInfo": "2020", "imdbRating": "8"}
+PROGRESS = [
+    Progress("series", "tt1", "tt1:1:1", 0, 0, True, "2026-11-02"),
+    Progress("series", "tt1", "tt1:1:2", 30, 100, False, "2026-11-03"),
+    Progress("movie", "tt9", "", 100, 100, True, "2026-11-01"),
+]
+
+
+def test_states_status_and_completion():
+    states = watch_states(PROGRESS)
+    assert completion(SERIES, states[("series", "tt1")]) == (1, 3)  # specials excluded
+    assert status(SERIES, states[("series", "tt1")]) == "In progress"
+    assert status(MOVIE, states[("movie", "tt9")]) == "Watched"
+    assert status(OTHER, None) == "Unwatched"
+    assert completion({"type": "series", "id": "x"}, None) is None  # unknown, not 0 %
+    assert matches(SERIES, states[("series", "tt1")], "In progress")
+    assert matches(OTHER, None, "Unwatched") and not matches(OTHER, None, "Series")
+
+
+def test_sorts():
+    states = watch_states(PROGRESS)
+    items = [OTHER, SERIES, MOVIE]
+    assert [m["id"] for m in sort_items(items, "Title", states)] == ["tt9", "tt8", "tt1"]
+    assert [m["id"] for m in sort_items(items, "Year", states)] == ["tt8", "tt9", "tt1"]
+    assert [m["id"] for m in sort_items(items, "Rating", states)] == ["tt8", "tt9", "tt1"]
+    assert [m["id"] for m in sort_items(items, "Last watched", states)][:2] == ["tt1", "tt9"]
+    assert sort_items(items, "Recently added", states) == items
+
+
+def test_bulk_marks_and_recent():
+    now = datetime(2026, 11, 29, tzinfo=timezone.utc)
+    marks = bulk_marks(SERIES, 1, True, now)
+    assert [m.video_id for m in marks] == ["tt1:1:1", "tt1:1:2"] and all(m.watched for m in marks)
+    assert [m.video_id for m in bulk_marks(SERIES, None, False, now)] == episodes(SERIES)
+    assert episodes(SERIES, 0) == ["tt1:0:1"]
+    assert recently_watched(PROGRESS) == [("series", "tt1"), ("movie", "tt9")]
+    assert load_view({"filter": "Watched", "sort": "x"}) == ("Watched", "Recently added")
+
+
+def test_recent_row_is_opt_in():
+    from src.home_rows import RowLayout
+
+    layout = RowLayout()
+    assert layout.visible("continue") and not layout.visible("recent")
+    shown = layout.toggled("recent")
+    assert shown.visible("recent") and RowLayout.load(shown.dump()) == shown
+    assert not shown.toggled("recent").visible("recent")
+    moved = shown.moved(["continue", "recent"], "recent", -1)
+    assert moved.order == ("recent", "continue") and moved.visible("recent")
+    assert RowLayout.load({"shown": ["recent", "bogus"]}).shown == frozenset({"recent"})

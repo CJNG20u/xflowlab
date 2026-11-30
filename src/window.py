@@ -53,6 +53,7 @@ from .views.tv import (  # noqa: E402
     TVDialog, action_row, dialog_button, menu_list, qr_picture, qr_png,
 )
 from .views.auto_pick import AutoPick, candidate  # noqa: E402
+from .library_logic import RECENT, bulk_marks  # noqa: E402
 from .external_subtitles import (  # noqa: E402
     SERIES_SETTING as SUBS_SERIES_SETTING, SETTING as SUBS_SETTING, ExternalSubtitle,
     HI_MODES, NAMES as LANGUAGE_NAMES, SubtitleCache, SubtitlePrefs, language_name, local_files,
@@ -615,9 +616,51 @@ class CinemaWindow(Adw.ApplicationWindow):
 
             self.submit_browse(profile, current, change, done, failed)
 
+        def series_marks(button: Gtk.Button) -> None:
+            season = view.current_season
+
+            def apply(season_number: int | None, watched: bool) -> None:
+                self.close_popover()
+                marks = bulk_marks(view.meta, season_number, watched)
+                if not marks:
+                    return
+
+                def change() -> list[Progress]:
+                    for mark in marks:
+                        profile.put_progress(mark)
+                    return [item for item in list_progress(profile)
+                            if (item.type, item.meta_id) == (type_, item_id)]
+
+                def done(progress: list[Progress]) -> None:
+                    if self.details is view:
+                        view.update_progress(progress)
+                    if watched:
+                        for mark in marks:
+                            self.trakt.mark(profile, mark)
+                    self.refresh_continue_watching()
+                    scope = f"Season {season_number}" if season_number is not None else "Series"
+                    self.notify(f"{scope} marked {'watched' if watched else 'unwatched'}"
+                                + ("" if watched else " here (Trakt history is unchanged)"))
+
+                self.submit_browse(profile, current, change, done, self.notify)
+
+            items = []
+            if season is not None:
+                label_ = f"Season {season}" if season else "Specials"
+                items += [dialog_button(f"Mark {label_} watched", lambda: apply(season, True),
+                                        menu=True),
+                          dialog_button(f"Mark {label_} unwatched", lambda: apply(season, False),
+                                        menu=True)]
+            items += [dialog_button("Mark whole series watched", lambda: apply(None, True),
+                                    menu=True),
+                      dialog_button("Mark whole series unwatched", lambda: apply(None, False),
+                                    menu=True)]
+            self.show_popover(button, menu_list(items), items[0], title=title(view.meta))
+
         view = DetailsView(card.meta, self.images, self.request_playback, toggle,
                            lambda: self.content_ready("Details"),
-                           mark_watched if type_ == "movie" else None)
+                           mark_watched if type_ == "movie" else None,
+                           series_marks if type_ == "series" else None)
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
@@ -1163,7 +1206,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         configured = self.trakt.client.configured
 
         def read() -> tuple[list[tuple[str, str]], RowLayout]:
-            names = [(CONTINUE, "Continue Watching")]
+            names = [(CONTINUE, "Continue Watching"), (RECENT, "Recently Watched")]
             if configured:
                 names.append((WATCHLIST, "Trakt Watchlist"))
             names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))
@@ -2555,6 +2598,24 @@ class CinemaWindow(Adw.ApplicationWindow):
             # A series poster can mark the episode currently being resumed.
             if type_ != "series" or item is not None:
                 items.append(dialog_button("Mark watched", mark, menu=True))
+            if item is not None and getattr(card, "progress", None) is not None:
+                def forget() -> None:
+                    self.close_popover()
+                    cleared = replace(item, position_s=0,
+                                      updated_at=datetime.now(timezone.utc).isoformat())
+
+                    def change() -> tuple[list[Addon], list[Progress]]:
+                        profile.put_progress(cleared)
+                        return profile.list_addons(), list_progress(profile)
+
+                    def done(result: tuple[list[Addon], list[Progress]]) -> None:
+                        home.update_continue(*result)
+                        self.notify("Removed from Continue Watching")
+
+                    self.submit_browse(profile, lambda: self.home is home, change, done,
+                                       self.notify)
+
+                items.append(dialog_button("Remove from Continue Watching", forget, menu=True))
             self.show_popover(card, menu_list(items), first, title=title(card.meta))
 
         self.submit_browse(profile, current, status, show, self.notify)

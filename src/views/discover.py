@@ -70,6 +70,9 @@ def page_extras(source: Source, genre: str, skip: int) -> dict[str, str | int]:
     return extras
 
 
+VIEW_SETTING = "discover_view"  # last type, catalog and genre
+
+
 class DiscoverView(Gtk.Box):
     def __init__(self, profile: ProfileData, client: AddonClient, images: ImageLoader,
                  submit: Job, open_details: Callable[[PosterCard], None],
@@ -85,6 +88,7 @@ class DiscoverView(Gtk.Box):
         self.generation = 0
         self.loaded = False
         self.wanted: tuple[str, str, str] | None = None
+        self.wanted_genre = ""  # remembered genre to reselect with the remembered catalog
         self.append(label("Discover", "section-title"))
         self.type_bar, self.type_buttons = self.pill_bar()
         for name, type_ in TYPES:
@@ -156,10 +160,22 @@ class DiscoverView(Gtk.Box):
             return
         self.loaded = True
         self.mark(self.type_buttons, 0)
-        self.submit(self.profile.list_addons, self.sources_ready, self.failed)
+        self.submit(lambda: (self.profile.list_addons(), self.profile.get_setting(VIEW_SETTING)),
+                    lambda result: self.sources_ready(*result), self.failed)
 
-    def sources_ready(self, addons: list[Addon]) -> None:
+    def sources_ready(self, addons: list[Addon], stored: object = None) -> None:
         self.sources = discover_sources(addons)
+        # Come back to the last catalog and genre (a Home "See All" request wins).
+        if self.wanted is None and isinstance(stored, dict):
+            catalog = stored.get("catalog")
+            if isinstance(catalog, list) and len(catalog) == 3 and all(
+                    isinstance(part, str) for part in catalog):
+                self.wanted = (catalog[0], catalog[1], catalog[2])
+                genre = stored.get("genre")
+                self.wanted_genre = genre if isinstance(genre, str) else ""
+            type_ = stored.get("type")
+            if type_ in [value for _, value in TYPES]:
+                self.type = type_
         self.set_type(self.type)
 
     def show_catalog(self, addon_url: str, type_: str, catalog_id: str) -> None:
@@ -210,10 +226,19 @@ class DiscoverView(Gtk.Box):
                 value = "" if name == "All genres" else name
                 self.add_pill(self.genre_bar, self.genre_buttons, name,
                               lambda value=value: self.set_genre(value))
-        self.set_genre("" if "genre" not in source.required() else genres[0])
+        genre = "" if "genre" not in source.required() else genres[0]
+        if self.wanted_genre in genres:
+            genre = self.wanted_genre
+        self.wanted_genre = ""
+        self.set_genre(genre)
 
     def set_genre(self, genre: str) -> None:
         self.genre = genre
+        if self.source is not None:
+            view = {"type": self.type, "genre": genre, "catalog": [
+                self.source.addon.url, self.source.type, self.source.catalog["id"]]}
+            self.submit(lambda: self.profile.set_setting(VIEW_SETTING, view), lambda _: None,
+                        lambda _: None)
         if self.genre_buttons and self.source is not None:
             labels = [button.get_label() for button in self.genre_buttons]
             self.mark(self.genre_buttons, labels.index(genre) if genre in labels else 0)

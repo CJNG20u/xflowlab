@@ -63,6 +63,7 @@ src/
   diagnostics.py        Playback info rows, system facts, sanitize() for logs/exports
   av_settings.py        Home-theater audio/video settings → mpv options (pure logic)
   updates.py            GitHub Releases check (read-only; never installs)
+  library_logic.py      Watch states, Library filters/sorts/completion, bulk watched marks
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -143,7 +144,11 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   underneath; hidden when empty. Catalog rows = 2:3 posters (~190×285), titled
   "Popular - Movie" (addon name added if not Cinemeta), ending with a "See All ›" card that opens
   the catalog in Discover.
-- Discover (rail item, can be hidden in Appearance) browses any catalog that needs no typed
+- Library: filters All/Movies/Series/Unwatched/In progress/Watched, sorts, "N of M episodes";
+  remembered per profile (`library_view`). Home rows in `home_rows.OPT_IN` (Recently Watched)
+  stay hidden until shown. Details (series) → Watched… marks a season or the series.
+- Discover (rail item, can be hidden in Appearance; remembers type, catalog and genre in
+  `discover_view`) browses any catalog that needs no typed
   extra: type pills, catalog pills, genre pills from the catalog's `genre` options, and a grid
   paged with `skip` through a focusable "Load more" button.
 - Settings → Home rows reorders and shows/hides every Home row; stored per profile as

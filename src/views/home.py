@@ -10,6 +10,7 @@ from ..addons import AddonClient, Json, home_catalogs, stored_manifest
 from ..db import Addon, ProfileData, Progress
 from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
+from ..library_logic import RECENT, recently_watched
 from ..trakt import cached_snapshot, merge_progress
 from .. import layout
 from .common import (
@@ -107,6 +108,8 @@ class HomeView(Gtk.Box):
         self.scroll = ScrollBody(self.body, follow_focus=False)
         self.append(self.scroll)
         self.continue_row = self.make_row("Continue Watching", self.body, CONTINUE)
+        self.recent_row = self.make_row("Recently Watched", self.body, RECENT)
+        self.recent_row.box.set_visible(False)
         self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
                               if trakt_configured else None)
         self.watchlist: list[Json] | None = None
@@ -189,11 +192,12 @@ class HomeView(Gtk.Box):
         self.layout = layout
         self.update_watchlist(addons, watchlist)
         self.update_continue(addons, progress)
+        self.update_recent(addons, progress)
         enabled = [addon for addon in addons if addon.enabled]
         if not enabled:
             self.body.append(label("No enabled addons."))
         catalogs = {key: (addon, catalog) for key, _, addon, catalog in catalog_rows(enabled)}
-        fixed = {CONTINUE: self.continue_row}
+        fixed = {CONTINUE: self.continue_row, RECENT: self.recent_row}
         if self.watchlist_row is not None:
             fixed[WATCHLIST] = self.watchlist_row
         previous: Gtk.Widget | None = None
@@ -201,7 +205,7 @@ class HomeView(Gtk.Box):
             if key in fixed:
                 box = fixed[key].box
                 box.set_visible(layout.visible(key)
-                                and (key != CONTINUE or bool(fixed[key].buttons)))
+                                and (key not in (CONTINUE, RECENT) or bool(fixed[key].buttons)))
                 self.body.reorder_child_after(box, previous)
                 previous = box
             elif layout.visible(key):
@@ -347,6 +351,20 @@ class HomeView(Gtk.Box):
             row.append(card)
             self.hydrate_poster(addons, row, card, "")
         self.focus_ready()
+
+    def update_recent(self, addons: list[Addon], progress: list[Progress]) -> None:
+        """Titles finished most recently (local and Trakt history); hidden when empty."""
+        row = self.recent_row
+        keys = recently_watched(progress)
+        if [(card.meta["type"], card.meta["id"]) for card in row.buttons
+                if isinstance(card, PosterCard)] == keys:
+            return
+        row.clear()
+        row.message("")
+        row.box.set_visible(bool(keys) and self.layout.visible(RECENT))
+        for type_, meta_id in keys:
+            card = self.poster(row, {"id": meta_id, "type": type_})
+            self.hydrate_poster(addons, row, card, "")
 
     def update_watchlist(self, addons: list[Addon], watchlist: list[Json]) -> None:
         row = self.watchlist_row
