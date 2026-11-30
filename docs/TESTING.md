@@ -194,3 +194,15 @@ the checks above.
 - [ ] Appearance → Gradient focus outline off uses the theme/accent color instead. Theme cycles Nuvio → Cinema → Cobalt → Emerald → Sunset → Mono.
 - [ ] Profiles, Home rows, Subtitle style, Trakt and Addons pages use the same floating panel.
 - [ ] Check 720p, 1080p and 4K (100 % and 200 % scaling): panel margins, text and outlines are not clipped.
+
+### 1.12.0 — Smart Playback (Milestone 1)
+
+- [ ] Settings → Playback → Smart playback: every row changes in place and survives a restart; the keyword/group rows open the keyboard dialog.
+- [ ] Manual (default): the picker works as before and one card carries a "Best match" badge that follows your preferences.
+- [ ] Automatic: open a title with several addons. The picker shows "Smart Playback is choosing…", then plays the best match once all addons answered or after "Wait for addons".
+- [ ] Press any button while it's choosing: it stops and you pick yourself. Retry also turns it off.
+- [ ] Set Preferred resolution 1080p: a 1080p stream wins over 4K; with no 1080p, 720p wins over 4K.
+- [ ] Exclude a release group or keyword you can see in the list: those streams are never chosen. Set Maximum size 8 GB: larger streams are skipped; streams without a size are not.
+- [ ] Break a stream (e.g. an expired debrid link): Automatic tries the next one with a toast, up to "Automatic attempts", then says "Choose one below". It never loops.
+- [ ] Play episode 1 of a series, then open episode 2: the same addon and release group are preferred ("Remember last source").
+- [ ] Switch source mid-episode (HUD → Streams): the new stream resumes at the saved position.

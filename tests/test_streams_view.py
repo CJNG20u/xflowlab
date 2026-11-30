@@ -48,3 +48,64 @@ def test_streams_view_chips_and_order():
     view.visible_cards()[0].emit("clicked")
     assert played == [("https://a/4k", 1)]
     window.destroy()
+
+
+def test_smart_playback_picks_falls_back_and_cancels():
+    if not os.environ.get("DISPLAY"):
+        pytest.skip("GTK integration requires Xvfb")
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    from src.addons import AddonResult
+    from src.db import Addon
+    from src.stream_selector import StreamPrefs
+    from src.views.auto_pick import AutoPick
+    from src.views.streams import StreamsView
+
+    first = Addon(1, "https://one/manifest.json", None, 0, True)
+    second = Addon(2, "https://two/manifest.json", None, 1, True)
+
+    def picker():
+        view = StreamsView("Streams · Movie", lambda stream, addon: None, lambda: None,
+                           lambda: None, lambda: None, meta={"id": "tt1", "type": "movie"})
+        view.add_result(AddonResult(0, first, "First", [
+            {"url": "https://a/720", "title": "Movie 720p"},
+            {"url": "https://a/4k", "title": "Movie 2160p 40 GB"},
+            {"infoHash": "abc", "title": "Torrent 1080p"},
+        ]))
+        view.add_result(AddonResult(1, second, "Second", [
+            {"url": "https://b/1080", "title": "Movie.2019.1080p.x264-GRP"}]))
+        return view
+
+    played = []
+    view = picker()
+    window = Gtk.Window(child=view)
+    window.present()
+    auto = AutoPick(view, lambda entry: played.append(entry.stream.url))
+    auto.configure(StreamPrefs(mode="Automatic", resolution="1080p", attempts=2), None)
+    assert played == []  # waits for every addon (or the timeout) before choosing
+    auto.finished()
+    assert played == ["https://b/1080"]
+    assert view.best == (1, 0)
+    assert view.auto_note.get_visible()
+    assert auto.failed() is True  # next best: 720p (below the target beats 4K above it)
+    assert played[-1] == "https://a/720"
+    assert auto.failed() is False  # attempts used up: no loop, the viewer chooses
+    assert len(played) == 2 and not auto.active
+    assert "Choose one below" in view.auto_note.get_label()
+
+    # Any button cancels; Manual only labels the best match.
+    for prefs, cancel in ((StreamPrefs(mode="Automatic"), True), (StreamPrefs(), False)):
+        played.clear()
+        view = picker()
+        window.set_child(view)
+        auto = AutoPick(view, lambda entry: played.append(entry.stream.url))
+        auto.configure(prefs, {"addon": "https://two/manifest.json", "group": "GRP"})
+        if cancel:
+            auto.cancel()
+            assert not view.auto_note.get_visible()
+        auto.finished()
+        assert played == []
+        assert view.best == (1, 0)  # the remembered source ranks first
+    window.destroy()

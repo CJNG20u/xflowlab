@@ -15,7 +15,8 @@ RESOLUTIONS = (
 HDR = (
     ("Dolby Vision", r"\b(?:dolby[ ._-]?vision|dovi|dv)\b"),
     ("HDR10+", r"\bhdr10(?:\+|plus)"),
-    ("HDR", r"\bhdr(?:10)?\b"),
+    ("HDR10", r"\bhdr10\b"),
+    ("HDR", r"\bhdr\b"),
 )
 AUDIO = (
     ("Atmos", r"\batmos\b"),
@@ -26,7 +27,11 @@ AUDIO = (
 CODECS = (
     ("AV1", r"\bav1\b"),
     ("HEVC", r"\b(?:hevc|x265|h[ .]?265)\b"),
+    ("H.264", r"\b(?:avc|x264|h[ .]?264)\b"),
 )
+# Release group: the "-GROUP" at the end of a scene-style name (Movie.2019.1080p.x264-GRP).
+GROUP = re.compile(r"[A-Za-z0-9)\]]-([A-Za-z0-9]{2,15})(?:\.(?:mkv|mp4|avi|m2ts|ts|webm))?\s*$")
+NOT_GROUPS = {"dl", "rip", "hd", "sd", "web", "dts", "ma", "x"}
 SIZE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(TB|GB|MB)\b", re.IGNORECASE)
 CACHED = re.compile(r"(?:\[(?:RD|AD|PM|DL|TB|ED|OC|PKP)\+\]|⚡|\binstant\b|\bcached\b)",
                     re.IGNORECASE)
@@ -42,6 +47,7 @@ class Badges:
     size: str = ""
     size_bytes: int = 0
     cached: bool = False
+    group: str = ""  # release group, "" when the text has no scene-style name
 
     def labels(self) -> list[str]:
         """Badges in display order, empty ones left out."""
@@ -52,6 +58,18 @@ class Badges:
 def _first(patterns: tuple[tuple[str, str], ...], text: str) -> str:
     return next((name for name, pattern in patterns
                  if re.search(pattern, text, re.IGNORECASE)), "")
+
+
+def release_group(text: str) -> str:
+    """The release group of the first scene-style line, or "" (never guessed)."""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.count(".") < 2:
+            continue
+        match = GROUP.search(line)
+        if match and match.group(1).lower() not in NOT_GROUPS:
+            return match.group(1)
+    return ""
 
 
 def parse_badges(text: str, size_bytes: object = None) -> Badges:
@@ -76,7 +94,7 @@ def parse_badges(text: str, size_bytes: object = None) -> Badges:
         size = (f"{count / 1024 ** 3:.1f} GB" if count >= 1024 ** 3
                 else f"{count / 1024 ** 2:.0f} MB")
     return Badges(resolution, height, _first(HDR, clean), audio, _first(CODECS, clean), size,
-                  count, bool(CACHED.search(text)))
+                  count, bool(CACHED.search(text)), release_group(text))
 
 
 def sort_key(position: int, index: int, badges: Badges) -> tuple[int, int, int]:

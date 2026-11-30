@@ -53,7 +53,8 @@ src/
   theme.py              Color roles, appearance settings, generated GTK CSS
   db.py                 Schema, migrations, typed helpers
   home_rows.py          Per-profile Home row order and visibility (pure logic)
-  stream_badges.py      Resolution/HDR/audio/codec/size/cached badges parsed from stream text
+  stream_badges.py      Resolution/HDR/audio/codec/size/cached/release-group badges from stream text
+  stream_selector.py    Smart Playback ranking, filters, preferences and source memory (pure logic)
   playback_logic.py     Chapter skips, time labels and scrub acceleration (pure logic)
   subtitles.py          Subtitle style settings, mpv options and preview CSS (pure logic)
   addons.py             Stremio addon client
@@ -74,6 +75,7 @@ src/
     rail.py             Focus-driven navigation for root pages
     settings_hub.py     Floating Settings panel: categories, groups and rows
     tv.py               TVDialog (centred popover) and dialog/menu pill buttons
+    auto_pick.py        Smart Playback on the picker: wait, pick, fall back, cancel
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
 xcinemalab.spec
@@ -148,6 +150,15 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   addon filter chips ("All (n)", one per answering addon) above stream cards. Cards show badges
   from `src/stream_badges.py`; order is addon order, then resolution, then the addon's order.
   The last chosen chip is remembered per profile (`stream_chip`).
+- **Smart Playback** (`stream_selector.py`, `views/auto_pick.py`; setting `smart_playback`,
+  memory `stream_memory`): Manual (default) only labels the "Best match"; Automatic waits for
+  all addons or `wait_s`, plays the best untried stream and falls back on failure up to
+  `attempts` (never the same stream twice). Ranking: remembered source (addon + release group
+  for this movie/series) → preferred keywords/groups → resolution (exact, then closest below,
+  then above) → HDR → codec → audio → cached → addon order (or addon order first when set).
+  Excluded groups/keywords and known sizes outside the limits are filtered. Unknown values are
+  unknown, never assumed. Any button on the picker cancels automatic selection.
+- Roadmap and per-feature status for the 17-milestone plan: `docs/ROADMAP.md`.
 - **Settings** (`views/settings_hub.py`): floating panel (~92 % × 90 %, 44 px corners). Left
   column (~440 px, scrolls, up/down hints) of pill categories with icon and ›: Profiles |
   Content & Discovery, Appearance | Playback, Tracking | Advanced, About. The open category is

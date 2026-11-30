@@ -47,6 +47,10 @@ from .views.settings import SUBTITLE_SIZES, addon_editor, subtitle_scale  # noqa
 from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.settings_hub import SettingGroup, SettingRow, SettingsHub  # noqa: E402
 from .views.tv import TVDialog, action_row, dialog_button, menu_list  # noqa: E402
+from .views.auto_pick import AutoPick, candidate  # noqa: E402
+from .stream_selector import (  # noqa: E402
+    MEMORY_SETTING, SETTING as SMART_SETTING, StreamPrefs, recall, remember, size_label,
+)
 from .views.trakt import TraktSettings  # noqa: E402
 
 Result = TypeVar("Result")
@@ -152,6 +156,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         stage.add_overlay(self.dialog_host)
         self.addon_editor_pending = False
         self.addon_selected: int | None = None
+        self.auto_pick: AutoPick | None = None
         self.toast.set_child(stage)
         self.row_memory: dict[int, Gtk.Widget] = {}
         self.set_content(self.toast)
@@ -629,6 +634,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             nonlocal generation
             generation += 1
             attempt = generation
+            if attempt > 1:
+                auto.cancel()  # Retry is a manual choice
             view.reset()
 
             def current() -> bool:
@@ -640,7 +647,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                 if not current():
                     return GLib.SOURCE_REMOVE
                 view.add_result(result)
-                if result.addon.id == auto_addon:
+                auto.update()
+                automatic = auto.prefs is not None and auto.prefs.automatic
+                if result.addon.id == auto_addon and not automatic:
                     auto_addon = None
                     playable = (Stream.parse(data) for data in (result.data or []))
                     stream = next((stream for stream in playable if not stream.unavailable), None)
@@ -653,12 +662,35 @@ class CinemaWindow(Adw.ApplicationWindow):
                                                       request.type, request.video_id, refresh=attempt > 1):
                     GLib.idle_add(result_ready, result)
 
-            self.submit_browse(profile, current, query, lambda _: view.finish(), view.finish)
+            def answered(_: object = None) -> None:
+                view.finish()
+                auto.finished()
 
-        def play(stream: Stream, addon_id: int) -> None:
+            self.submit_browse(profile, current, query, answered,
+                               lambda error: (view.finish(error), auto.finished()))
+
+        def play(stream: Stream, addon_id: int, automatic: bool = False) -> None:
             nonlocal auto_addon
             auto_addon = None
-            self.start_playback(profile, view, request, stream, addon_id)
+            if not automatic:
+                auto.cancel()
+            entry = view.entry_for(stream)
+
+            def started() -> None:
+                # Remember the source that actually played, for this movie or series.
+                if entry is None:
+                    return
+                chosen = candidate(entry)
+
+                def store() -> None:
+                    profile.set_setting(MEMORY_SETTING, remember(
+                        profile.get_setting(MEMORY_SETTING), request.type, request.meta_id,
+                        chosen, stream.lines[0]))
+
+                self.worker.submit(store)
+
+            self.start_playback(profile, view, request, stream, addon_id, started=started,
+                                failed=(lambda _reason: auto.failed()) if automatic else None)
 
         heading = f"Streams · {title(details.meta)}"
         episode_line = ""
@@ -681,6 +713,15 @@ class CinemaWindow(Adw.ApplicationWindow):
                            lambda: self.content_ready("Streams"), meta=details.meta,
                            images=self.images, episode=episode_line, chip=self.stream_chip,
                            chip_changed=chip_changed)
+        auto = AutoPick(view, lambda entry: play(entry.stream, entry.addon_id, True))
+        if self.auto_pick is not None:
+            self.auto_pick.cancel()
+        self.auto_pick = auto
+        self.submit_browse(
+            profile, lambda: self.streams is view and self.active_profile is profile,
+            lambda: (StreamPrefs.load(profile.get_setting(SMART_SETTING)),
+                     recall(profile.get_setting(MEMORY_SETTING), request.type, request.meta_id)),
+            lambda result: auto.configure(*result), self.notify)
         self.streams = view
         self.last_focus.pop("Streams", None)
         page = Adw.NavigationPage.new(view, "Streams")
@@ -689,7 +730,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         load()
 
     def start_playback(self, profile: ProfileData, origin: StreamsView, request: Playback,
-                       stream: Stream, addon_id: int) -> None:
+                       stream: Stream, addon_id: int, *,
+                       started: Callable[[], None] | None = None,
+                       failed: Callable[[str], bool] | None = None) -> None:
+        """``failed`` returns True when it has started another stream (Smart Playback)."""
         if self.pending_playback is not None or self.section() != "Streams":
             return
         ticket = self.pending_playback = object()
@@ -723,6 +767,9 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         def fail(reason: str) -> None:
             self.stop_playback()
+            if failed is not None and failed(reason):
+                self.notify("That stream didn't play. Trying the next best match…")
+                return
             origin.show_failure(reason)
             self.notify(f"Playback failed. {reason}")
 
@@ -764,7 +811,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                                     lambda event, item: self.trakt.event(profile, event, item),
                                     heading=heading, subheading=subheading,
                                     episodes=episodes if request.type == "series" else None,
-                                    play_episode=play_episode, switch_stream=self.stop_playback)
+                                    play_episode=play_episode, switch_stream=self.stop_playback,
+                                    started=started)
                 self.playback = view
                 self.player_stop = self.stop_playback
                 page = Adw.NavigationPage.new(view, "Playback")
@@ -1086,6 +1134,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                                  if item.id == profile.profile_id), ""),
                 "trakt": auth.username if auth is not None else "",
                 "commit": build_commit(),
+                "smart": StreamPrefs.load(profile.get_setting(SMART_SETTING)),
             }
 
         def loaded(values: dict[str, object]) -> None:
@@ -1212,6 +1261,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                                action=lambda _: self.open_subtitles(), chevron=True),
                 ]),
             ],
+            # Smart Playback (src/stream_selector.py) — appended to the Playback page.
             "Tracking": [SettingGroup("Trakt", [
                 SettingRow("Trakt", "Sync watch history, progress and watchlist", trakt,
                            icon="view-refresh-symbolic",
@@ -1244,6 +1294,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 ]),
             ],
         }
+        panes["Playback"].extend(self.smart_playback_groups(values))
         # Rows are rebuilt with fresh values; keep "where you were" pointing at the new widget so
         # coming back from a sub-page still lands on the same row.
         remembered = self.last_focus.get("Settings")
@@ -1254,6 +1305,78 @@ class CinemaWindow(Adw.ApplicationWindow):
         hub.show(hub.current)
         if pane is not None and index is not None and hub.rows.get(pane):
             self.last_focus["Settings"] = hub.rows[pane][min(index, len(hub.rows[pane]) - 1)]
+
+    def smart_playback_groups(self, values: dict[str, object]) -> list[SettingGroup]:
+        smart = values.get("smart")
+        prefs = smart if isinstance(smart, StreamPrefs) else StreamPrefs()
+
+        def store(updated: StreamPrefs) -> None:
+            self.save_setting(SMART_SETTING, updated.dump())
+
+        def cycle(name: str) -> Callable[[Gtk.Button], None]:
+            return lambda _: store(prefs.cycled(name))
+
+        def flip(name: str) -> Callable[[Gtk.Button], None]:
+            return lambda _: store(replace(prefs, **{name: not getattr(prefs, name)}))
+
+        def words(name: str, heading: str) -> Callable[[Gtk.Button], None]:
+            def edit(button: Gtk.Button) -> None:
+                def save(text: str) -> None:
+                    self.close_popover()
+                    store(StreamPrefs.load({**prefs.dump(), name: text}))
+
+                body, focus = name_editor(", ".join(getattr(prefs, name)), save,
+                                          placeholder="Separate with commas", comma=True,
+                                          symbols="-.+", max_length=300)
+                self.show_popover(button, body, focus, title=heading,
+                                  message="Matched in the stream's name and description, "
+                                          "ignoring case. Leave empty for none.")
+            return edit
+
+        def listed(name: str) -> str:
+            return ", ".join(getattr(prefs, name)) or "None"
+
+        return [
+            SettingGroup("Smart playback", [
+                SettingRow("Stream selection",
+                           "Automatic plays the best match; Manual lets you choose",
+                           prefs.mode, icon="starred-symbolic", action=cycle("mode")),
+                SettingRow("Preferred resolution", "Closest below it wins over anything above",
+                           prefs.resolution, action=cycle("resolution")),
+                SettingRow("Video codec", "Preferred codec when the addon names it",
+                           prefs.codec, action=cycle("codec")),
+                SettingRow("HDR format", "SDR, HDR10, HDR10+ or Dolby Vision when named",
+                           prefs.hdr, action=cycle("hdr")),
+                SettingRow("Audio format", "Stereo, 5.1, 7.1 or Atmos when named",
+                           prefs.audio, action=cycle("audio")),
+                SettingRow("Prefer cached streams", "Debrid streams marked cached or instant",
+                           switch=prefs.prefer_cached, action=flip("prefer_cached")),
+                SettingRow("Addon order first",
+                           "Installed addon order beats quality (reorder in Addons)",
+                           switch=prefs.addon_first, action=flip("addon_first")),
+                SettingRow("Remember last source",
+                           "Prefer the addon and release group that last played this title",
+                           switch=prefs.remember, action=flip("remember")),
+                SettingRow("Wait for addons", "How long Automatic waits before choosing",
+                           f"{prefs.wait_s} s", action=cycle("wait_s")),
+                SettingRow("Automatic attempts", "Streams tried before asking you to choose",
+                           str(prefs.attempts), action=cycle("attempts")),
+            ]),
+            SettingGroup("Stream filters", [
+                SettingRow("Minimum size", "Streams smaller than this are skipped",
+                           size_label(prefs.min_gb), action=cycle("min_gb")),
+                SettingRow("Maximum size", "Streams larger than this are skipped",
+                           size_label(prefs.max_gb), action=cycle("max_gb")),
+                SettingRow("Preferred release groups", "", listed("preferred_groups"),
+                           action=words("preferred_groups", "Preferred release groups")),
+                SettingRow("Excluded release groups", "", listed("excluded_groups"),
+                           action=words("excluded_groups", "Excluded release groups")),
+                SettingRow("Preferred keywords", "", listed("preferred_keywords"),
+                           action=words("preferred_keywords", "Preferred keywords")),
+                SettingRow("Excluded keywords", "", listed("excluded_keywords"),
+                           action=words("excluded_keywords", "Excluded keywords")),
+            ]),
+        ]
 
     def save_setting(self, key: str, value: object) -> None:
         profile = self.active_profile
@@ -1738,6 +1861,9 @@ class CinemaWindow(Adw.ApplicationWindow):
         if not show_rail:
             self.rail.set_expanded(False)
         if section not in ("Streams", "Playback"):
+            if self.auto_pick is not None:
+                self.auto_pick.cancel()
+                self.auto_pick = None
             self.pending_playback = None
             self.streams = None
             self.last_focus.pop("Streams", None)
@@ -1979,6 +2105,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.handle_back()
             return True
         self.reset_exit()
+        if self.auto_pick is not None and self.section() == "Streams":
+            self.auto_pick.cancel()  # any button: the viewer chooses
         if self.busy:
             return True
         root = self.dialog or self

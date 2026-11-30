@@ -29,8 +29,10 @@ class PlaybackView(Gtk.Overlay):
                  heading: str = "", subheading: str = "",
                  episodes: list[tuple[str, str]] | None = None,
                  play_episode: Callable[[str], None] | None = None,
-                 switch_stream: Callable[[], None] | None = None) -> None:
+                 switch_stream: Callable[[], None] | None = None,
+                 started: Callable[[], None] | None = None) -> None:
         super().__init__(focusable=True)
+        self.started_callback = started
         self.add_css_class("playback")
         from ..player import Player
 
@@ -279,6 +281,8 @@ class PlaybackView(Gtk.Overlay):
             return
         self.started = True
         self.osd.set_visible(False)
+        if self.started_callback is not None:
+            self.started_callback()
         self.send_scrobble("start", self.snapshot(persist=False))
         self.progress_timer = GLib.timeout_add(5000, self.tick)
         if not self.clock_timer:

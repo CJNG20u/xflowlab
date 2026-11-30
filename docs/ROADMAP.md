@@ -1,0 +1,186 @@
+# xCinemaLab roadmap
+
+Audit of the repository against the 17-milestone feature plan (29 Nov 2026), kept current so any session can resume. Update the status column in the same
+commit as the code.
+
+Status: **Done** = implemented and tested · **Partial** = some of it exists · **Missing** ·
+**HW** = implemented, needs a check on the real HTPC/TV/receiver · **Blocked** = needs a
+decision, account or information first.
+
+Ground rules (from AGENTS.md and the brief): Python + GTK4/libadwaita + libmpv, RPM, remote-only
+use, no IPTV, no torrent engine, no placeholder settings, no main-loop blocking, i3-class
+hardware. One milestone at a time; each ends with tests, docs, changelog and a version bump.
+Release tags are created by the owner only.
+
+## Milestone order and dependencies
+
+| # | Milestone | Status | Depends on |
+|---|---|---|---|
+| 1 | Intelligent stream selection | **Done (1.12.0)** — HW check pending | — |
+| 2 | Advanced playback experience | Partial | 1 |
+| 3 | Intro/recap/outro skipping | Partial | 2 |
+| 4 | External subtitles | Partial | 2, 13 (subtitles resource) |
+| 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
+| 6 | Home, Discover, Library expansion | Partial | 5 for trending/upcoming rows |
+| 7 | Tracking and sync | Partial | — |
+| 8 | Set up from phone | Missing | 14 (settings model) |
+| 9 | Profiles and parental controls | Partial | 5 (certifications) |
+| 10 | Linux home-theater features | Partial | 2 |
+| 11 | Playback diagnostics | Partial | 2 |
+| 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
+| 13 | Advanced addon management | Partial | — |
+| 14 | Settings organization | Partial (grows with each milestone) | all |
+| 15 | Ambient mode / OLED protection | Missing | — |
+| 16 | Updates, security, reliability | Partial | — |
+| 17 | Architecture refactoring | Partial | ongoing |
+
+## 1 — Intelligent stream selection — Done (1.12.0)
+
+Code: `src/stream_selector.py` (pure ranking), `src/views/auto_pick.py` (picker controller),
+`src/stream_badges.py` (H.264, HDR10, release group), Settings → Playback → Smart playback /
+Stream filters. Tests: `tests/test_stream_selector.py`, `tests/test_stream_badges.py`,
+`tests/test_streams_view.py::test_smart_playback_picks_falls_back_and_cancels`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Automatic best-stream selection | Done | Stream selection = Automatic; waits for all addons or "Wait for addons" |
+| Manual selection | Done | Default; picker labels the "Best match" |
+| Reuse last successful source / remember per title | Done | `stream_memory` per `type:meta_id` (addon + release group), capped at 300 |
+| Consistent release group for next episodes | Done | Series memory is per series, so the next episode prefers the same addon + group |
+| Addon priority | Done | Installed order (Addons → Up/Down) + "Addon order first" switch |
+| Resolution / codec / HDR / audio preferences | Done | Unknown values rank as unknown, never assumed |
+| Min / max size | Done | Only applied when the size is known |
+| Preferred / excluded release groups and keywords | Done | Case-insensitive; on-screen keyboard dialog |
+| Prefer cached | Done | Only when the addon marks it (`[RD+]`, ⚡, "cached", "instant") |
+| Addon response timeout | Done | "Wait for addons" (3–15 s) for the automatic choice; the HTTP timeout stays 10 s |
+| Automatic fallback on failure, no loops | Done | Next best untried stream, up to "Automatic attempts" |
+| Resume position when switching source | Done | Playback reads saved progress for every start |
+| Cancel automatic selection | Done | Any remote button on the picker, Retry, or choosing a card |
+| Preferred audio language | Done (existing) | Playback → Audio languages (`alang`) |
+
+HW: check on the HTPC with real addons (Torrentio + debrid, Comet, MediaFusion) that badges,
+groups and the automatic choice match what you'd pick yourself.
+
+## 2 — Advanced playback experience — Partial
+
+Exists: HUD with seek bar, OSD loading text, error → back to picker, next-episode countdown
+(on/off), episode list and stream switch during playback, aspect modes, `audio-delay` support in
+`player.apply_settings` (not exposed). Missing: buffering vs error overlay distinction from mpv
+`paused-for-cache`/`cache-buffering-state`, network-interruption recovery and retry limit,
+speed menu, audio/subtitle delay controls, seek interval setting, resume behaviour options
+(always/ask/never), watched threshold setting (fixed 90 %), countdown length, "Are you still
+watching", per-series preferences, sleep/screen-lock inhibit (`Gtk.Application.inhibit`) and
+release on stop.
+
+## 3 — Intro/recap/outro skipping — Partial
+
+Exists: chapter-name based Skip intro / Skip credits (`src/playback_logic.py`). Missing:
+provider interface, IntroDB and AniSkip clients (verify current public APIs and terms first —
+do not guess endpoints), recap/opening/ending variants, auto-skip option, per-series
+preference, timestamp cache, duration matching.
+
+## 4 — External subtitles — Partial
+
+Exists: embedded track selection, preferred languages (`slang`), full style settings with live
+preview, size. Missing: Stremio `subtitles` resource requests, OpenSubtitles-compatible addons,
+`sub-add` of external files, search during playback, secondary language, forced/HI
+preferences, local SRT/ASS/VTT files, subtitle delay, per-series memory, download cache.
+
+## 5 — Rich metadata and artwork — Partial, Blocked on keys
+
+Exists: Cinemeta (and any meta addon) for backdrop, logo, cast, runtime, IMDb rating, genres.
+Missing: provider interface; TMDB, MDBList, Fanart.tv, TVDB clients; collections, trailers,
+recommendations, people pages. **Blocked:** each needs a user-supplied API key (stored per
+install, never logged); confirm with the owner which providers to support first. Must keep
+working with no keys.
+
+## 6 — Home, Discover, Library — Partial
+
+Exists: Continue Watching, Trakt Watchlist, addon catalog rows with order/visibility; Discover
+with type/catalog/genre pills and paging; Library with type filter and sort toggle. Missing:
+Up Next / Recently Watched rows (local data, no provider needed), trending/popular/upcoming
+(need 5 or Trakt), Trakt lists, collections, favorites, watched/unwatched/unfinished filters,
+more sorts, calendar, completion %, remove from Continue Watching, mark season/series watched,
+Discover year/rating filters and remembered filters.
+
+## 7 — Tracking and sync — Partial
+
+Exists: Trakt device sign-in, token refresh, scrobble, watched push, 15-min pull of playback,
+watched and watchlist, newest-timestamp merge, cached snapshot. Missing: offline queue with
+retry, Sync now action and last-sync status in Settings, Trakt lists and recommendations,
+season-level watched sync, Simkl (needs an app key — Blocked), duplicate-history guard across
+providers.
+
+## 8 — Set up from phone — Missing
+
+Plan: `http.server` on a random port bound to the LAN address only while the Settings page is
+open, one-time token in the QR URL, CSRF token per form, rate limit, 10-minute expiry, never
+echo stored secrets, confirm sensitive changes on the TV. Plain HTTP on the LAN — say so on the
+TV. No new dependency (`qrencode` already required).
+
+## 9 — Profiles and parental controls — Partial
+
+Exists: profiles with per-profile addons, settings, history, Home rows, Trakt. Missing: avatars,
+colors in UI, PIN (salted `hashlib.scrypt`), kids profiles, certification limits enforced in
+browse/search/details/playback (needs certifications from 5), unrated handling, admin lock on
+Settings, startup selection options.
+
+## 10 — Linux home-theater — Partial
+
+Exists: `src/display.py` refresh-rate matcher for kscreen-doctor (Wayland) and xrandr (X11) —
+**not wired into playback yet**; hardware decoding on/off. Missing: wire AFR with a setting and
+restore, capability detection, passthrough (`audio-spdif`), output device list
+(`audio-device-list`), downmix/channels, normalisation, volume boost, scaling, deinterlace,
+tone mapping, zoom, dropped-frame monitor. All need HW checks.
+
+## 11 — Playback diagnostics — Partial
+
+Exists: `Player.get_stream_info()` (not shown in the UI), log file path in Settings. Missing:
+stats overlay, Settings diagnostics (OS, GTK, libmpv, renderer, display server, DB and cache
+sizes), sanitized export (strip addon URLs' paths/queries and tokens).
+
+## 12 — Jellyfin and local media — Missing
+
+Needs a "source" abstraction beside addons first (Milestone 17).
+
+## 13 — Advanced addon management — Partial
+
+Exists: catalog/meta/stream resources, manifest validation, install/edit/refresh/reorder/
+enable/disable/delete, parallel independent requests with incremental results, in-memory
+caches, host-only error logging. Missing: subtitles resource, health check and response
+times, duplicate detection (by manifest id), configurable timeout, persistent cache,
+configure-link handling (`/configure`).
+
+## 14 — Settings organization — Partial
+
+Current categories: Profiles | Content & Discovery, Appearance | Playback, Tracking | Advanced,
+About. Add Integrations only when a provider (5, 8) exists. Every new setting goes in through
+`SettingGroup`/`SettingRow` (no empty pages).
+
+## 15 — Ambient mode — Missing
+
+Idle timer from `remote_input` activity, artwork slideshow from cached backdrops, dim/black
+modes, optional clock, off during playback, restore focus on dismissal.
+
+## 16 — Updates, security, reliability — Partial
+
+Exists: migrations with `user_version`, backup/restore, host-only logging, TLS via requests
+defaults, image cache limit, worker shutdown on close. Missing: GitHub Releases update check
+(public API, no auto-install; show the dnf command), release notes view, backup validation
+before restore, secret storage review (Trakt tokens in SQLite), log sanitization audit.
+**Blocked:** project license — owner decision required (no LICENSE file yet).
+
+## 17 — Architecture — Partial
+
+`window.py` is ~2,100 lines. New logic goes into pure modules (`stream_selector.py`,
+`home_rows.py`, `subtitles.py`, `playback_logic.py`) and small view controllers
+(`views/auto_pick.py`, `views/tv.py`, `views/settings_hub.py`). Next extraction candidates:
+Settings panes (`render_settings`, `smart_playback_groups`) → `controllers/settings.py`;
+playback start/stop → `controllers/playback.py`; addons page → `views/addons_page.py`.
+
+## Resume here
+
+Next: Milestone 2 — start with the buffering/error overlay (`paused-for-cache`,
+`cache-buffering-state`, `end-file` reasons), sleep inhibit (`Gtk.Application.inhibit` with
+`IDLE | SUSPEND`, released in `PlaybackView.close`), then speed / audio delay / subtitle delay
+in the HUD menu, then the configurable thresholds.

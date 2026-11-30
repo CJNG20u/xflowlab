@@ -65,6 +65,7 @@ class Entry:
     addon_name: str
     stream: Stream
     badges: Badges
+    addon_url: str = ""
 
     @property
     def key(self) -> tuple[int, int]:
@@ -102,6 +103,11 @@ class StreamsView(Gtk.Grid):
         self.chips: dict[str, Gtk.Button] = {}
         self.status = label("")
         right.append(self.status)
+        # Smart Playback: "Choosing the best stream…" while it waits; hidden otherwise.
+        self.auto_note = label("", "secondary")
+        self.auto_note.set_visible(False)
+        right.append(self.auto_note)
+        self.best: tuple[int, int] | None = None
         self.placeholder = skeleton()
         right.append(self.placeholder)
         self.failure = label("")
@@ -214,7 +220,7 @@ class StreamsView(Gtk.Grid):
             text = " ".join(str(data.get(field) or "") for field in ("name", "title", "description"))
             self.entries[(result.position, index)] = Entry(
                 result.position, index, result.addon.id, result.name, stream,
-                parse_badges(text, size))
+                parse_badges(text, size), result.addon.url)
             count += 1
         self.groups[result.position] = count
         self.render_chips()
@@ -284,6 +290,8 @@ class StreamsView(Gtk.Grid):
         button.add_css_class("stream-card")
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         labels = entry.badges.labels()
+        if entry.key == self.best:
+            labels = ["Best match", *labels]
         if labels:
             badges = Gtk.Box(spacing=6)
             for text in labels:
@@ -328,3 +336,16 @@ class StreamsView(Gtk.Grid):
         self.failure.set_visible(True)
         self.retry.set_visible(True)
         self.focus_ready()
+
+    def set_auto_note(self, text: str) -> None:
+        self.auto_note.set_label(text)
+        self.auto_note.set_visible(bool(text))
+
+    def mark_best(self, key: tuple[int, int] | None) -> None:
+        """Label the stream Smart Playback ranks first (redraws only when it changes)."""
+        if key != self.best:
+            self.best = key
+            self.render_list()
+
+    def entry_for(self, stream: Stream) -> Entry | None:
+        return next((entry for entry in self.entries.values() if entry.stream is stream), None)
