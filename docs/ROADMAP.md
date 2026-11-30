@@ -28,7 +28,7 @@ Release tags are created by the owner only.
 | 10 | Linux home-theater features | Partial | 2 |
 | 11 | Playback diagnostics | Partial | 2 |
 | 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
-| 13 | Advanced addon management | Partial | — |
+| 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | Partial (grows with each milestone) | all |
 | 15 | Ambient mode / OLED protection | Missing | — |
 | 16 | Updates, security, reliability | Partial | — |
@@ -180,13 +180,19 @@ sizes), sanitized export (strip addon URLs' paths/queries and tokens).
 
 Needs a "source" abstraction beside addons first (Milestone 17).
 
-## 13 — Advanced addon management — Partial
+## 13 — Advanced addon management — Done (1.16.0)
 
-Exists: catalog/meta/stream resources, manifest validation, install/edit/refresh/reorder/
-enable/disable/delete, parallel independent requests with incremental results, in-memory
-caches, host-only error logging. Missing: health check and response
-times, duplicate detection (by manifest id), configurable timeout, persistent cache,
-configure-link handling (`/configure`).
+| Feature | Status | Notes |
+|---|---|---|
+| Catalog / meta / stream / subtitles resources | Done | |
+| Manifest validation | Done (existing) | `validate_manifest` |
+| Install, configure links, refresh, reorder, enable/disable | Done | Configure = QR of `{base}/configure` when `behaviorHints.configurable` |
+| Health checks + response times | Done | Addons → Check (`AddonClient.check`) |
+| Duplicate detection | Done | Same manifest id, different link → refused |
+| Configurable timeout | Done | `addon_timeout` 5–30 s per profile |
+| Concurrent, independent, incremental requests | Done (existing) | `AddonClient.query` |
+| Persistent metadata cache + invalidation | Done | `~/.cache/xcinemalab/meta`, 6 h, newest 2000, Advanced → Clear metadata cache; Retry refreshes |
+| Secure handling of authentication URLs | Done | `display_url` on screen, host-only logs |
 
 ## 14 — Settings organization — Partial
 

@@ -231,3 +231,12 @@ the checks above.
 - [ ] Settings → Playback → Subtitles: Second subtitle language shows two lines when the video has both; Hearing-impaired Prefer/Avoid changes which online file is picked; Forced subtitles only shows just signs when the audio is in your language.
 - [ ] Series: pick Spanish (or Off) in episode 1; episode 2 starts with Spanish (or none).
 - [ ] Audio/subtitle sync (HUD → Options) works with external subtitles too.
+
+### 1.16.0 — Addon management (Milestone 13)
+
+- [ ] Addons page: links show only the host (`torrentio.strem.fun/…/manifest.json`) — no API keys or debrid tokens on screen.
+- [ ] Addons → Check: each addon shows "Working · 230 ms" or the exact problem (timeout, HTTP 401, unreachable); "N of M addons working" at the top.
+- [ ] Install the same addon a second time (e.g. Torrentio with different options): "Torrentio is already installed. Use Edit…" and nothing is added.
+- [ ] A configurable addon (Torrentio, Comet, MediaFusion) has a Configure button: a QR code opens its settings page on your phone.
+- [ ] Settings → Content & Discovery → Addon timeout 5–30 s: a slow addon gives up after that time and the others still show.
+- [ ] Restart the app and open a title you opened before with the network off: details still load (metadata cache). Settings → Advanced → Clear metadata cache empties it.

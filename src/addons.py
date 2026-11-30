@@ -12,7 +12,9 @@ from threading import Event, Lock
 from typing import Any, Literal
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
+import hashlib
 import logging
+from pathlib import Path
 
 import requests
 
@@ -23,6 +25,8 @@ Resource = Literal["catalog", "meta", "stream", "subtitles"]
 Extras = Mapping[str, str | int]
 log = logging.getLogger(__name__)
 TIMEOUT = 10
+TIMEOUTS = (5, 10, 15, 20, 30)
+TIMEOUT_SETTING = "addon_timeout"
 TTL = {"catalog": 30 * 60, "meta": 6 * 3600, "stream": 5 * 60, "subtitles": 30 * 60}
 MANIFEST_PATH = "/manifest.json"
 
@@ -116,6 +120,50 @@ def validate_manifest(data: object) -> Json:
     return data
 
 
+def display_url(url: str) -> str:
+    """An addon link safe to show on screen: configured links often hold API keys or debrid
+    tokens in the path or query, so only the host and the manifest name are shown."""
+    try:
+        parts = urlsplit(url.strip().replace("stremio://", "https://", 1))
+    except ValueError:
+        return "invalid link"
+    if not parts.hostname:
+        return "invalid link"
+    path = parts.path.removesuffix(MANIFEST_PATH).strip("/")
+    hidden = "/…" if path or parts.query else ""
+    return f"{parts.hostname or ''}{hidden}{MANIFEST_PATH}"
+
+
+def configure_url(manifest: Json | None, url: str) -> str:
+    """The addon's own configuration page, when its manifest says it has one."""
+    hints = manifest.get("behaviorHints") if isinstance(manifest, dict) else None
+    if not isinstance(hints, dict) or not hints.get("configurable"):
+        return ""
+    return manifest_url(url).removesuffix(MANIFEST_PATH) + "/configure"
+
+
+def duplicate(addons: Iterable[Addon], manifest: Json, url: str) -> Addon | None:
+    """An installed addon with the same manifest id (another copy of the same addon)."""
+    for addon in addons:
+        if addon.url == url:
+            continue
+        stored = stored_manifest(addon)
+        if stored is not None and stored.get("id") == manifest.get("id"):
+            return addon
+    return None
+
+
+@dataclass(frozen=True)
+class Health:
+    ok: bool
+    ms: int
+    message: str
+
+    @property
+    def label(self) -> str:
+        return f"Working · {self.ms} ms" if self.ok else self.message
+
+
 def stored_manifest(addon: Addon) -> Json | None:
     if addon.manifest_json is not None:
         try:
@@ -173,7 +221,8 @@ class AddonResult:
 
 class AddonClient:
     def __init__(self, session: requests.Session | None = None, *,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 disk_dir: Path | None = None) -> None:
         self._session = session if session is not None else requests.Session()
         if session is None:
             self._session.headers.update(HEADERS)
@@ -181,6 +230,9 @@ class AddonClient:
         self._cache: OrderedDict[str, tuple[float, Any]] = OrderedDict()
         self._lock = Lock()
         self._pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="addons")
+        self.timeout = TIMEOUT
+        # Metadata survives restarts here (meta answers only; they change rarely).
+        self.disk_dir = disk_dir
 
     def close(self) -> None:
         self._pool.shutdown(wait=True, cancel_futures=True)
@@ -189,10 +241,10 @@ class AddonClient:
     def _get(self, url: str) -> Json:
         host = urlsplit(url).hostname or "the addon"
         try:
-            response = self._session.get(url, timeout=TIMEOUT)
+            response = self._session.get(url, timeout=self.timeout)
         except requests.Timeout as error:
             log.warning("Addon request to %s timed out", host)
-            raise AddonError(f"{host} didn't answer within {TIMEOUT} seconds. "
+            raise AddonError(f"{host} didn't answer within {self.timeout} seconds. "
                              "Try again in a moment.") from error
         except requests.RequestException as error:
             log.warning("Addon request to %s failed: %s", host, error)
@@ -230,6 +282,10 @@ class AddonClient:
             self._cache.pop(url, None)
         key = {"catalog": "metas", "meta": "meta", "stream": "streams",
                "subtitles": "subtitles"}[resource]
+        if resource == "meta" and not refresh:
+            stored = self._disk_read(url)
+            if stored is not None:
+                return stored
         response = self._get(url)
         data = response.get(key)
         if resource == "meta":
@@ -238,12 +294,59 @@ class AddonClient:
             valid = isinstance(data, list) and all(isinstance(item, dict) for item in data)
         if not valid:
             raise AddonError(f"The addon returned an invalid {resource} response.")
+        if resource == "meta" and data is not None:
+            self._disk_write(url, data)
         with self._lock:
             self._cache[url] = (self._clock() + TTL[resource], deepcopy(data))
             self._cache.move_to_end(url)
             if len(self._cache) > 256:
                 self._cache.popitem(last=False)
         return data
+
+    def _disk_path(self, url: str) -> Path | None:
+        if self.disk_dir is None:
+            return None
+        return self.disk_dir / (hashlib.sha256(url.encode()).hexdigest()[:32] + ".json")
+
+    def _disk_read(self, url: str) -> Any:
+        path = self._disk_path(url)
+        if path is None:
+            return None
+        try:
+            entry = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+        if not isinstance(entry, dict) or entry.get("expires", 0) < time.time():
+            return None
+        data = entry.get("data")
+        return data if isinstance(data, dict) else None
+
+    def _disk_write(self, url: str, data: Any) -> None:
+        path = self._disk_path(url)
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"expires": time.time() + TTL["meta"], "data": data}))
+            files = sorted(path.parent.glob("*.json"), key=lambda item: item.stat().st_mtime)
+            for old in files[:-2000]:  # keep the newest 2000 titles
+                old.unlink(missing_ok=True)
+        except OSError:
+            log.debug("Could not write the metadata cache")
+
+    def clear_disk_cache(self) -> None:
+        if self.disk_dir is not None and self.disk_dir.is_dir():
+            for path in self.disk_dir.glob("*.json"):
+                path.unlink(missing_ok=True)
+
+    def check(self, url: str) -> Health:
+        """Fetch the manifest fresh and time it."""
+        start = time.monotonic()
+        try:
+            validate_manifest(self._get(manifest_url(url)))
+        except AddonError as error:
+            return Health(False, int((time.monotonic() - start) * 1000), str(error))
+        return Health(True, int((time.monotonic() - start) * 1000), "")
 
     def catalog(self, url: str, type_: str, catalog_id: str,
                 extras: Extras | None = None, *, refresh: bool = False) -> list[Json]:

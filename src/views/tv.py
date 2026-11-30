@@ -78,3 +78,21 @@ def menu_list(buttons: Sequence[Gtk.Widget]) -> Gtk.Box:
     for button in buttons:
         box.append(button)
     return box
+
+
+def qr_png(text: str) -> bytes | None:
+    """A QR code PNG from the ``qrencode`` tool (a package dependency). Call off the main loop."""
+    import subprocess
+
+    try:
+        return subprocess.run(["qrencode", "-o", "-", "-s", "7", "-m", "2", "--", text],
+                              capture_output=True, check=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def qr_picture(png: bytes) -> Gtk.Picture:
+    from gi.repository import GLib
+
+    texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(png))
+    return Gtk.Picture(paintable=texture, can_shrink=False, halign=Gtk.Align.CENTER)

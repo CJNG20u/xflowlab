@@ -426,7 +426,7 @@ def test_window(tmp_path, monkeypatch):
     wait_for_addons(1)
     assert not window.rail.get_visible()
     assert [button.get_label() for button in window.addon_rows[0]] == \
-        ["Refresh", "Delete all", "Add Addon"]
+        ["Refresh", "Check", "Delete all", "Add Addon"]
     # Cinemeta is first, so its Up button is disabled and left out of the D-pad grid.
     assert [button.get_label() for button in window.addon_rows[1]] == ["Edit", "Disable", "Delete"]
     assert window.get_focus() == window.addon_rows[0][-1]

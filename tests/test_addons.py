@@ -291,3 +291,66 @@ def test_subtitles_resource(monkeypatch):
     else:
         raise AssertionError("invalid subtitles response accepted")
     client.close()
+
+
+def test_display_configure_and_duplicates():
+    from src.addons import configure_url, display_url, duplicate
+    from src.db import Addon
+
+    secret = "https://torrentio.test/realdebrid=SECRETKEY|sort=qualitysize/manifest.json"
+    assert display_url(secret) == "torrentio.test/…/manifest.json"
+    assert "SECRET" not in display_url(secret)
+    assert display_url("https://v3-cinemeta.strem.io/manifest.json") == \
+        "v3-cinemeta.strem.io/manifest.json"
+    assert display_url("https://a.test/manifest.json?key=1") == "a.test/…/manifest.json"
+    assert configure_url({"behaviorHints": {"configurable": True}}, secret) == \
+        "https://torrentio.test/realdebrid=SECRETKEY|sort=qualitysize/configure"
+    assert configure_url({"behaviorHints": {}}, secret) == ""
+    assert configure_url(None, secret) == ""
+    stored = '{"id": "com.stremio.torrentio", "name": "Torrentio", "version": "1", ' \
+             '"types": [], "resources": [], "catalogs": []}'
+    installed = [Addon(1, "https://torrentio.test/a/manifest.json", stored, 0, True)]
+    manifest = {"id": "com.stremio.torrentio"}
+    assert duplicate(installed, manifest, "https://torrentio.test/b/manifest.json").id == 1
+    assert duplicate(installed, manifest, "https://torrentio.test/a/manifest.json") is None
+    assert duplicate(installed, {"id": "other"}, "https://x/manifest.json") is None
+
+
+def test_health_check_and_timeout(monkeypatch):
+    from src.addons import AddonClient, AddonError
+
+    client = AddonClient()
+    good = {"id": "a", "name": "A", "version": "1", "types": ["movie"], "resources": [],
+            "catalogs": []}
+    monkeypatch.setattr(client, "_get", lambda url: good)
+    assert client.check("https://a.test/manifest.json").ok
+
+    def broken(url):
+        raise AddonError("a.test didn't answer within 5 seconds.")
+
+    monkeypatch.setattr(client, "_get", broken)
+    health = client.check("https://a.test/manifest.json")
+    assert not health.ok and health.label.startswith("a.test didn't answer")
+    client.close()
+
+
+def test_meta_disk_cache(tmp_path, monkeypatch):
+    from src.addons import AddonClient
+
+    calls = []
+    client = AddonClient(disk_dir=tmp_path)
+
+    def fake_get(url):
+        calls.append(url)
+        return {"meta": {"id": "tt1", "type": "movie", "name": "Movie"}}
+
+    monkeypatch.setattr(client, "_get", fake_get)
+    assert client.meta("https://m.test/manifest.json", "movie", "tt1")["name"] == "Movie"
+    client.close()
+    again = AddonClient(disk_dir=tmp_path)  # a new start: no network for the same title
+    monkeypatch.setattr(again, "_get", fake_get)
+    assert again.meta("https://m.test/manifest.json", "movie", "tt1")["name"] == "Movie"
+    assert len(calls) == 1
+    again.clear_disk_cache()
+    assert list(tmp_path.glob("*.json")) == []
+    again.close()

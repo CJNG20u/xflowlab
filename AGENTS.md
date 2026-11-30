@@ -176,8 +176,12 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   `dialog_button`s side by side (`action_row`) or a vertical `menu_list`. Confirmations focus
   Cancel first; destructive actions are red and always confirmed. Back closes the dialog and
   focus returns to the control that opened it.
-- **Addons** page: header with count and Refresh / Delete all / Add Addon, then a group of
-  black pill rows (status dot, name, link, Edit / Disable / Delete / Up / Down); D-pad grid.
+- **Addons** page: header with count and Refresh / Check / Delete all / Add Addon, then a group
+  of black pill rows (status dot, name, masked link from `display_url` — never show full addon
+  links, they hold keys — health line after Check, Edit / Disable / Delete / Up / Down and
+  Configure for configurable addons, which shows a QR code of `{base}/configure`); D-pad grid.
+  Installing a second copy of an addon (same manifest id) is refused. Meta answers are also
+  cached on disk (`~/.cache/xcinemalab/meta`, 6 h). Per-profile `addon_timeout` (5–30 s).
 - **Motion:** focus scrolling glides (`common.animate`/`scroll_to`/`reveal_focus`, ease-out
   240 ms; viewports never jump), pages fade/rise in (240 ms), hero text fades when the title
   changes, the backdrop crossfades and the rail slides open. Reduce motion turns all of it off.

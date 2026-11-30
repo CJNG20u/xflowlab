@@ -18,7 +18,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from .addons import (  # noqa: E402
-    AddonClient, AddonError, AddonResult, Json, manifest_url, stored_manifest,
+    TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, AddonResult, Json,
+    configure_url, display_url, duplicate, manifest_url, stored_manifest,
 )
 from .app_info import VERSION, build_commit, log_path  # noqa: E402
 from .db import CINEMETA, Addon, Database, Profile, ProfileData, Progress  # noqa: E402
@@ -46,7 +47,9 @@ from .views.playback import PlaybackView  # noqa: E402
 from .views.settings import SUBTITLE_SIZES, addon_editor, subtitle_scale  # noqa: E402
 from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.settings_hub import SettingGroup, SettingRow, SettingsHub  # noqa: E402
-from .views.tv import TVDialog, action_row, dialog_button, menu_list  # noqa: E402
+from .views.tv import (  # noqa: E402
+    TVDialog, action_row, dialog_button, menu_list, qr_picture, qr_png,
+)
 from .views.auto_pick import AutoPick, candidate  # noqa: E402
 from .external_subtitles import (  # noqa: E402
     SERIES_SETTING as SUBS_SERIES_SETTING, SETTING as SUBS_SETTING, ExternalSubtitle,
@@ -100,6 +103,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.images = ImageLoader()
         self.skip_provider = SkipProvider(self.images.directory.parent)
         self.subtitle_cache = SubtitleCache(self.images.directory.parent / "subtitles")
+        self.addon_client.disk_dir = self.images.directory.parent / "meta"
+        self.addon_health: dict[int, str] = {}
         self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
         self.home: HomeView | None = None
         self.home_dirty = True
@@ -356,10 +361,14 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.stream_chip = "All"
         active = self.active_profile
 
-        def chip_loaded(name: object) -> None:
+        def chip_loaded(values: tuple[object, object]) -> None:
+            name, timeout = values
             self.stream_chip = name if isinstance(name, str) and name else "All"
+            self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
 
-        self.submit_browse(active, lambda: True, lambda: active.get_setting("stream_chip", "All"),
+        self.submit_browse(active, lambda: True,
+                           lambda: (active.get_setting("stream_chip", "All"),
+                                    active.get_setting(TIMEOUT_SETTING, TIMEOUT)),
                            chip_loaded, lambda _: None)
         self.home_dirty = True
         self.last_focus.clear()
@@ -1269,10 +1278,13 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "player": PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING)),
                 "skip": SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
                 "subtitles": SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
+                "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
             }
 
         def loaded(values: dict[str, object]) -> None:
             self.settings_values = values
+            timeout = values.get("addon_timeout")
+            self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
             self.render_settings()
 
         self.submit_browse(profile, lambda: True, read, loaded, self.notify)
@@ -1334,6 +1346,13 @@ class CinemaWindow(Adw.ApplicationWindow):
                     SettingRow("Install addon", "Add a Stremio addon by its manifest URL",
                                icon="list-add-symbolic",
                                action=lambda _: self.open_addons(install=True)),
+                    SettingRow("Addon timeout", "How long to wait for each addon request",
+                               f"{values.get('addon_timeout', TIMEOUT)} s",
+                               action=lambda _: self.save_setting(TIMEOUT_SETTING, TIMEOUTS[
+                                   (TIMEOUTS.index(values.get("addon_timeout", TIMEOUT))
+                                    + 1) % len(TIMEOUTS)]
+                                   if values.get("addon_timeout", TIMEOUT) in TIMEOUTS
+                                   else TIMEOUT)),
                     SettingRow("Manage addons", "Edit, reorder, disable or remove addons",
                                f"{addons} installed" if isinstance(addons, int) else "",
                                icon="application-x-addon-symbolic",
@@ -1412,6 +1431,12 @@ class CinemaWindow(Adw.ApplicationWindow):
                 SettingGroup("Storage", [
                     SettingRow("Clear image cache", "Delete downloaded posters and backdrops",
                                icon="user-trash-symbolic", action=self.clear_image_cache),
+                    SettingRow("Clear metadata cache",
+                               "Titles, episodes and artwork links saved from addons",
+                               icon="user-trash-symbolic", action=lambda button: self.confirm(
+                                   button, "Clear metadata cache?", "Clear",
+                                   self.clear_metadata_cache,
+                                   detail="Details load from your addons again.")),
                 ]),
                 SettingGroup("Diagnostics", [
                     SettingRow("Log file", str(log_path())),
@@ -1612,6 +1637,11 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.confirm(anchor, "Clear image cache?", "Clear", self.remove_cached_images,
                      detail="Posters and backdrops download again when they are shown.")
 
+    def clear_metadata_cache(self) -> None:
+        self.close_popover()
+        self.run_db(self.addon_client.clear_disk_cache,
+                    lambda _: self.notify("Metadata cache cleared."))
+
     def remove_cached_images(self) -> None:
         self.close_popover()
         self.run_db(self.images.clear, lambda _: self.notify("Image cache cleared."))
@@ -1646,11 +1676,12 @@ class CinemaWindow(Adw.ApplicationWindow):
         titles.append(subtitle)
         header.append(titles)
         refresh = self.button("Refresh", self.refresh_addons)
+        check = self.button("Check", self.check_addons)
         delete_all = self.button("Delete all", self.confirm_delete_all_addons)
         delete_all.add_css_class("destructive-text")
         add = self.button("Add Addon", self.edit_addon_url)
         add.add_css_class("primary-button")
-        header_buttons = [refresh, delete_all, add]
+        header_buttons = [refresh, check, delete_all, add]
         if retry is not None:
             again = self.button("Retry", retry)
             header_buttons.insert(0, again)
@@ -1676,7 +1707,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         scroll = ScrollBody(panel)
         body.append(scroll)
         if loading:
-            for button in (refresh, delete_all, add):
+            for button in (refresh, check, delete_all, add):
                 button.set_sensitive(False)
             rows = [[self.button("Back", self.handle_back)]]
             header.append(rows[0][0])
@@ -1715,10 +1746,15 @@ class CinemaWindow(Adw.ApplicationWindow):
         title_label = Gtk.Label(label=name, xalign=0)
         title_label.add_css_class("addon-name")
         text.append(title_label)
-        link = Gtk.Label(label=addon.url.removesuffix("/manifest.json") if addon.url == CINEMETA
-                         else addon.url, xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
+        # Configured links can hold API keys or debrid tokens: show only the host.
+        link = Gtk.Label(label=display_url(addon.url), xalign=0,
+                         ellipsize=Pango.EllipsizeMode.MIDDLE)
         link.add_css_class("addon-url")
         text.append(link)
+        if addon.id in self.addon_health:
+            health = Gtk.Label(label=self.addon_health[addon.id], xalign=0, wrap=True)
+            health.add_css_class("addon-url")
+            text.append(health)
         if not addon.enabled:
             state = Gtk.Label(label="Disabled", xalign=0)
             state.add_css_class("addon-url")
@@ -1745,6 +1781,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         delete = buttons[2]
         buttons[3].set_sensitive(index > 0)
         buttons[4].set_sensitive(index < count - 1)
+        configure = configure_url(stored_manifest(addon), addon.url)
+        if configure:
+            buttons.append(self.button("Configure", lambda: self.show_configure(
+                buttons[-1], name, configure)))
         for button in buttons:
             button.add_css_class("small-button")
             button.set_valign(Gtk.Align.CENTER)
@@ -1767,6 +1807,48 @@ class CinemaWindow(Adw.ApplicationWindow):
                                  "refreshed. The others are up to date.")
 
         self.change_addons(change, note="Refreshing addons…")
+
+    def check_addons(self) -> None:
+        """Fetch every addon's manifest fresh and show whether it works and how fast."""
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def job() -> tuple[list[Addon], dict[int, str]]:
+            addons = profile.list_addons()
+            results = list(self.browse_worker.map(
+                lambda addon: self.addon_client.check(addon.url), addons))
+            return addons, {addon.id: health.label for addon, health in zip(addons, results)}
+
+        def done(result: tuple[list[Addon], dict[int, str]]) -> None:
+            addons, health = result
+            self.addon_health = health
+            working = sum(label.startswith("Working") for label in health.values())
+            self.render_addons(addons, f"{working} of {len(addons)} addons working",
+                               action="Check")
+
+        self.render_addons([], "Checking addons…", loading=True)
+        self.run_addon_job(job, done, lambda error: self.render_addons([], error,
+                                                                       retry=self.load_addons))
+
+    def show_configure(self, anchor: Gtk.Widget, name: str, url: str) -> None:
+        """The addon's settings page opens on a phone through a QR code."""
+        def ready(future: Future) -> bool:
+            png = future.result() if future.exception() is None else None
+            if self.section() != "Addons":
+                return GLib.SOURCE_REMOVE
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=layout.current.px(16))
+            if png:
+                body.append(qr_picture(png))
+            close = dialog_button("Done", self.close_popover)
+            body.append(action_row([close]))
+            self.show_popover(anchor, body, close, title=f"Configure {name}",
+                              message="Scan with your phone and change the settings there. Then "
+                                      "copy the new install link and use Edit on this addon.")
+            return GLib.SOURCE_REMOVE
+
+        self.browse_worker.submit(qr_png, url).add_done_callback(
+            lambda future: GLib.idle_add(ready, future))
 
     def confirm_delete_all_addons(self) -> None:
         def delete_all() -> None:
@@ -1851,6 +1933,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         def change(profile: ProfileData) -> None:
             url = manifest_url(value)
             manifest = self.addon_client.fetch_manifest(url)
+            existing = duplicate(profile.list_addons(), manifest, url)
+            if existing is not None and (replace is None or existing.id != replace.id):
+                raise AddonError(f"{manifest['name']} is already installed. Use Edit on it to "
+                                 "change its link instead of adding it twice.")
             if replace is not None:
                 profile.replace_addon(replace.url, url, json.dumps(manifest))
             else:
