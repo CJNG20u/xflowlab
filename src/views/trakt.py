@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, TypeVar
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from ..db import ProfileData, Progress, TraktAuth
+from .. import sync_queue
 from ..trakt import CACHE, DISCOVER_CACHE, SYNC_INTERVAL, DeviceCode, Pending, TraktClient, TraktError
 from .common import skeleton
 
