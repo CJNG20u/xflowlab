@@ -98,6 +98,10 @@ class NavigationController:
         if name == "Playback" and self.playback is not None:
             self.playback.grab_focus()
             return
+        if name == "Settings":
+            pane = self.settings_hub.pane_of(previous)
+            if pane is not None:
+                self.settings_hub.show(pane)
         candidates = [widget for row in self.focus_rows(name) for widget in row
                       if widget.get_visible() and widget.is_sensitive()]
         if previous in candidates and previous.grab_focus():
