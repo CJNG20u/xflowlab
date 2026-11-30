@@ -3,13 +3,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from gi.repository import Gtk
+from gi.repository import Adw, Gtk
 
 from ..db import ProfileData
+from ..music_library import PAGE_SIZE, MusicItem, collection, details, group, items, search
+from ..playback_logic import format_time
 from ..subsonic import SETTING, MusicError, MusicServer, ServerInfo, SubsonicClient, server_url
+from ..views.common import label
+from ..views.music import MusicView
 from ..views.profiles import name_editor
 from ..views.settings_hub import SettingGroup, SettingRow
-from ..views.tv import action_row, dialog_button
+from ..views.tv import action_row, dialog_button, menu_list
 
 
 def check_music_server(config: MusicServer) -> ServerInfo:
@@ -130,7 +134,17 @@ class MusicController:
             self.submit_browse(profile, current, job, done, failed)
 
     def apply_music_config(self, config: MusicServer, info: ServerInfo | None) -> None:
+        old = getattr(self, "music_config", None)
         self.music_config, self.music_info = config, info
+        profile = getattr(self, "active_profile", None)
+        profile_id = profile.profile_id if profile is not None else None
+        old_scope = self.music_proxy.profile
+        self.music_proxy.configure(profile_id, config)
+        if old != config or old_scope != profile_id:
+            self.music_home = None
+            if hasattr(self, "nav") and self.section() == "Music":
+                self.prepare_music_home()
+                self.restore_focus()
 
     def store_music_server(self, profile: ProfileData, config: MusicServer,
                            info: ServerInfo | None) -> None:
@@ -151,3 +165,213 @@ class MusicController:
             self.confirm(anchor, "Disconnect the music server?", "Disconnect",
                          lambda: self.store_music_server(profile, MusicServer(), None),
                          detail="This removes this profile's saved music credentials.")
+
+    def music_available(self) -> bool:
+        return bool(self.active_profile is not None and self.appearance.show_music
+                    and not self.profile_lock.kids)
+
+    def update_music_rail(self) -> None:
+        available = self.music_available()
+        self.rail.buttons["Music"].set_visible(available)
+        if not available and (self.section() == "Music" or self.section().startswith("Music · ")):
+            self.open_section("Home")
+
+    def new_music_view(self, heading: str, tag: str) -> MusicView:
+        profile, config = self.active_profile, self.music_config
+
+        def submit(job: Callable, done: Callable, failed: Callable) -> None:
+            if profile is None:
+                return
+
+            def load():
+                try:
+                    return job(), ""
+                except MusicError as error:
+                    return None, str(error)
+
+            def result(answer):
+                items, error = answer
+                if error:
+                    failed(error)
+                else:
+                    done(items)
+
+            def current() -> bool:
+                if self.music_config != config or not self.music_available():
+                    return False
+                if tag == "Music":
+                    return self.music_home is view
+                stack = self.nav.get_navigation_stack()
+                return any(stack.get_item(index).get_tag() == tag
+                           for index in range(stack.get_n_items()))
+
+            self.submit_browse(profile, current, load, result, failed)
+
+        def artwork(cover: str) -> str:
+            return self.music_proxy.url(self.local.base() if self.local else "", "getCoverArt", cover)
+
+        view = MusicView(heading, self.images, submit, artwork, self.open_music_item,
+                         lambda: self.content_ready(tag))
+        return view
+
+    def prepare_music_home(self) -> None:
+        if self.music_home is not None:
+            return
+        view = self.music_home = self.new_music_view("Music", "Music")
+        self.pages["Music"].set_child(view)
+        if not self.music_config.server:
+            view.info("Connect a Subsonic or OpenSubsonic server to browse your music.")
+            view.buttons([("Connect Music Server", self.edit_music_server),
+                          ("Set up from phone", self.start_phone_setup)])
+            return
+        config = self.music_config
+        view.buttons([(name, lambda _button, name=name: self.open_music_catalog(name))
+                      for name in ("Artists", "Albums", "Songs", "Genres", "Playlists",
+                                   "Favorites")] + [("Search…", self.music_search)])
+        for name in ("Recently added", "Recently played", "Frequently played", "Random albums",
+                     "Favorites", "Playlists"):
+            def fetch(offset: int, name: str = name) -> list[MusicItem]:
+                with SubsonicClient(config) as client:
+                    return collection(client, name, offset)
+
+            view.add_row(name, fetch, lazy=True, paged=name != "Random albums")
+
+    def push_music_page(self, heading: str) -> MusicView:
+        if focus := self.page_focus():
+            self.last_focus[self.section()] = focus
+        self.music_page_number += 1
+        tag = f"Music · {self.music_page_number}"
+        view = self.new_music_view(heading, tag)
+        page = Adw.NavigationPage.new(view, heading)
+        page.set_tag(tag)
+        self.nav.push(page)
+        return view
+
+    def open_music_catalog(self, name: str, query: str = "") -> None:
+        if not self.music_available() or not self.music_config.server:
+            return
+        config = self.music_config
+        view = self.push_music_page(query if name == "Search" else name)
+        if name == "Search":
+            view.buttons([("Search…", self.music_search)])
+
+        def fetch(offset: int) -> list[MusicItem]:
+            with SubsonicClient(config) as client:
+                return search(client, query, offset) if name == "Search" else collection(
+                    client, name, offset)
+
+        view.add_row("Results" if name == "Search" else name, fetch)
+
+    def music_search(self, anchor: Gtk.Button) -> None:
+        def submitted(query: str) -> None:
+            self.close_popover()
+            if query.strip():
+                self.open_music_catalog("Search", query.strip())
+
+        body, focus = name_editor("", submitted, placeholder="Artist, album or song",
+                                  max_length=120)
+        self.show_popover(anchor, body, focus, title="Search music")
+
+    def open_music_item(self, item: MusicItem) -> None:
+        if not self.music_available() or not self.music_config.server:
+            return
+        config = self.music_config
+        view = self.push_music_page(item.title)
+        if item.kind == "song":
+            note = " · ".join(filter(None, (item.artist, item.album,
+                                            format_time(item.duration) if item.duration else "")))
+            if note:
+                view.info(note)
+            self.music_related(view, item)
+            return
+
+        def fetch() -> tuple[MusicItem, list[MusicItem], str]:
+            with SubsonicClient(config) as client:
+                return details(client, item)
+
+        def begin() -> None:
+            status.set_label("Loading…")
+            retry.set_visible(False)
+            view.submit(fetch, done, failed)
+
+        def done(result: tuple[MusicItem, list[MusicItem], str]) -> None:
+            media, entries, biography = result
+            status.set_visible(False)
+            if media.artwork:
+                view.cover(media.artwork)
+            note = " · ".join(filter(None, (media.artist, str(media.year) if media.year else "",
+                                            media.genre, format_time(media.duration)
+                                            if media.duration else "",
+                                            f"{media.songs} tracks" if media.songs else "")))
+            if note:
+                view.info(note)
+            if biography:
+                view.info(biography)
+            if media.kind == "genre":
+                def tracks(offset: int) -> list[MusicItem]:
+                    if not offset:
+                        return entries
+                    with SubsonicClient(config) as client:
+                        return details(client, media, offset)[1]
+            else:
+                def tracks(offset: int) -> list[MusicItem]:
+                    return entries[offset:offset + PAGE_SIZE]
+
+            view.add_row("Discography" if media.kind == "artist" else "Tracks", tracks)
+            if media.kind == "artist":
+                def popular() -> list[MusicItem]:
+                    with SubsonicClient(config) as client:
+                        response = client.call("getTopSongs", {"artist": media.title, "count": PAGE_SIZE},
+                                               retry=False)
+                    return items("song", group(response, "topSongs").get("song"))
+
+                def show_popular(songs: list[MusicItem]) -> None:
+                    if songs:
+                        view.add_row("Popular songs", lambda _: songs, paged=False)
+
+                view.submit(popular, show_popular, lambda _: None)
+
+        def failed(error: str) -> None:
+            status.set_label(error)
+            retry.set_visible(True)
+            view.focus_ready()
+
+        status = label("Loading…")
+        view.content.append(status)
+        view.buttons([("Retry", lambda _: begin())])
+        retry = view.control_rows[-1][0]
+        begin()
+
+    def music_related(self, view: MusicView, item: MusicItem) -> None:
+        actions = self.music_related_actions(item)
+        if actions:
+            view.buttons([(name, lambda _button, callback=callback: callback())
+                          for name, callback in actions])
+
+    def music_related_actions(self, item: MusicItem) -> list[tuple[str, Callable[[], None]]]:
+        return [(f"Open {kind}", lambda kind=kind, id_=id_, title=title:
+                 self.open_music_item(MusicItem(kind, id_, title)))
+                for kind, id_, title in (("album", item.album_id, item.album),
+                                         ("artist", item.artist_id, item.artist))
+                if id_ and title]
+
+    def music_context(self, anchor: Gtk.Widget | None) -> None:
+        child = self.nav.get_visible_page().get_child()
+        if not isinstance(child, MusicView) or not isinstance(anchor, Gtk.Button):
+            return
+        item = child.entries.get(anchor)
+        if item is None:
+            return
+        actions = self.music_related_actions(item)
+        if item.kind != "song":
+            actions.insert(0, ("Open", lambda: self.open_music_item(item)))
+        if not actions:
+            return
+
+        def selected(callback: Callable[[], None]) -> None:
+            self.close_popover()
+            callback()
+
+        buttons = [dialog_button(name, lambda callback=callback: selected(callback), menu=True)
+                   for name, callback in actions]
+        self.show_popover(anchor, menu_list(buttons), buttons[0], title=item.title)

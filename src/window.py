@@ -70,6 +70,7 @@ from .metadata import (  # noqa: E402
 from .skip_segments import SkipProvider  # noqa: E402
 from .display import FrameRateMatcher  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
+from .music_proxy import MusicProxy  # noqa: E402
 from .subsonic import MusicServer, SETTING as MUSIC_SETTING  # noqa: E402
 from .controllers.music import MusicController  # noqa: E402
 from .controllers.library import LibraryController  # noqa: E402
@@ -112,6 +113,9 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
         self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
         # Local files are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
+        self.music_proxy = MusicProxy()
+        self.music_home = None
+        self.music_page_number = 0
         self.apply_music_config(MusicServer(), None)
         self.local: local_source.LocalSource | None = None
         self.simkl = SimklClient()
@@ -251,6 +255,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
         self.css.load_from_data(themed_css(appearance, layout.current.scale).encode())
         self.set_tint(None)
         self.rail.buttons["Discover"].set_visible(appearance.show_discover)
+        self.update_music_rail()
         self.rail.set_active(self.section())
         layout.animations = not appearance.reduce_motion
         self.settings_hub.stack.set_transition_type(
@@ -365,7 +370,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
                 try:
                     secret = local_source.identity(
                         self.database.path.with_name("local-addon.json"))
-                    self.local = local_source.LocalSource(lambda: self.local_config, secret)
+                    self.local = local_source.LocalSource(lambda: self.local_config, secret, self.music_proxy)
                 except OSError:
                     log.warning("Local media addon unavailable", exc_info=True)
             return profiles, read_builtins(), self.read_startup()

@@ -86,6 +86,7 @@ class Appearance:
     show_discover: bool = False
     oled: bool = False  # pure black page and near-black surfaces for OLED TVs
     focus_gradient: bool = True  # green→purple focus outline; off = solid accent ring
+    show_music: bool = False
 
     @classmethod
     def load(cls, stored: object) -> Appearance:
@@ -95,7 +96,7 @@ class Appearance:
         return cls(theme if isinstance(theme, str) and theme in THEMES else DEFAULT_THEME,
                    accent_hex(stored.get("accent")), stored.get("reduce_motion") is True,
                    False, stored.get("show_discover") is True, stored.get("oled") is True,
-                   stored.get("focus_gradient") is not False)
+                   stored.get("focus_gradient") is not False, stored.get("show_music") is True)
 
     @property
     def palette(self) -> Palette:
@@ -207,6 +208,7 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
             background: none;
         }}
         navigation-view-page {{ padding: {px(48)} {px(64)} {px(36)} 0; }}
+        .music-library {{ background: #000000; }}
         navigation-view-page.home-page, navigation-view-page.playback-page {{ padding: 0; }}
         navigation-view-page.panel-page {{ padding: 0; background-color: #000000; }}
         .profile-avatar {{ min-width: {px(68)}; min-height: {px(68)}; border-radius: {px(34)};

@@ -445,6 +445,16 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.57.0 — Music browsing
+
+- Mocked tests cover Search and album pagination, playlist parsing, and opaque cover URLs
+  changing across profiles. GTK navigation exercises opening and backing out of setup.
+- [ ] Enable Music in Appearance with a fresh profile, open it using D-pad and confirm the
+  connection choices. Connect and browse all home rows, artist, album, genre and playlist
+  pages. Search, load another page, open a nested album, and check Back focus.
+- [ ] Verify unsupported rows remain empty or report a retryable error. Disable Music in
+  Appearance and try another profile. Confirm restricted profiles never expose the library.
+
 ### 1.56.0 — Music server connection
 
 - Mocked tests verify fresh salted tokens, OpenSubsonic API keys and capability discovery,

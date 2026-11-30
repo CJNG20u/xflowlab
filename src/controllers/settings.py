@@ -590,6 +590,11 @@ class SettingsController:
         panes["Content & Discovery"].insert(2, self.metadata_group(values))
         panes["Content & Discovery"].insert(3, self.local_group(values))
         panes["Content & Discovery"].insert(4, self.music_group())
+        if not self.profile_lock.kids:
+            panes["Appearance"].append(SettingGroup("Navigation", [
+                SettingRow("Show Music in the menu", "Personal Subsonic music library",
+                           switch=appearance.show_music, action=toggle_appearance("show_music")),
+            ]))
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
@@ -927,6 +932,7 @@ class SettingsController:
 
         def saved(_: None) -> None:
             self.profile_lock = lock
+            self.update_music_rail()
             parental.set_current(lock)
             self.home_dirty = True
             self.load_settings_values()

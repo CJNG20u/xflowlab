@@ -13,13 +13,14 @@ from .. import layout
 from .common import animate
 
 # Root pages: the rail shows on these, Back from any of them (except Home) returns Home.
-ROOT_PAGES = ("Home", "Discover", "Search", "Library", "Addons", "Settings")
+ROOT_PAGES = ("Home", "Discover", "Search", "Library", "Addons", "Music", "Settings")
 # Rail entries in display order. Discover is optional (Appearance), Addons lives in Settings.
 RAIL_ITEMS = {
     "Home": "go-home-symbolic",
     "Search": "system-search-symbolic",
     "Library": "user-bookmarks-symbolic",
     "Discover": "view-grid-symbolic",
+    "Music": "folder-music-symbolic",
     "Settings": "emblem-system-symbolic",
 }
 # Kept for callers that iterate the root pages.
@@ -54,6 +55,7 @@ class SideRail(Gtk.Box):
             self.labels.append(label)
             self.group.append(button)
         self.buttons["Discover"].set_visible(False)
+        self.buttons["Music"].set_visible(False)
         self.expanded: bool | None = None
         self.set_expanded(False)
 

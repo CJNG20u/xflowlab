@@ -596,6 +596,22 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: toggle.get_width() > 0)
     assert toggle.get_width() < width / 10
 
+    # Music joins the rail only after opting in, and works with no configured server.
+    window.settings_hub.category_buttons["Appearance"].grab_focus()
+    titled("Appearance", "Show Music in the menu").grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    wait_for(lambda: window.rail.buttons["Music"].get_visible() and not window.busy)
+    window.open_section("Music")
+    assert window.section() == "Music"
+    assert window.get_focus().get_label() == "Connect Music Server"
+    window.handle_action(Action.OK_SHORT)
+    assert window.popover is not None
+    window.handle_action(Action.BACK)
+    assert window.section() == "Music"
+    assert window.get_focus().get_label() == "Connect Music Server"
+    window.handle_action(Action.BACK)
+    assert window.section() == "Home"
+
     # A profile with a PIN opens only with the right PIN (checked off the main loop).
     from src.parental import Lock, hash_pin
     target = window.profiles[0]

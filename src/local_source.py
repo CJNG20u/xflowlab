@@ -21,6 +21,7 @@ from typing import Any, BinaryIO
 from urllib.parse import unquote, urlsplit
 
 from . import local_metadata
+from .music_proxy import MusicProxy
 
 log = logging.getLogger(__name__)
 
@@ -146,9 +147,11 @@ def manifest(config: Config) -> dict[str, Any]:
 class LocalSource:
     """The built-in addon server. ``config()`` returns the active profile's settings."""
 
-    def __init__(self, config: Callable[[], Config], secret: str) -> None:
+    def __init__(self, config: Callable[[], Config], secret: str,
+                 music: MusicProxy | None = None) -> None:
         self.config = config
         self.secret = secret
+        self.music = music
         self.lock = threading.Lock()
         self.files: list[LocalFile] = []
         self.artwork_paths: OrderedDict[str, str] = OrderedDict()
@@ -358,6 +361,8 @@ class LocalSource:
                         self.json(200, manifest(source.config()))
                     elif len(parts) == 2 and parts[0] in ("file", "subfile", "artwork"):
                         self.send_file(parts[0], parts[1])
+                    elif len(parts) == 2 and parts[0] == "music" and source.music is not None:
+                        source.music.serve(self, parts[1])
                     elif len(parts) >= 3 and parts[-1].endswith(".json"):
                         extra = parts[3].removesuffix(".json") if len(parts) == 4 else ""
                         item = parts[2].removesuffix(".json")

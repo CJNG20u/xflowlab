@@ -11,6 +11,7 @@ from ..remote_input import Action
 from ..views.common import PosterCard, restart_animation, reveal_focus
 from ..views.profiles import grid_index
 from ..views.rail import DESTINATIONS
+from ..views.music import MusicView
 
 PANEL_PAGES = ("Settings", "Addons", "Profiles", "Home rows", "Subtitles", "Trakt")
 DIRECTIONS = {Action.DPAD_UP: "up", Action.DPAD_DOWN: "down",
@@ -28,6 +29,9 @@ class NavigationController:
         return focus
 
     def focus_rows(self, section: str) -> list[list[Gtk.Widget]]:
+        if section == "Music" or section.startswith("Music · "):
+            child = self.nav.get_visible_page().get_child()
+            return child.focus_rows() if isinstance(child, MusicView) else []
         if section == "Home" and self.home is not None:
             return self.home.focus_rows()
         if section == "Search" and self.search is not None:
@@ -183,6 +187,10 @@ class NavigationController:
             if name == "Home":
                 self.scroll_home_to_top()
             return
+        if name == "Music" and not self.music_available():
+            return
+        if name == "Music":
+            self.prepare_music_home()
         if name == "Addons":
             self.render_addons([], "Loading addons…", loading=True)
         if self.section() != "Home":
@@ -367,6 +375,8 @@ class NavigationController:
                 return True
             if section == "Settings":
                 return self.move_settings_focus(focus, direction)
+            if section.startswith("Music · ") or section == "Music":
+                return self.move_browse_focus(section, focus, direction)
             if section in ("Home", "Details", "Search", "Library", "Discover", "Streams", "Addons",
                            "Person"):
                 return self.move_browse_focus(section, focus, direction)
@@ -390,6 +400,9 @@ class NavigationController:
                 focus.emit("clicked")
             return True
         if action == Action.OK_LONG:
+            if pop is None and isinstance(self.nav.get_visible_page().get_child(), MusicView):
+                self.remote.after_ok_release(lambda: self.music_context(focus))
+                return True
             if (self.section() in ("Home", "Search", "Library")
                     and isinstance(focus, PosterCard) and pop is None):
                 self.remote.after_ok_release(lambda: self.context_menu(focus))
