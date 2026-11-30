@@ -17,7 +17,7 @@ Release tags are created by the owner only.
 | # | Milestone | Status | Depends on |
 |---|---|---|---|
 | 1 | Intelligent stream selection | **Done (1.12.0)** — HW check pending | — |
-| 2 | Advanced playback experience | Partial | 1 |
+| 2 | Advanced playback experience | **Done (1.13.0)** — HW check pending | 1 |
 | 3 | Intro/recap/outro skipping | Partial | 2 |
 | 4 | External subtitles | Partial | 2, 13 (subtitles resource) |
 | 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
@@ -61,16 +61,26 @@ Stream filters. Tests: `tests/test_stream_selector.py`, `tests/test_stream_badge
 HW: check on the HTPC with real addons (Torrentio + debrid, Comet, MediaFusion) that badges,
 groups and the automatic choice match what you'd pick yourself.
 
-## 2 — Advanced playback experience — Partial
+## 2 — Advanced playback experience — Done (1.13.0)
 
-Exists: HUD with seek bar, OSD loading text, error → back to picker, next-episode countdown
-(on/off), episode list and stream switch during playback, aspect modes, `audio-delay` support in
-`player.apply_settings` (not exposed). Missing: buffering vs error overlay distinction from mpv
-`paused-for-cache`/`cache-buffering-state`, network-interruption recovery and retry limit,
-speed menu, audio/subtitle delay controls, seek interval setting, resume behaviour options
-(always/ask/never), watched threshold setting (fixed 90 %), countdown length, "Are you still
-watching", per-series preferences, sleep/screen-lock inhibit (`Gtk.Application.inhibit`) and
-release on stop.
+Code: `src/playback_prefs.py` (prefs, per-series speed/sync memory, `Recovery`),
+`src/player.py` (`buffering` signal from `paused-for-cache`/`cache-buffering-state`,
+`set_speed`, `set_delays`), `src/views/playback.py` (Options menu, reconnect, still-watching,
+keep-awake), Settings → Playback → Player behaviour. Tests: `tests/test_playback_prefs.py`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Buffering overlay distinct from errors | Done | "Buffering… N %" only; errors go to the picker |
+| Network recovery + retry limit | Done | Reopens at the last position; budget refills after 2 min stable |
+| Speed, audio sync, subtitle sync | Done | HUD → Options; remembered per series |
+| Seek interval | Done | 5/10/15/30 s, holding = 3× then 6× |
+| Resume behaviour | Done | Resume / Start over |
+| Watched threshold | Done | 80–95 % |
+| Next-episode countdown length | Done | 5–30 s |
+| Autoplay next + compatible source | Done | Countdown + Smart Playback memory (Milestone 1) |
+| Are you still watching | Done | After N auto-played episodes in a row; any manual pick resets |
+| Sleep / screen-lock inhibit | Done | `Gtk.Application.inhibit(IDLE|SUSPEND)` while playing, released on stop — HW check on Plasma Bigscreen |
+| Episode / source switching | Done (existing) | HUD → Episodes / Streams |
 
 ## 3 — Intro/recap/outro skipping — Partial
 
@@ -180,7 +190,4 @@ playback start/stop → `controllers/playback.py`; addons page → `views/addons
 
 ## Resume here
 
-Next: Milestone 2 — start with the buffering/error overlay (`paused-for-cache`,
-`cache-buffering-state`, `end-file` reasons), sleep inhibit (`Gtk.Application.inhibit` with
-`IDLE | SUSPEND`, released in `PlaybackView.close`), then speed / audio delay / subtitle delay
-in the HUD menu, then the configurable thresholds.
+Next: Milestone 3 — skip-segment providers.

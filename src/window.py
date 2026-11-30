@@ -48,6 +48,10 @@ from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.settings_hub import SettingGroup, SettingRow, SettingsHub  # noqa: E402
 from .views.tv import TVDialog, action_row, dialog_button, menu_list  # noqa: E402
 from .views.auto_pick import AutoPick, candidate  # noqa: E402
+from .playback_prefs import (  # noqa: E402
+    SERIES_SETTING, SETTING as PLAYBACK_SETTING, PlaybackPrefs, SeriesPrefs, recall_series,
+    remember_series,
+)
 from .stream_selector import (  # noqa: E402
     MEMORY_SETTING, SETTING as SMART_SETTING, StreamPrefs, recall, remember, size_label,
 )
@@ -157,6 +161,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.addon_editor_pending = False
         self.addon_selected: int | None = None
         self.auto_pick: AutoPick | None = None
+        self.autoplay_chain = 0  # episodes started by the countdown in a row
+        self.inhibit_cookie = 0
         self.toast.set_child(stage)
         self.row_memory: dict[int, Gtk.Widget] = {}
         self.set_content(self.toast)
@@ -739,20 +745,27 @@ class CinemaWindow(Adw.ApplicationWindow):
         ticket = self.pending_playback = object()
         origin.failure.set_visible(False)
 
-        def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str]:
+        def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
+                               PlaybackPrefs, SeriesPrefs]:
             items = [item for item in list_progress(profile)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
             item = next(iter(items), None)
+            prefs = PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING))
             position = request.position_s if item is None else (
                 item.position_s if resumable(item) else 0)
+            if prefs.resume == "Start over":
+                position = 0
+            series = (recall_series(profile.get_setting(SERIES_SETTING), request.meta_id)
+                      if request.type == "series" else SeriesPrefs())
             return (position, bool(item and item.watched),
                     str(profile.get_setting("alang", "") or ""),
                     str(profile.get_setting("slang", "") or ""),
                     subtitle_scale(profile),
                     bool(profile.get_setting("next_episode", True)),
                     SubtitleStyle.load(profile.get_setting(SUBTITLE_SETTING)).mpv_options(),
-                    "no" if profile.get_setting("hwdec", "auto") == "off" else "auto-copy-safe")
+                    "no" if profile.get_setting("hwdec", "auto") == "off" else "auto-copy-safe",
+                    prefs, series)
 
         def save(progress: Progress) -> None:
             def store() -> None:
@@ -773,22 +786,30 @@ class CinemaWindow(Adw.ApplicationWindow):
             origin.show_failure(reason)
             self.notify(f"Playback failed. {reason}")
 
-        def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str]) -> None:
+        def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str,
+                                  PlaybackPrefs, SeriesPrefs]) -> None:
             self.pending_playback = None
             (position, watched, alang, slang, sub_scale, next_enabled, sub_options,
-             hwdec) = settings
+             hwdec, prefs, series) = settings
             next_id = self.details.next_episode(request.video_id) if self.details else None
 
-            def play_episode(video_id: str) -> None:
+            def play_episode(video_id: str, automatic: bool = False) -> None:
+                self.autoplay_chain = self.autoplay_chain + 1 if automatic else 0
                 self.stop_playback()
                 if self.section() == "Streams":
                     self.nav.pop()
                 self.request_playback(Playback(request.type, request.meta_id, video_id, 0),
                                       preferred_addon=addon_id)
 
-            def advance() -> None:
+            def advance(automatic: bool = False) -> None:
                 if next_id is not None:
-                    play_episode(next_id)
+                    play_episode(next_id, automatic)
+
+            def series_changed(updated: SeriesPrefs) -> None:
+                if request.type != "series":
+                    return  # movies: only for this viewing
+                self.worker.submit(lambda: profile.set_setting(SERIES_SETTING, remember_series(
+                    profile.get_setting(SERIES_SETTING), request.meta_id, updated)))
 
             details = self.details
             episodes: list[tuple[str, str]] = []
@@ -812,7 +833,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                                     heading=heading, subheading=subheading,
                                     episodes=episodes if request.type == "series" else None,
                                     play_episode=play_episode, switch_stream=self.stop_playback,
-                                    started=started)
+                                    started=started, prefs=prefs, series=series,
+                                    series_changed=series_changed, chain=self.autoplay_chain,
+                                    keep_awake=self.keep_awake)
                 self.playback = view
                 self.player_stop = self.stop_playback
                 page = Adw.NavigationPage.new(view, "Playback")
@@ -840,6 +863,18 @@ class CinemaWindow(Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
 
         self.worker.submit(options).add_done_callback(lambda future: GLib.idle_add(ready, future))
+
+    def keep_awake(self, on: bool) -> None:
+        """Stop the screen from dimming, locking or the PC suspending while a video plays."""
+        app = self.get_application()
+        if app is None:
+            return
+        if on and not self.inhibit_cookie:
+            flags = Gtk.ApplicationInhibitFlags.IDLE | Gtk.ApplicationInhibitFlags.SUSPEND
+            self.inhibit_cookie = app.inhibit(self, flags, "Playing a video")
+        elif not on and self.inhibit_cookie:
+            app.uninhibit(self.inhibit_cookie)
+            self.inhibit_cookie = 0
 
     def stop_playback(self) -> None:
         view, self.playback = self.playback, None
@@ -1135,6 +1170,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "trakt": auth.username if auth is not None else "",
                 "commit": build_commit(),
                 "smart": StreamPrefs.load(profile.get_setting(SMART_SETTING)),
+                "player": PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING)),
             }
 
         def loaded(values: dict[str, object]) -> None:
@@ -1294,6 +1330,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 ]),
             ],
         }
+        panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
         # Rows are rebuilt with fresh values; keep "where you were" pointing at the new widget so
         # coming back from a sub-page still lands on the same row.
@@ -1305,6 +1342,35 @@ class CinemaWindow(Adw.ApplicationWindow):
         hub.show(hub.current)
         if pane is not None and index is not None and hub.rows.get(pane):
             self.last_focus["Settings"] = hub.rows[pane][min(index, len(hub.rows[pane]) - 1)]
+
+    def player_behaviour_group(self, values: dict[str, object]) -> SettingGroup:
+        stored = values.get("player")
+        prefs = stored if isinstance(stored, PlaybackPrefs) else PlaybackPrefs()
+
+        def cycle(name: str) -> Callable[[Gtk.Button], None]:
+            return lambda _: self.save_setting(PLAYBACK_SETTING, prefs.cycled(name).dump())
+
+        return SettingGroup("Player behaviour", [
+            SettingRow("Seek step", "Left/Right jump; holding speeds up 3× and 6×",
+                       f"{prefs.seek_s} s", action=cycle("seek_s")),
+            SettingRow("Resume", "Continue where you stopped, or always start over",
+                       prefs.resume, action=cycle("resume")),
+            SettingRow("Watched at", "Progress that marks a video watched",
+                       f"{prefs.watched_percent} %", action=cycle("watched_percent")),
+            SettingRow("Next-episode countdown", "Seconds before the next episode starts",
+                       f"{prefs.countdown_s} s", action=cycle("countdown_s")),
+            SettingRow("Are you still watching?",
+                       "Ask after this many episodes play on their own",
+                       f"After {prefs.still_watching}" if prefs.still_watching else "Never",
+                       action=cycle("still_watching")),
+            SettingRow("Reconnect attempts", "Reopen the stream after a dropped connection",
+                       str(prefs.retries) if prefs.retries else "Off",
+                       action=cycle("retries")),
+            SettingRow("Keep the screen awake", "No dimming, lock or sleep while a video plays",
+                       switch=prefs.keep_awake, action=lambda _: self.save_setting(
+                           PLAYBACK_SETTING, replace(prefs, keep_awake=not prefs.keep_awake
+                                                     ).dump())),
+        ])
 
     def smart_playback_groups(self, values: dict[str, object]) -> list[SettingGroup]:
         smart = values.get("smart")

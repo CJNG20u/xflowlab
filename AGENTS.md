@@ -226,7 +226,15 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   position is kept through saved progress). Back hides the HUD before stopping playback.
 - Skip intro / Skip credits: chapters titled Intro/Opening/OP/Recap or Credits/Ending/ED show a
   focusable button for the rest of that chapter (`src/playback_logic.py`).
-- Series: at the end, offer "Next episode" with a 10 s countdown (setting, default on).
+- Series: at the end, offer "Next episode" with a countdown (setting, default on, 5–30 s). After
+  `still_watching` episodes started by the countdown in a row it asks "Are you still watching?"
+  instead (`window.autoplay_chain`, reset by any manual pick).
+- Player behaviour (`src/playback_prefs.py`, setting `playback`): seek step, resume or start
+  over, watched threshold, countdown, still-watching, reconnect attempts (`Recovery`: reopen the
+  same stream at the last position after a drop, never before the first frame), keep-awake
+  (`Gtk.Application.inhibit` while playing). Buffering shows only a note (`Player` signal
+  `buffering`). HUD → Options: speed and audio/subtitle sync, remembered per series
+  (`series_playback`).
 
 ## Data model (SQLite, `src/db.py`)
 

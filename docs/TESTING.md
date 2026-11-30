@@ -206,3 +206,11 @@ the checks above.
 - [ ] Break a stream (e.g. an expired debrid link): Automatic tries the next one with a toast, up to "Automatic attempts", then says "Choose one below". It never loops.
 - [ ] Play episode 1 of a series, then open episode 2: the same addon and release group are preferred ("Remember last source").
 - [ ] Switch source mid-episode (HUD → Streams): the new stream resumes at the saved position.
+
+### 1.13.0 — Playback experience (Milestone 2)
+
+- [ ] Slow network (throttle the router or a far debrid server): a "Buffering… N %" note shows and clears by itself; it never shows the stream as failed.
+- [ ] Pull the network cable for ~10 s mid-movie and plug it back: "Connection lost. Reconnecting (1/3)…", playback resumes near the same spot. With Reconnect attempts Off, it goes back to the picker.
+- [ ] While a video plays the TV never dims, locks or sleeps (leave it longer than the KDE screen-off timeout); after Back, the normal timeout works again.
+- [ ] HUD → Options: Speed cycles 0.5×–2×; Audio sync and Subtitle sync move in 100 ms steps; Reset. For a series, the next episode starts with the same speed and sync.
+- [ ] Settings → Playback → Player behaviour: Seek step 5/10/15/30 s (hold Left/Right to speed up), Resume = Start over always starts at 0, Watched at 85 % marks watched earlier, countdown length, Are you still watching after N auto-played episodes (OK = Keep watching, Stop), Keep the screen awake off.

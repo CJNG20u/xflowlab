@@ -69,6 +69,8 @@ class Player(Gtk.GLArea):
         "eof": (GObject.SignalFlags.RUN_FIRST, None, ()),
         # A stream's codec has no working decoder (e.g. H.264 on Fedora's ffmpeg-free).
         "codec-missing": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        # Waiting for the network: percent filled (0–100), or -1 when playback continues.
+        "buffering": (GObject.SignalFlags.RUN_FIRST, None, (int,)),
     }
 
     def __init__(self) -> None:
@@ -104,6 +106,9 @@ class Player(Gtk.GLArea):
         self.current_url: str | None = None
 
         self.mpv.observe_property("idle-active", self._on_idle)
+        self._waiting = False
+        self.mpv.observe_property("paused-for-cache", self._on_cache_pause)
+        self.mpv.observe_property("cache-buffering-state", self._on_cache_state)
         # keep_open=yes parks on the last frame instead of ending the file, so the end of
         # a movie shows up as eof-reached rather than an end-file(EOF) event.
         self.mpv.observe_property("eof-reached", self._on_eof_reached)
@@ -184,6 +189,15 @@ class Player(Gtk.GLArea):
         if value:
             GLib.idle_add(self._emit, "eof")
 
+    def _on_cache_pause(self, _name: str, waiting: bool | None) -> None:
+        self._waiting = bool(waiting)
+        if not self._waiting:
+            GLib.idle_add(self._emit, "buffering", -1)
+
+    def _on_cache_state(self, _name: str, percent: int | None) -> None:
+        if self._waiting and isinstance(percent, int):
+            GLib.idle_add(self._emit, "buffering", max(0, min(100, percent)))
+
     def _on_idle(self, _name: str, idle: bool) -> None:
         if idle:
             GLib.idle_add(self._queue_frame)  # clear last frame
@@ -243,6 +257,14 @@ class Player(Gtk.GLArea):
         return [(track["id"], self._track_label(kind, track["id"]),
                  bool(track.get("selected")))
                 for track in self._prop("track-list") or [] if track.get("type") == kind]
+
+    def set_speed(self, speed: float) -> None:
+        self._set_option("speed", str(speed))
+
+    def set_delays(self, audio_ms: int, sub_ms: int) -> None:
+        """Audio/subtitle sync offsets (positive = later)."""
+        self._set_option("audio-delay", f"{audio_ms / 1000:.3f}")
+        self._set_option("sub-delay", f"{sub_ms / 1000:.3f}")
 
     def select_track(self, kind: str, track_id: int | str) -> None:
         self.mpv._set_property("aid" if kind == "audio" else "sid", track_id)

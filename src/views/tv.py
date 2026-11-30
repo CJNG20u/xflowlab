@@ -71,7 +71,7 @@ def action_row(buttons: Sequence[Gtk.Button]) -> Gtk.Box:
     return row
 
 
-def menu_list(buttons: Sequence[Gtk.Button]) -> Gtk.Box:
+def menu_list(buttons: Sequence[Gtk.Widget]) -> Gtk.Box:
     """A vertical list of pill items (Up/Down move between them)."""
     size = layout.current
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(12))

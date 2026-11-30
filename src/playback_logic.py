@@ -45,11 +45,12 @@ class Scrubber:
     direction: int = 0
     repeats: int = 0
 
-    def step(self, now: float, direction: int) -> int:
+    def step(self, now: float, direction: int, base: int = 10) -> int:
+        """Seconds to seek: ``base`` (the seek-interval setting), then 3× and 6× when held."""
         if direction == self.direction and 0 <= now - self.last <= self.window:
             self.repeats += 1
         else:
             self.repeats = 0
         self.last, self.direction = now, direction
-        size = 10 if self.repeats < 4 else 30 if self.repeats < 10 else 60
+        size = base if self.repeats < 4 else 3 * base if self.repeats < 10 else 6 * base
         return direction * size

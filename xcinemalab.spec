@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.12.0
+Version:        1.13.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.13.0-1
+- Playback: buffering note, reconnects, keep-awake, speed and sync offsets per series, configurable seek/resume/watched/countdown, still-watching prompt.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.12.0-1
 - Smart Playback: automatic best-stream selection with preferences, filters, memory and fallback.
 

@@ -328,9 +328,15 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.DPAD_LEFT)
     window.handle_action(Action.DPAD_RIGHT)
     assert window.get_focus() == hub.rows["Playback"][0]
-    for _ in range(4):
-        window.handle_action(Action.DPAD_DOWN)
-    assert window.get_focus() == titled("Playback", "Subtitle size")
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() == titled("Playback", "Hardware decoding")
+    window.handle_action(Action.DPAD_DOWN)  # the Player behaviour group follows
+    assert window.get_focus() == titled("Playback", "Seek step")
+    window.handle_action(Action.OK_SHORT)  # 10 s -> 15 s
+    wait_for(lambda: not window.busy and window.active_profile.get_setting("playback", {})
+             .get("seek_s") == 15)
+    assert window.get_focus() == titled("Playback", "Seek step")
+    titled("Playback", "Subtitle size").grab_focus()
     window.handle_action(Action.OK_SHORT)  # Size: Default -> Large
     wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25
              and window.settings_values.get("sub_scale") == 1.25 and not window.busy)

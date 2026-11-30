@@ -10,6 +10,9 @@ from gi.repository import GLib, Gtk
 
 from ..db import Progress
 from ..playback_logic import Scrubber, format_time, skip_target
+from ..playback_prefs import (
+    PlaybackPrefs, Recovery, SeriesPrefs, delay_label, speed_label, still_watching_due,
+)
 from ..remote_input import Action, iter_popovers
 from .details import Playback
 from .streams import Stream
@@ -23,16 +26,29 @@ SEEKS = {Action.DPAD_LEFT: -10, Action.DPAD_RIGHT: 10,
 
 class PlaybackView(Gtk.Overlay):
     def __init__(self, request: Playback, save: Callable[[Progress], None],
-                 failed: Callable[[str], None], next_episode: Callable[[], None] | None,
+                 failed: Callable[[str], None], next_episode: Callable[[bool], None] | None,
                  show_menu: Callable[[Gtk.Widget, Gtk.Widget, Gtk.Widget], None],
                  scrobble: Callable[[str, Progress], None] | None = None, *,
                  heading: str = "", subheading: str = "",
                  episodes: list[tuple[str, str]] | None = None,
                  play_episode: Callable[[str], None] | None = None,
                  switch_stream: Callable[[], None] | None = None,
-                 started: Callable[[], None] | None = None) -> None:
+                 started: Callable[[], None] | None = None,
+                 prefs: PlaybackPrefs | None = None, series: SeriesPrefs | None = None,
+                 series_changed: Callable[[SeriesPrefs], None] | None = None,
+                 chain: int = 0, keep_awake: Callable[[bool], None] | None = None) -> None:
         super().__init__(focusable=True)
         self.started_callback = started
+        self.prefs = prefs or PlaybackPrefs()
+        self.series = series or SeriesPrefs()
+        self.series_changed = series_changed
+        self.chain = chain  # episodes auto-played in a row without a button press
+        self.keep_awake = keep_awake
+        self.awake = False
+        self.recovery = Recovery(self.prefs.retries)
+        self.buffering = False
+        self.stream: Stream | None = None
+        self.play_options: dict[str, object] = {}
         self.add_css_class("playback")
         from ..player import Player
 
@@ -68,9 +84,11 @@ class PlaybackView(Gtk.Overlay):
         actions.append(self.stay)
         self.player.connect("playback-started", self.on_started)
         self.player.connect("playback-error", lambda _, reason: self.on_error(reason))
-        self.player.connect("codec-missing", lambda _, codec:
-                            self.on_error(f"No working decoder for {codec}."))
+        # A missing decoder is not a network drop: never retried.
+        self.player.connect("codec-missing", lambda _, codec: None if self.closed else
+                            self.failed(f"No working decoder for {codec}."))
         self.player.connect("eof", self.on_end)
+        self.player.connect("buffering", lambda _, percent: self.on_buffering(percent))
         self.episodes = episodes or []
         self.play_episode = play_episode
         self.switch_stream = switch_stream
@@ -118,6 +136,7 @@ class PlaybackView(Gtk.Overlay):
             self.action("Episodes", self.open_episodes)
         if self.switch_stream is not None:
             self.action("Streams", self.switch_stream)
+        self.options_button = self.action("Options", self.open_options)
         self.skip_button = Gtk.Button(label="Skip intro", visible=False,
                                       halign=Gtk.Align.END, valign=Gtk.Align.END,
                                       margin_end=40, margin_bottom=40)
@@ -268,19 +287,52 @@ class PlaybackView(Gtk.Overlay):
         self.watched = watched
         if hwdec:
             self.player.apply_settings(hwdec=hwdec)
-        self.player.play(stream.url, position, stream.ytdl, alang=alang, slang=slang,
-                         sub_scale=sub_scale, headers=stream.headers,
-                         sub_options=sub_options or {})
+        self.stream = stream
+        self.play_options = {"alang": alang, "slang": slang, "sub_scale": sub_scale,
+                             "headers": stream.headers, "sub_options": sub_options or {}}
+        self.player.play(stream.url, position, stream.ytdl, **self.play_options)
 
     def on_error(self, reason: str) -> None:
-        if not self.closed:
-            self.failed(reason)
+        if self.closed:
+            return
+        if self.stream is not None and self.recovery.should_retry(self.started, monotonic()):
+            # A drop mid-playback: reopen the same stream where it stopped.
+            position = self.last_sample[0] if self.last_sample else 0
+            attempt = f"{self.recovery.used}/{self.recovery.limit}"
+            self.show_osd(f"Connection lost. Reconnecting ({attempt})…", persist=True)
+            try:
+                self.player.play(self.stream.url, position, self.stream.ytdl,
+                                 **self.play_options)
+                return
+            except Exception:  # the renderer is gone; report the original error
+                pass
+        self.failed(reason)
+
+    def on_buffering(self, percent: int) -> None:
+        """Network wait vs. a real error: buffering only ever shows this note."""
+        if self.closed:
+            return
+        if percent < 0:
+            if self.buffering:
+                self.buffering = False
+                self.hide_osd()
+            return
+        self.buffering = True
+        self.show_osd(f"Buffering… {percent} %", persist=True)
 
     def on_started(self, _player: Gtk.Widget) -> None:
-        if self.closed or self.started:
+        if self.closed:
+            return
+        if self.started:  # reopened after a dropped connection
+            self.hide_osd()
+            self.apply_series()
             return
         self.started = True
         self.osd.set_visible(False)
+        self.apply_series()
+        if self.prefs.keep_awake and self.keep_awake is not None and not self.awake:
+            self.awake = True
+            self.keep_awake(True)
         if self.started_callback is not None:
             self.started_callback()
         self.send_scrobble("start", self.snapshot(persist=False))
@@ -301,7 +353,9 @@ class PlaybackView(Gtk.Overlay):
         pos, duration = self.last_sample or (0, 0)
         if ended and duration > 0:
             pos = duration
-        self.watched |= duration > 0 and pos >= 0.9 * duration
+        self.watched |= duration > 0 and pos >= self.prefs.watched_fraction * duration
+        if pos > 0:
+            self.recovery.played(monotonic())
         video_id = self.request.video_id if self.request.type == "series" else ""
         item = Progress(self.request.type, self.request.meta_id, video_id, pos, duration,
                         self.watched, datetime.now(timezone.utc).isoformat())
@@ -331,17 +385,23 @@ class PlaybackView(Gtk.Overlay):
             return
         self.clear_timer("osd_timer")
         self.osd.set_visible(False)
-        self.deadline = monotonic() + 10
         self.prompt.set_visible(True)
         self.next_button.grab_focus()
-        self.counter.set_label("Next episode in 10 s")
+        if still_watching_due(self.chain, self.prefs):
+            # Several episodes played on their own: ask instead of counting down.
+            self.counter.set_label("Are you still watching?")
+            self.next_button.set_label("Keep watching")
+            self.stay.set_label("Stop")
+            return
+        self.deadline = monotonic() + self.prefs.countdown_s
+        self.counter.set_label(f"Next episode in {self.prefs.countdown_s} s")
         self.countdown_timer = GLib.timeout_add(200, self.countdown)
 
     def countdown(self) -> bool:
         remaining = self.deadline - monotonic()
         if remaining <= 0:
             self.countdown_timer = 0
-            self.advance()
+            self.advance(automatic=True)
             return GLib.SOURCE_REMOVE
         self.counter.set_label(f"Next episode in {ceil(remaining)} s")
         return GLib.SOURCE_CONTINUE
@@ -352,21 +412,22 @@ class PlaybackView(Gtk.Overlay):
         self.grab_focus()
         self.show_osd("Playback ended")
 
-    def advance(self) -> None:
+    def advance(self, *, automatic: bool = False) -> None:
         self.clear_timer("countdown_timer")
         if self.next_episode is not None:
-            self.next_episode()
+            self.next_episode(automatic)
 
     def clear_timer(self, name: str) -> None:
         if source := getattr(self, name):
             GLib.source_remove(source)
             setattr(self, name, 0)
 
-    def show_osd(self, message: str) -> None:
+    def show_osd(self, message: str, *, persist: bool = False) -> None:
         self.clear_timer("osd_timer")
         self.osd.set_label(message)
         self.osd.set_visible(True)
-        self.osd_timer = GLib.timeout_add_seconds(3, self.hide_osd)
+        if not persist:
+            self.osd_timer = GLib.timeout_add_seconds(3, self.hide_osd)
 
     def hide_osd(self) -> bool:
         self.osd_timer = 0
@@ -405,7 +466,7 @@ class PlaybackView(Gtk.Overlay):
         return True
 
     def seek_step(self, direction: int) -> None:
-        seconds = self.scrubber.step(monotonic(), direction)
+        seconds = self.scrubber.step(monotonic(), direction, self.prefs.seek_s)
         self.player.seek(seconds)
         if self.hud_visible:
             self.update_hud()
@@ -473,8 +534,52 @@ class PlaybackView(Gtk.Overlay):
         for name in ("progress_timer", "osd_timer", "countdown_timer", "hud_timer",
                      "clock_timer"):
             self.clear_timer(name)
+        if self.awake and self.keep_awake is not None:
+            self.awake = False
+            self.keep_awake(False)
         try:
             if not self.ended:
                 self.send_scrobble("stop", self.snapshot())
         finally:
             self.player.shutdown()
+
+    # -- Options: speed and sync offsets (remembered per series) ------------- #
+
+    def apply_series(self) -> None:
+        self.player.set_speed(self.series.speed)
+        self.player.set_delays(self.series.audio_delay_ms, self.series.sub_delay_ms)
+
+    def change_series(self, updated: SeriesPrefs) -> None:
+        self.series = updated
+        self.apply_series()
+        if self.series_changed is not None:
+            self.series_changed(updated)
+        self.refresh_options()
+
+    def open_options(self) -> None:
+        from .tv import dialog_button, menu_list
+
+        self.speed_button = dialog_button("", lambda: self.change_series(
+            self.series.next_speed()), menu=True)
+        rows: list[Gtk.Widget] = [self.speed_button]
+        self.delay_labels: dict[str, Gtk.Label] = {}
+        for name, heading in (("audio_delay_ms", "Audio sync"), ("sub_delay_ms", "Subtitle sync")):
+            row = Gtk.Box(spacing=12)
+            value = Gtk.Label(xalign=0, hexpand=True, css_classes=["dialog-message"])
+            self.delay_labels[name] = value
+            row.append(value)
+            for text, steps in (("−100 ms", -1), ("+100 ms", 1)):
+                row.append(dialog_button(text, lambda name=name, steps=steps: self.change_series(
+                    self.series.shifted(name, steps))))
+            rows.append(row)
+        rows.append(dialog_button("Reset speed and sync", lambda: self.change_series(
+            SeriesPrefs()), menu=True))
+        self.refresh_options()
+        self.show_menu(self.options_button, menu_list(rows), self.speed_button)
+
+    def refresh_options(self) -> None:
+        if not hasattr(self, "speed_button"):
+            return
+        self.speed_button.set_label(f"Speed · {speed_label(self.series.speed)}")
+        for name, heading in (("audio_delay_ms", "Audio sync"), ("sub_delay_ms", "Subtitle sync")):
+            self.delay_labels[name].set_label(f"{heading} · {delay_label(getattr(self.series, name))}")
