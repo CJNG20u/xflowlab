@@ -44,7 +44,11 @@ def test_recovery_limits_and_refills():
     assert recovery.should_retry(True, 10)
     assert recovery.should_retry(True, 20)
     assert not recovery.should_retry(True, 30)  # budget used: give up, no loop
-    assert recovery.should_retry(True, 100)  # 80 s of stable playback refilled it
+    assert not recovery.should_retry(True, 100)  # elapsed wall time alone never refills it
+    recovery.played(100, 20)
+    for now in range(105, 161, 5):
+        recovery.played(now, 20 + now - 100)
+    assert recovery.should_retry(True, 161)  # actual continuous playback refilled it
     assert not Recovery(0).should_retry(True, 0)
 
 
@@ -54,3 +58,18 @@ def test_still_watching_and_seek_step():
     assert not still_watching_due(2, PlaybackPrefs(still_watching=3))
     scrubber = Scrubber()
     assert scrubber.step(0, 1, base=30) == 30
+
+
+
+def test_recovery_does_not_refill_while_stalled_and_distinguishes_premature_end():
+    from src.playback_prefs import premature_end
+
+    recovery = Recovery(1, stable_s=20)
+    assert recovery.should_retry(True, 0)
+    for now in range(5, 61, 5):
+        recovery.played(now, 100)
+    assert not recovery.should_retry(True, 61)
+    assert premature_end(110, 180, network=True)
+    assert not premature_end(178, 180, network=True)
+    assert not premature_end(110, 0, network=True)
+    assert not premature_end(110, 180, network=False)

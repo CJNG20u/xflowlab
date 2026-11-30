@@ -266,9 +266,10 @@ class PlaybackController:
 
                 self.worker.submit(store)
 
-            def load_subtitle(subtitle: ExternalSubtitle) -> None:
+            def load_subtitle(subtitle: ExternalSubtitle, ticket: int) -> None:
                 def done(future: Future) -> bool:
-                    if self.playback is view:
+                    if (self.playback is view and view.subtitle_ticket == ticket
+                            and not future.cancelled()):
                         if future.exception() is None:
                             view.subtitle_loaded(future.result(), subtitle)
                         else:

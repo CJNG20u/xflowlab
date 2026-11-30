@@ -445,6 +445,16 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.51.0 — Video interruption and track recovery
+
+- Automated tests exercise an early remote override of Smart Playback, exhausted reconnect
+  budgets while stalled, healthy playback refilling the budget, and premature versus final EOF.
+- [ ] Interrupt a seekable stream, reconnect, and check the last position, explicit audio
+  track, primary or external subtitle, and secondary subtitle. Make two overlapping subtitle
+  selections and confirm the older request cannot change the newer selection.
+- [ ] Stall a stream until the retry budget is exhausted. Check picker fallback or the
+  playback error. Play through a normal end and verify progress and autoplay once.
+
 ### 1.50.0 — Optional provider credentials
 
 - Automated tests exercise per-profile Trakt replacement and removal, application ID headers,

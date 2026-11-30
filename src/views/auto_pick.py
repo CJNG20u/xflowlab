@@ -33,6 +33,7 @@ class AutoPick:
         self.prefs: StreamPrefs | None = None
         self.memory: dict[str, str] | None = None
         self.active = False
+        self.cancelled = False
         self.tried: set[tuple[int, int]] = set()
         self.attempts = 0
         self.answered = False
@@ -42,7 +43,7 @@ class AutoPick:
     def configure(self, prefs: StreamPrefs, memory: dict[str, str] | None) -> None:
         """Called once the profile's preferences are loaded (off the main loop)."""
         self.prefs, self.memory = prefs, memory
-        self.active = prefs.automatic
+        self.active = prefs.automatic and not self.cancelled
         if self.active:
             self.view.set_auto_note(
                 "Smart Playback is choosing the best stream. Press any button to choose yourself.")
@@ -101,6 +102,7 @@ class AutoPick:
         self.view.set_auto_note(message)
 
     def cancel(self) -> None:
+        self.cancelled = True
         if self.active:
             self.active = False
             self.clear_timer()

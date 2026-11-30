@@ -130,19 +130,35 @@ class Recovery:
         self.limit = limit
         self.stable_s = stable_s
         self.used = 0
-        self.since = 0.0
+        self.sample: tuple[float, float] | None = None
+        self.stable = 0.0
 
-    def played(self, now: float) -> None:
-        if self.used and now - self.since >= self.stable_s:
-            self.used = 0
+    def played(self, now: float, position: float | None) -> None:
+        if not self.used:
+            return
+        previous = self.sample
+        self.sample = (now, position) if position is not None else None
+        if previous is not None and position is not None:
+            elapsed = now - previous[0]
+            advanced = position - previous[1]
+            if 0 < elapsed <= 15 and 0 < advanced <= elapsed * 4 + 1:
+                self.stable += elapsed
+                if self.stable >= self.stable_s:
+                    self.used = 0
+                return
+        self.stable = 0.0
 
     def should_retry(self, started: bool, now: float) -> bool:
-        self.played(now)
         if not started or self.used >= self.limit:
             return False
         self.used += 1
-        self.since = now
+        self.played(now, None)
         return True
+
+
+def premature_end(position: float, duration: float, *, network: bool) -> bool:
+    """A truncated network response can look like EOF to a demuxer."""
+    return network and duration > 0 and duration - position > max(12.0, duration * .03)
 
 
 def still_watching_due(chain: int, prefs: PlaybackPrefs) -> bool:

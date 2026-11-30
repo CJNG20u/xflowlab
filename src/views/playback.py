@@ -14,7 +14,7 @@ from ..diagnostics import playback_lines
 from ..external_subtitles import ExternalSubtitle, SubtitlePrefs, best, language
 from ..skip_segments import MODES as SKIP_MODES, Segment, SkipPrefs, active, chapter_segments, fits
 from ..playback_prefs import (
-    PlaybackPrefs, Recovery, SeriesPrefs, delay_label, speed_label, still_watching_due,
+    PlaybackPrefs, Recovery, SeriesPrefs, delay_label, premature_end, speed_label, still_watching_due,
 )
 from ..remote_input import Action, iter_popovers
 from .details import Playback
@@ -43,7 +43,7 @@ class PlaybackView(Gtk.Overlay):
                  skip: SkipPrefs | None = None, skip_series: str | None = None,
                  skip_series_changed: Callable[[str | None], None] | None = None,
                  subtitle_prefs: SubtitlePrefs | None = None,
-                 load_subtitle: Callable[[ExternalSubtitle], None] | None = None,
+                 load_subtitle: Callable[[ExternalSubtitle, int], None] | None = None,
                  subtitle_chosen: Callable[[str], None] | None = None,
                  provider: str = "", audio_offset_ms: int = 0,
                  match_refresh: Callable[[float | None], None] | None = None) -> None:
@@ -56,6 +56,11 @@ class PlaybackView(Gtk.Overlay):
         self.keep_awake = keep_awake
         self.awake = False
         self.recovery = Recovery(self.prefs.retries)
+        self.reconnecting = False
+        self.paused_before_reconnect = False
+        self.explicit_tracks: dict[str, int | str] = {}
+        self.explicit_secondary: int | str | None = None
+        self.external_track: tuple[str, ExternalSubtitle] | None = None
         self.buffering = False
         self.stream: Stream | None = None
         self.play_options: dict[str, object] = {}
@@ -66,6 +71,7 @@ class PlaybackView(Gtk.Overlay):
         self.skipped: set[tuple[str, float]] = set()
         self.subtitle_prefs = subtitle_prefs or SubtitlePrefs()
         self.load_subtitle = load_subtitle
+        self.subtitle_ticket = 0
         self.subtitle_chosen = subtitle_chosen
         self.external: list[ExternalSubtitle] | None = None  # None = still searching
         self.auto_subtitle_done = False
@@ -375,6 +381,9 @@ class PlaybackView(Gtk.Overlay):
             return
         if self.stream is not None and self.recovery.should_retry(self.started, monotonic()):
             # A drop mid-playback: reopen the same stream where it stopped.
+            if not self.reconnecting:
+                self.paused_before_reconnect = self.player.is_paused()
+            self.reconnecting = True
             position = self.last_sample[0] if self.last_sample else 0
             attempt = f"{self.recovery.used}/{self.recovery.limit}"
             self.show_osd(f"Connection lost. Reconnecting ({attempt})…", persist=True)
@@ -402,8 +411,14 @@ class PlaybackView(Gtk.Overlay):
         if self.closed:
             return
         if self.started:  # reopened after a dropped connection
+            if not self.reconnecting:
+                return
+            self.reconnecting = False
             self.hide_osd()
             self.apply_series()
+            self.restore_tracks()
+            if self.paused_before_reconnect:
+                self.player.toggle_pause()
             return
         self.started = True
         self.osd.set_visible(False)
@@ -425,7 +440,7 @@ class PlaybackView(Gtk.Overlay):
         if not self.started:
             return None
         pos, duration = self.player.time_pos(), self.player.duration()
-        if pos is not None and isfinite(pos):
+        if not self.reconnecting and pos is not None and isfinite(pos):
             if duration is None or not isfinite(duration) or duration <= 0:
                 duration = self.last_sample[1] if self.last_sample else 0
             self.last_sample = (max(0, pos), duration)
@@ -435,8 +450,6 @@ class PlaybackView(Gtk.Overlay):
         if ended and duration > 0:
             pos = duration
         self.watched |= duration > 0 and pos >= self.prefs.watched_fraction * duration
-        if pos > 0:
-            self.recovery.played(monotonic())
         video_id = self.request.video_id if self.request.type == "series" else ""
         item = Progress(self.request.type, self.request.meta_id, video_id, pos, duration,
                         self.watched, datetime.now(timezone.utc).isoformat())
@@ -449,12 +462,24 @@ class PlaybackView(Gtk.Overlay):
             self.scrobble(event, item)
 
     def tick(self) -> bool:
-        if not self.player.is_paused():
+        if not (self.reconnecting or self.buffering or self.player.is_paused()):
             self.snapshot()
+            position = self.player.time_pos()
+            self.recovery.played(monotonic(), position if position is not None
+                                 and isfinite(position) else None)
+        else:
+            self.recovery.played(monotonic(), None)
         return GLib.SOURCE_CONTINUE
 
     def on_end(self, _player: Gtk.Widget) -> None:
         if self.closed or not self.started or self.ended:
+            return
+        if self.reconnecting:
+            return
+        current = self.snapshot(persist=False)
+        if current is not None and premature_end(current.position_s, current.duration_s,
+                                                  network=self.stream is not None):
+            self.on_error("Playback ended before the stream finished.")
             return
         self.ended = True
         self.hide_hud()  # the next-episode prompt needs focus, not the HUD
@@ -640,6 +665,10 @@ class PlaybackView(Gtk.Overlay):
 
     def choose_track(self, button: Gtk.Button, kind: str, track_id: int | str) -> None:
         self.player.select_track(kind, track_id)
+        self.explicit_tracks[kind] = track_id
+        if kind == "sub":
+            self.subtitle_ticket += 1
+            self.external_track = None
         button.get_ancestor(Gtk.Popover).popdown()
         if kind == "sub" and self.subtitle_chosen is not None:
             lang = "off" if track_id == "no" else next(
@@ -652,12 +681,13 @@ class PlaybackView(Gtk.Overlay):
         button.get_ancestor(Gtk.Popover).popdown()
         if self.load_subtitle is not None:
             self.show_osd(f"Loading {subtitle.label}…", persist=True)
-            self.load_subtitle(subtitle)
+            self.request_external_subtitle(subtitle)
         if self.subtitle_chosen is not None and subtitle.lang:
             self.subtitle_chosen(subtitle.lang)
 
     def choose_secondary(self, button: Gtk.Button, track_id: int | str) -> None:
         self.player.set_secondary(track_id)
+        self.explicit_secondary = track_id
         button.get_ancestor(Gtk.Popover).popdown()
 
     # -- external subtitles -------------------------------------------------- #
@@ -668,6 +698,11 @@ class PlaybackView(Gtk.Overlay):
         self.external = subtitles
         self.auto_subtitles()
 
+    def request_external_subtitle(self, subtitle: ExternalSubtitle) -> None:
+        if self.load_subtitle is not None:
+            self.subtitle_ticket += 1
+            self.load_subtitle(subtitle, self.subtitle_ticket)
+
     def subtitle_loaded(self, path: str, subtitle: ExternalSubtitle) -> None:
         if self.closed:
             return
@@ -676,7 +711,21 @@ class PlaybackView(Gtk.Overlay):
         except Exception:
             self.subtitle_failed(subtitle)
             return
+        self.external_track = (path, subtitle)
+        self.explicit_tracks.pop("sub", None)
         self.show_osd(f"Subtitles: {subtitle.label}")
+
+    def restore_tracks(self) -> None:
+        self.auto_subtitle_done = False
+        if "sub" not in self.explicit_tracks and self.external_track is None:
+            self.auto_subtitles()
+        for kind, track_id in self.explicit_tracks.items():
+            if track_id == "no" or any(entry[0] == track_id for entry in self.player.tracks(kind)):
+                self.player.select_track(kind, track_id)
+        if self.external_track is not None:
+            self.subtitle_loaded(*self.external_track)
+        if self.explicit_secondary is not None:
+            self.player.set_secondary(self.explicit_secondary)
 
     def subtitle_failed(self, subtitle: ExternalSubtitle) -> None:
         if not self.closed:
@@ -695,7 +744,7 @@ class PlaybackView(Gtk.Overlay):
                 and not embedded & {language(code) for code in wanted}):
             choice = best(self.external, wanted, self.subtitle_prefs)
             if choice is not None:
-                self.load_subtitle(choice)
+                self.request_external_subtitle(choice)
         secondary = self.subtitle_prefs.secondary
         if secondary:
             track = next((track for track in self.player.track_info("sub")

@@ -108,4 +108,13 @@ def test_smart_playback_picks_falls_back_and_cancels():
         auto.finished()
         assert played == []
         assert view.best == (1, 0)  # the remembered source ranks first
+    # A remote key may arrive before preferences return from the DB worker.
+    played.clear()
+    view = picker()
+    window.set_child(view)
+    auto = AutoPick(view, lambda entry: played.append(entry.stream.url))
+    auto.cancel()
+    auto.configure(StreamPrefs(mode="Automatic"), None)
+    auto.finished()
+    assert not played and view.best is not None
     window.destroy()

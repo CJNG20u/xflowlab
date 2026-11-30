@@ -14,6 +14,11 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M53 (1.51.0) fixes Smart Playback cancellation before settings load, reconnect retry
+  budgets during stalls, apparent EOF far from a known end, and track choices during
+  reconnect. Late subtitle downloads respect the viewer's newest selection.
+  See `src/views/playback.py`, `src/playback_prefs.py`, `tests/test_playback_prefs.py`
+  and `tests/test_streams_view.py`. Live interruption and playback remain checklist items.
 - M52 (1.50.0) removes shared credential injection and adds per-profile Trakt application
   credentials, optional Fanart.tv personal keys, provider connection checks and phone entry.
   See `src/views/trakt.py`, `src/phone_setup.py`, `tests/test_trakt.py`, and
@@ -32,8 +37,8 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M53, which audits the existing video player. M53–M57
-  cover playback, tracking, browse and Library, home theater, and security. M58–M62 are scoped
+- Next is M54 for tracking synchronization. M55–M57 cover browse and Library, home theater,
+  and security. M58–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone
