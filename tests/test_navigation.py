@@ -1,5 +1,7 @@
 import pytest
 
+from src.metadata import trailer_id
+
 from src.navigation import Back, BackPolicy, next_index
 
 
@@ -201,6 +203,9 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_SHORT)
     assert not window.rail.get_visible()
     wait_for(lambda: window.details.play_button.get_label() == "Resume")
+    # The trailer button only appears when the meta has a trailer.
+    assert window.details.trailer_button.get_visible() == bool(
+        trailer_id(window.details.meta))
     episode_summary = window.details.episode_buttons[0].get_child().get_last_child()
     assert episode_summary.get_last_child().get_fraction() == 0.3
     window.details.season_buttons[1].emit("clicked")

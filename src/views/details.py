@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from gi.repository import Gtk
 
 from ..addons import Json
+from ..metadata import trailer_id
 from ..db import Progress
 from ..images import ImageLoader
 from .common import ScrollBody, label, picture, skeleton, string, title
@@ -57,7 +58,8 @@ class DetailsView(ScrollBody):
     def __init__(self, meta: Json, images: ImageLoader, play: Callable[[Playback], None],
                  toggle_library: Callable[[], None], focus_ready: Callable[[], None],
                  mark_watched: Callable[[], None] | None = None,
-                 series_marks: Callable[[Gtk.Button], None] | None = None) -> None:
+                 series_marks: Callable[[Gtk.Button], None] | None = None,
+                 play_trailer: Callable[[str], None] | None = None) -> None:
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         super().__init__(self.body)
         self.meta = meta
@@ -103,6 +105,11 @@ class DetailsView(ScrollBody):
             self.series_button.connect("clicked", series_marks)
         self.can_mark_series = series_marks is not None
         actions.append(self.series_button)
+        self.trailer_button = Gtk.Button(label="Trailer", visible=False)
+        self.play_trailer = play_trailer
+        if play_trailer is not None:
+            self.trailer_button.connect("clicked", lambda _: play_trailer(trailer_id(self.meta)))
+        actions.append(self.trailer_button)
         self.retry_button = Gtk.Button(label="Retry")
         self.retry_button.set_visible(False)
         actions.append(self.retry_button)
@@ -115,7 +122,7 @@ class DetailsView(ScrollBody):
     def focus_rows(self) -> list[list[Gtk.Button]]:
         actions = [button for button in (self.play_button, self.library_button,
                                          self.mark_button, self.series_button,
-                                         self.retry_button)
+                                         self.trailer_button, self.retry_button)
                    if button.get_visible() and button.get_sensitive()]
         return [row for row in [actions, list(self.season_buttons.values()),
                                 *([button] for button in self.episode_buttons)] if row]
@@ -124,6 +131,7 @@ class DetailsView(ScrollBody):
         while child := self.hero.get_first_child():
             self.hero.remove(child)
         meta = self.meta
+        self.trailer_button.set_visible(self.play_trailer is not None and bool(trailer_id(meta)))
         name = title(meta)
         backdrop = string(meta.get("background")) or string(meta.get("backdrop"))
         top: Gtk.Box = self.hero

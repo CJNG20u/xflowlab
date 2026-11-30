@@ -300,6 +300,11 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.28.0 — Trailers
+
+- [ ] Open The Matrix: Details shows "Trailer"; it plays full screen (needs `yt-dlp`), Back returns to Details, and Continue Watching is unchanged.
+- [ ] A title without trailer data shows no Trailer button. A kids profile can't play a trailer of a title above its age limit.
+
 ### 1.27.0 — Jellyfin playback reporting
 
 - [ ] Play a Jellyfin movie for a few minutes and stop: the Jellyfin web dashboard showed it playing on "xCinemaLab"; its resume point in Jellyfin matches.

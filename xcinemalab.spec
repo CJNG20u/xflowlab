@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.27.1
+Version:        1.28.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.28.0-1
+- Trailer button on Details (addon trailers, then TMDB), played through yt-dlp
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.27.1-1
 - Split Settings and Addons code out of window.py into controller mixins (no behaviour change)
 

@@ -207,3 +207,19 @@ class TmdbClient:
 
     def close(self) -> None:
         self.session.close()
+
+
+def trailer_id(meta: dict[str, Any]) -> str:
+    """The YouTube id of a title's trailer: addon ``trailerStreams``/``trailers``, then TMDB."""
+    for entry in meta.get("trailerStreams") or []:
+        if isinstance(entry, dict) and _youtube_id(entry.get("ytId")):
+            return str(entry["ytId"])
+    for entry in meta.get("trailers") or []:
+        if isinstance(entry, dict) and entry.get("type", "Trailer") == "Trailer" \
+                and _youtube_id(entry.get("source")):
+            return str(entry["source"])
+    return str(meta["trailer"]) if _youtube_id(meta.get("trailer")) else ""
+
+
+def _youtube_id(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{6,20}", value) is not None

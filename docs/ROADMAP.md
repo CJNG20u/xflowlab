@@ -137,7 +137,7 @@ Settings → Content & Discovery → Metadata, phone setup field. Tests: `tests/
 | Content classification | Done | US certification / content rating; feeds parental controls |
 | Runtime, release, cast, directors, companies, collection | Done | |
 | Artwork priority | Done | Addon first / TMDB first |
-| Trailers | Partial | Trailer id is fetched; a Play trailer button is not added yet |
+| Trailers | Done (1.28.0) | Details "Trailer" button: addon `trailerStreams`/`trailers`, else TMDB; plays via yt-dlp, saves no progress |
 | Actor pages, related/similar, recommendations, upcoming episodes | Missing | |
 | MDBList, Fanart.tv, TVDB | Missing | Need their own keys; add with the same pattern |
 | No paid subscription needed | Done | Everything works without keys |

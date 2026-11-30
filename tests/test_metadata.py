@@ -76,3 +76,15 @@ def test_client_auth_cache_and_errors(tmp_path):
     bad = TmdbClient(tmp_path, Session((401, {})))
     with pytest.raises(MetadataError, match="rejected the key"):
         bad.enrich("k" * 32, "movie", "tt1111111")
+
+
+def test_trailer_id_prefers_addon_then_tmdb():
+    from src.metadata import trailer_id
+    assert trailer_id({"trailerStreams": [{"title": "x", "ytId": "FVI84Dfx2-I"}],
+                       "trailer": "TMDBtrailer1"}) == "FVI84Dfx2-I"
+    assert trailer_id({"trailers": [{"source": "nope?", "type": "Trailer"},
+                                    {"source": "Clip0000001", "type": "Clip"},
+                                    {"source": "d0XTFAMmhrE", "type": "Trailer"}]}) == "d0XTFAMmhrE"
+    assert trailer_id({"trailer": "L0fw0WzFaBM"}) == "L0fw0WzFaBM"
+    assert trailer_id({"trailer": "bad id with spaces"}) == ""
+    assert trailer_id({}) == ""

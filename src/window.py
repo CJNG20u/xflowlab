@@ -733,7 +733,8 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         view = DetailsView(card.meta, self.images, self.request_playback, toggle,
                            lambda: self.content_ready("Details"),
                            mark_watched if type_ == "movie" else None,
-                           series_marks if type_ == "series" else None)
+                           series_marks if type_ == "series" else None,
+                           lambda yt_id: self.play_trailer(yt_id, title(view.meta)))
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
@@ -1148,6 +1149,38 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         if fps:
             self.browse_worker.submit(self.afr.match, fps).add_done_callback(
                 lambda future: GLib.idle_add(done, future))
+
+    def play_trailer(self, yt_id: str, heading: str) -> None:
+        """Play a YouTube trailer in the player; nothing is saved to progress or Trakt."""
+        if not yt_id or self.playback is not None or self.pending_playback is not None:
+            return
+        if self.details is not None and not parental.visible(self.details.meta):
+            self.notify("This title is above this profile's age limit.")
+            return
+        stream = Stream.parse({"ytId": yt_id, "title": "Trailer"})
+        if stream.unavailable:
+            self.notify(stream.unavailable)
+            return
+
+        def fail(reason: str) -> None:
+            self.stop_playback()
+            self.notify(f"The trailer didn't play. {reason}")
+
+        try:
+            view = PlaybackView(Playback("movie", f"trailer:{yt_id}", f"trailer:{yt_id}", 0),
+                                lambda _progress: None, fail, None, self.show_popover, None,
+                                heading=heading, subheading="Trailer",
+                                keep_awake=self.keep_awake)
+            self.playback = view
+            self.player_stop = self.stop_playback
+            page = Adw.NavigationPage.new(view, "Playback")
+            page.set_tag("Playback")
+            page.add_css_class("playback-page")
+            self.nav.push(page)
+            view.start(stream, 0, False, "", "")
+        except Exception:
+            log.exception("Could not start the trailer")
+            fail("Could not open it on the local player.")
 
     def stop_playback(self) -> None:
         if self.afr_switched:

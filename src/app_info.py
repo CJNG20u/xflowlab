@@ -8,7 +8,7 @@ from pathlib import Path
 try:
     from .build_config import BUILD_COMMIT, VERSION
 except ImportError:
-    VERSION = "1.27.1"
+    VERSION = "1.28.0"
     BUILD_COMMIT = ""
 
 
