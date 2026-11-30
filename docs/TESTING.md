@@ -445,6 +445,18 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.56.0 — Music server connection
+
+- Mocked tests verify fresh salted tokens, OpenSubsonic API keys and capability discovery,
+  custom ports and proxy paths, bounded retries, TLS failure, and profile isolation.
+- [ ] In Settings → Content & Discovery → Music server, test and connect using a user
+  account on Navidrome. Repeat behind a reverse proxy with a subpath and with an API key
+  on a server that advertises that extension.
+- [ ] Try a wrong password, invalid certificate, API redirects and a temporarily unavailable
+  server. Disconnect, restart and confirm the credential-free state. Try phone setup and
+  the explicit warning for an HTTP music server.
+- [ ] With debug enabled, inspect the log and diagnostic export for authentication parameters.
+
 ### 1.55.0 — Local paths and private diagnostics
 
 - Automated tests verify regular files inside media roots, rejection of out-of-root symlinks

@@ -14,6 +14,11 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M58 (1.56.0) implements optional Subsonic and OpenSubsonic connection setup and ping.
+  It supports salted authentication or a server-issued key, custom ports, proxy paths,
+  private credentials and optional phone entry. Music browsing and playback follow in
+  M59 and M60. See `src/subsonic.py`, `src/controllers/music.py` and
+  `tests/test_subsonic.py`.
 - M57 (1.55.0) confines local media and NFO opens to regular files in configured roots,
   creates private logs and loopback identity atomically where needed, and bounds and
   sanitizes diagnostic export. Phone setup still uses trusted-LAN HTTP. A browser-trusted
@@ -57,7 +62,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M58, the optional Subsonic/OpenSubsonic connection. M58–M62 are scoped
+- Next is M59, the Music rail and library views. M59–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone

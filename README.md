@@ -49,6 +49,16 @@ with TV confirmation.
 Keys are masked and kept in the private profile database. For existing Trakt users,
 switching to a personal application requires connecting the account again.
 
+## Personal music setup
+
+**Settings → Content & Discovery → Music server** accepts an optional Subsonic/OpenSubsonic
+server. Test or save a server using username and password or a server-issued API key.
+HTTPS, non-default ports and reverse-proxy subpaths are supported. A Navidrome reverse
+proxy or Cloudflare Tunnel must route the standard `/rest/` API to Navidrome for native
+clients. The app uses the server's authentication for those requests. Connection setup
+is available now, and the Music browser and player are separate milestones.
+[Navidrome reverse-proxy authentication](https://www.navidrome.org/docs/usage/integration/authentication/)
+
 ## Home theater
 
 The embedded player targets SDR and tone-maps HDR sources. **Playback info** shows the

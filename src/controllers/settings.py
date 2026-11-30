@@ -21,6 +21,8 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from ..addons import (  # noqa: E402
     TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonError, duplicate, manifest_url, stored_manifest,
 )
+from ..subsonic import MusicError, MusicServer, ServerInfo, SETTING as MUSIC_SETTING  # noqa: E402
+from .music import check_music_server  # noqa: E402
 from ..app_info import VERSION, build_commit, log_path  # noqa: E402
 from ..db import CINEMETA, Addon, ProfileData  # noqa: E402
 from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, collection_row_key  # noqa: E402
@@ -587,6 +589,7 @@ class SettingsController:
         panes["Appearance"].append(self.ambient_group(values))
         panes["Content & Discovery"].insert(2, self.metadata_group(values))
         panes["Content & Discovery"].insert(3, self.local_group(values))
+        panes["Content & Discovery"].insert(4, self.music_group())
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
@@ -1287,7 +1290,10 @@ class SettingsController:
             if self.active_profile is not profile:
                 return
 
-            def job() -> tuple[list[str], local_source.Config]:
+            music_allowed = not self.profile_lock.kids
+
+            def job() -> tuple[list[str], local_source.Config, tuple[MusicServer, ServerInfo] | None]:
+                music = None
                 config = local_source.Config.load(profile.get_setting(local_source.SETTING))
                 problems = []
                 for url in changes.addons:
@@ -1338,12 +1344,23 @@ class SettingsController:
                     smart = StreamPrefs.load(profile.get_setting(SMART_SETTING))
                     profile.set_setting(SMART_SETTING, {**smart.dump(),
                                                         "resolution": changes.resolution})
-                return problems, config
+                if changes.music.server and music_allowed:
+                    try:
+                        info = check_music_server(changes.music)
+                    except MusicError as error:
+                        problems.append(str(error))
+                    else:
+                        profile.set_setting(MUSIC_SETTING, changes.music.dump())
+                        music = changes.music, info
+                return problems, config, music
 
-            def done(result: tuple[list[str], local_source.Config]) -> None:
+            def done(result: tuple[list[str], local_source.Config,
+                                   tuple[MusicServer, ServerInfo] | None]) -> None:
                 if self.active_profile is not profile:
                     return
-                problems, self.local_config = result
+                problems, self.local_config, music = result
+                if music is not None:
+                    self.apply_music_config(*music)
                 if changes.trakt.client_id:
                     self.trakt.save_credentials(profile, changes.trakt)
                 self.home_dirty = True

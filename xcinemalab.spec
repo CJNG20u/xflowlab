@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.55.0
+Version:        1.56.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.56.0-1
+- Configure and test optional profile-scoped Subsonic music servers
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.55.0-1
 - Open media files within configured roots and harden private logs and exports
 

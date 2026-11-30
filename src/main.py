@@ -59,6 +59,7 @@ def main() -> int:
     queue_handler = QueueHandler(messages)
     logger.addHandler(queue_handler)
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    logging.getLogger("urllib3").setLevel(logging.INFO)
     try:
         private_log = open_log(path)
     except OSError:

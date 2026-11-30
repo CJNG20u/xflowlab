@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .fanart import valid_key as valid_fanart_key
 from .mdblist import valid_key as valid_mdblist_key
+from .subsonic import MusicServer
 from .trakt import TraktCredentials
 from .metadata import ARTWORK, ARTWORK_LANGUAGES
 
@@ -62,6 +63,7 @@ class Changes:
     trakt: TraktCredentials = field(default_factory=TraktCredentials)
     mdblist_key: str = field(default="", repr=False)
     fanart_personal_key: str = field(default="", repr=False)
+    music: MusicServer = field(default_factory=MusicServer)
 
     @property
     def empty(self) -> bool:
@@ -69,7 +71,7 @@ class Changes:
                     or self.resolution or self.tmdb_key or self.folders
                     or self.simkl_client_id or self.fanart_key
                     or self.artwork_priority or self.artwork_language or self.trakt.client_id
-                    or self.mdblist_key or self.fanart_personal_key)
+                    or self.mdblist_key or self.fanart_personal_key or self.music.server)
 
     def summary(self) -> list[str]:
         lines = [f"Install addon: {display}" for display in self.addon_hosts()]
@@ -96,6 +98,9 @@ class Changes:
             lines.append(f"Trakt application ID ending in {self.trakt.client_id[-4:]}")
         if self.mdblist_key:
             lines.append(f"MDBList key ending in {self.mdblist_key[-4:]}")
+        if self.music.server:
+            lines.append(f"Connect music server at {self.music.host}" +
+                         (" over unencrypted HTTP" if self.music.allow_http else ""))
         return lines
 
     def addon_hosts(self) -> list[str]:
@@ -160,11 +165,16 @@ def parse_form(body: str) -> tuple[str, Changes]:
     mdblist = one("mdblist", 128).strip()
     if mdblist and not valid_mdblist_key(mdblist):
         raise ValueError("Enter a valid MDBList API key.")
+    music_url = one("music_server", 512)
+    music = MusicServer.from_input(
+        music_url, one("music_user", 512), one("music_password", 512),
+        one("music_key", 512), allow_http=one("music_http", 1) == "1",
+    ) if music_url else MusicServer()
     return one("csrf", 100), Changes(
         addons=tuple(addons[:20]), audio_languages=languages[0], subtitle_languages=languages[1],
         resolution=resolution, tmdb_key=tmdb, folders=folders, simkl_client_id=simkl,
         fanart_key=fanart, artwork_priority=priority, artwork_language=art_language,
-        trakt=trakt, mdblist_key=mdblist, fanart_personal_key=personal,
+        trakt=trakt, mdblist_key=mdblist, fanart_personal_key=personal, music=music,
     )
 
 
@@ -184,6 +194,7 @@ def lan_address() -> str:
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>xCinemaLab setup</title><style>
+input[type=checkbox]{{width:auto}}
 body{{margin:0;background:#000;color:#f2f2f2;font:17px system-ui,sans-serif}}
 main{{max-width:640px;margin:0 auto;padding:20px}}
 section{{background:#1d2226;border-radius:24px;padding:18px;margin:14px 0}}
@@ -226,6 +237,16 @@ Developer, type "TV, devices &amp; command line")</label>
 <input id="simkl" name="simkl" type="password" autocomplete="off"></section>
 <section><label for="folders">Media folders on the PC — one path per line</label>
 <textarea id="folders" name="folders" rows="2" placeholder="/home/you/Videos"></textarea></section>
+<section><label for="music_server">Subsonic / OpenSubsonic server (optional)</label>
+<input id="music_server" name="music_server" autocomplete="off" placeholder="https://music.example">
+<label for="music_user">Music server username</label>
+<input id="music_user" name="music_user" autocomplete="off">
+<label for="music_password">Music server password</label>
+<input id="music_password" name="music_password" type="password" autocomplete="off">
+<label for="music_key">Server-issued API key (alternative to username and password)</label>
+<input id="music_key" name="music_key" type="password" autocomplete="off">
+<label><input name="music_http" type="checkbox" value="1">Allow unencrypted HTTP to the
+music server on a trusted network</label></section>
 <button type="submit">Send to the TV</button></form></main></body></html>"""
 
 

@@ -30,6 +30,7 @@ SECRET = re.compile(
     (?:(?:"[^"\n]*")|(?:'[^'\n]*')|(?:(?:Bearer|Basic)\s+)?[^\s"'&,;]+)
     """
 )
+SUBSONIC_REQUEST = re.compile(r"(?i)/rest/[a-z0-9]+(?:\.view)?\?[^\s]+")
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_-]{32,}\b")
 
 
@@ -43,6 +44,7 @@ def sanitize(text: str) -> str:
         return f"<{name or 'link'}>"
 
     text = URL.sub(host, text)
+    text = SUBSONIC_REQUEST.sub("<music request>", text)
     text = SECRET.sub(lambda match: f"{match.group(1)}{match.group(2)}<hidden>", text)
     return LONG_TOKEN.sub("<hidden>", text)
 

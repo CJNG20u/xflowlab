@@ -70,6 +70,8 @@ from .metadata import (  # noqa: E402
 from .skip_segments import SkipProvider  # noqa: E402
 from .display import FrameRateMatcher  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
+from .subsonic import MusicServer, SETTING as MUSIC_SETTING  # noqa: E402
+from .controllers.music import MusicController  # noqa: E402
 from .controllers.library import LibraryController  # noqa: E402
 from .controllers.navigation import PANEL_PAGES, NavigationController  # noqa: E402
 from .controllers.playback import PlaybackController  # noqa: E402
@@ -87,7 +89,7 @@ Result = TypeVar("Result")
 log = logging.getLogger(__name__)
 
 
-class CinemaWindow(SettingsController, AddonsController, SimklController, CollectionsController,
+class CinemaWindow(MusicController, SettingsController, AddonsController, SimklController, CollectionsController,
                    BrowseController, AvatarController, LibraryController, NavigationController,
                    PlaybackController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
@@ -110,6 +112,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
         # Local files are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
+        self.apply_music_config(MusicServer(), None)
         self.local: local_source.LocalSource | None = None
         self.simkl = SimklClient()
         self.simkl_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="simkl")
@@ -387,6 +390,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.profiles = profiles
         self.active_profile = None
         self.local_config = local_source.Config()
+        self.apply_music_config(MusicServer(), None)
         self.stop_phone_setup()
         self.trakt.start(None)
         self.simkl_start(None)
@@ -412,7 +416,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         """Read profile settings off the UI thread before offering the PIN if required."""
         data = self.database.for_profile(profile.id)
         keys = (parental.SETTING, local_source.SETTING, "appearance", "stream_chip",
-                TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING, TRAKT_CREDENTIALS)
+                TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING, TRAKT_CREDENTIALS,
+                MUSIC_SETTING)
 
         def ready(values: dict[str, object]) -> None:
             lock = parental.Lock.load(values.get(parental.SETTING))
@@ -470,6 +475,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         if self.search is not None:
             self.search.cancel()
         self.active_profile = active = data
+        self.apply_music_config(MusicServer.load(values.get(MUSIC_SETTING)), None)
         self.trakt.set_credentials(data, TraktCredentials.load(values.get(TRAKT_CREDENTIALS)))
         self.settings_values = {}
         self.settings_hub.reset_panes()

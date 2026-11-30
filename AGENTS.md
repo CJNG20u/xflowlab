@@ -355,6 +355,12 @@ redact logs and diagnostics, and use verified TLS. Phone setup accepts new value
 after TV confirmation. Keep account replacement, credential removal, and account
 disconnection scoped to the initiating profile.
 
+- Music uses the user's Subsonic/OpenSubsonic server credentials per profile. Keep all
+  API calls off GTK. Route media through an opaque loopback link before passing it to libmpv
+  or the artwork loader. Require explicit consent before transmitting over HTTP.
+  [Subsonic API](https://www.subsonic.org/pages/api.jsp) ·
+  [OpenSubsonic key authentication](https://opensubsonic.github.io/docs/extensions/apikeyauth/)
+
 ## Trakt (`src/trakt.py`)
 
 - **OAuth device flow** (no redirect URI): `POST /oauth/device/code` → show `user_code`,
