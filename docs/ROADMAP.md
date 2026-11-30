@@ -23,7 +23,7 @@ Release tags are created by the owner only.
 | 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
 | 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
 | 7 | Tracking and sync | Partial (1.21.0) — Simkl Blocked | — |
-| 8 | Set up from phone | Missing | 14 (settings model) |
+| 8 | Set up from phone | **Done (1.24.0)** — HW check pending | — |
 | 9 | Profiles and parental controls | Partial (1.23.0) | 5 (more ratings) |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
@@ -168,12 +168,23 @@ Code: `src/sync_queue.py`, `TraktClient.flush` / `push_watched(remove=)`,
 | Simkl | **Blocked** | Needs a Simkl app client id registered by the owner |
 | Duplicate history across providers | N/A | Only Trakt exists |
 
-## 8 — Set up from phone — Missing
+## 8 — Set up from phone — Done (1.24.0)
 
-Plan: `http.server` on a random port bound to the LAN address only while the Settings page is
-open, one-time token in the QR URL, CSRF token per form, rate limit, 10-minute expiry, never
-echo stored secrets, confirm sensitive changes on the TV. Plain HTTP on the LAN — say so on the
-TV. No new dependency (`qrencode` already required).
+Code: `src/phone_setup.py` (stdlib `http.server`), `window.start_phone_setup` /
+`phone_changes`. Tests: `tests/test_phone_setup.py` (real HTTP on loopback).
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Disabled by default, explicit start on the TV | Done | Settings → Content & Discovery |
+| LAN only | Done | Binds the LAN address; non-private clients refused |
+| Short-lived one-time token, session expiry | Done | Token → HttpOnly SameSite=Strict cookie; 10 min |
+| CSRF + validation + rate limit | Done | Per-session CSRF, field/size checks, 40 req/min, lockout after 8 bad tokens |
+| Confirm on the TV | Done | Summary with hosts only; Cancel focused first |
+| Never expose stored credentials | Done | Page shows addon names only |
+| No secrets in logs | Done | Request logging disabled |
+| Stops when done | Done | On dialog close, after a submission, after 10 min, on exit |
+| Transport limitation communicated | Done | "Plain HTTP… network you trust" |
+| Configurable from phone | Partial | Addons, languages, preferred resolution; metadata keys arrive with Milestone 5 |
 
 ## 9 — Profiles and parental controls — Partial (1.23.0)
 

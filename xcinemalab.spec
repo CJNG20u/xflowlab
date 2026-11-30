@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.23.0
+Version:        1.24.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.24.0-1
+- Set up from phone: temporary LAN page with one-time QR token, CSRF, rate limit and TV confirmation for addons, languages and resolution.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.23.0-1
 - Profiles: salted-scrypt PIN, age limits with unrated policy enforced in rows, Search, Discover, Details and playback, Settings lock, startup choice.
 

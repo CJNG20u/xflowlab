@@ -1,0 +1,82 @@
+import http.client
+import re
+from urllib.parse import urlencode, urlsplit
+
+import pytest
+
+from src.phone_setup import Changes, PhoneSetup, parse_form
+
+
+def request(setup, method, path, body=None, cookie=""):
+    host, port = setup.server.server_address[:2]
+    conn = http.client.HTTPConnection(host, port, timeout=5)
+    headers = {"Cookie": cookie} if cookie else {}
+    if body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    conn.request(method, path, body=body, headers=headers)
+    response = conn.getresponse()
+    text = response.read().decode()
+    conn.close()
+    return response.status, response.getheader("Set-Cookie") or "", text
+
+
+@pytest.fixture
+def setup():
+    received = []
+    server = PhoneSetup(received.append, ["Cinemeta", "<b>Torrentio</b>"], host="127.0.0.1",
+                        allow_loopback=True)
+    server.received = received
+    server.start()
+    yield server
+    server.stop()
+
+
+def test_token_cookie_csrf_and_submit(setup):
+    path = urlsplit(setup.url)
+    status, cookie, page = request(setup, "GET", f"{path.path}?{path.query}")
+    assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    assert "&lt;b&gt;Torrentio" in page  # names escaped; links never shown
+    session = cookie.split(";")[0]
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    # The link works once.
+    assert request(setup, "GET", f"{path.path}?{path.query}")[0] == 403
+    form = {"csrf": csrf, "addons": "https://a.test/key=1/manifest.json\n",
+            "audio": "eng, spa", "subtitles": "", "resolution": "1080p"}
+    status, _, page = request(setup, "POST", "/apply", urlencode(form), session)
+    assert status == 200 and "Check the TV" in page
+    assert setup.received == [Changes(("https://a.test/key=1/manifest.json",), "eng,spa",
+                                      "", "1080p")]
+    # Wrong CSRF token or no cookie: refused, nothing sent.
+    assert request(setup, "POST", "/apply", urlencode({**form, "csrf": "x"}), session)[0] == 403
+    assert request(setup, "POST", "/apply", urlencode(form))[0] == 403
+    assert len(setup.received) == 1
+
+
+def test_bad_tokens_lock_out(setup):
+    for _ in range(8):
+        assert request(setup, "GET", "/?t=wrong")[0] == 403
+    path = urlsplit(setup.url)
+    assert request(setup, "GET", f"{path.path}?{path.query}")[0] == 403  # locked out
+
+
+def test_loopback_refused_by_default():
+    setup = PhoneSetup(lambda _: None, [], host="127.0.0.1")
+    setup.start()
+    try:
+        path = urlsplit(setup.url)
+        assert request(setup, "GET", f"{path.path}?{path.query}")[0] == 403
+    finally:
+        setup.stop()
+
+
+def test_parse_form_validation():
+    csrf, changes = parse_form("csrf=a&addons=stremio%3A%2F%2Fx.test%2Fmanifest.json&audio=&"
+                               "subtitles=fre&resolution=")
+    assert csrf == "a" and changes.addon_hosts() == ["x.test"] and changes.subtitle_languages == "fre"
+    assert "Install addon: x.test" in changes.summary()
+    for bad in ("csrf=a&addons=javascript:alert(1)&audio=&subtitles=&resolution=",
+                "csrf=a&addons=&audio=e1g&subtitles=&resolution=",
+                "csrf=a&addons=&audio=&subtitles=&resolution=8K"):
+        with pytest.raises(ValueError):
+            parse_form(bad)
+    assert Changes().empty

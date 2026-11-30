@@ -66,6 +66,7 @@ from .ambient_prefs import (  # noqa: E402
 )
 from .views.ambient import AmbientScreen  # noqa: E402
 from . import parental  # noqa: E402
+from .phone_setup import Changes, PhoneSetup  # noqa: E402
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -209,6 +210,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.auto_pick: AutoPick | None = None
         self.profile_lock = parental.Lock()
         self.settings_unlocked = False
+        self.phone: PhoneSetup | None = None
         self.autoplay_chain = 0  # episodes started by the countdown in a row
         self.inhibit_cookie = 0
         self.afr = FrameRateMatcher()
@@ -1523,6 +1525,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                     SettingRow("Install addon", "Add a Stremio addon by its manifest URL",
                                icon="list-add-symbolic",
                                action=lambda _: self.open_addons(install=True)),
+                    SettingRow("Set up from phone", "Type addon links and languages on your "
+                               "phone instead of the remote", icon="phone-symbolic",
+                               action=self.start_phone_setup, chevron=True),
                     SettingRow("Addon timeout", "How long to wait for each addon request",
                                f"{values.get('addon_timeout', TIMEOUT)} s",
                                action=lambda _: self.save_setting(TIMEOUT_SETTING, TIMEOUTS[
@@ -2067,6 +2072,104 @@ class CinemaWindow(Adw.ApplicationWindow):
             action=lambda _: self.set_startup_mode(
                 "Ask" if values.get("startup") == "Last" else "Last")))
         return rows
+
+    def start_phone_setup(self, anchor: Gtk.Widget) -> None:
+        self.stop_phone_setup()
+        installed = [str(name) for _, name, _, _ in self.settings_values.get("addon_list") or []]
+        try:
+            phone = PhoneSetup(lambda changes: GLib.idle_add(self.phone_changes, changes),
+                               installed)
+        except OSError as error:
+            self.notify(f"Couldn't start the setup page: {error.strerror or error}")
+            return
+        if phone.server.server_address[0] == "127.0.0.1":
+            phone.server.server_close()
+            self.notify("This PC isn't on a network, so a phone can't reach it.")
+            return
+        phone.start()
+        self.phone = phone
+        GLib.timeout_add_seconds(10 * 60, self.stop_phone_setup_if, phone)
+
+        def ready(future: Future) -> bool:
+            if self.phone is not phone:
+                return GLib.SOURCE_REMOVE
+            png = future.result() if future.exception() is None else None
+            size = layout.current
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14))
+            if png:
+                body.append(qr_picture(png))
+            body.append(Gtk.Label(label=phone.url.split("?")[0], css_classes=["dialog-message"],
+                                  selectable=False))
+            close = dialog_button("Done", self.close_popover)
+            body.append(action_row([close]))
+            self.show_popover(anchor, body, close, title="Set up from phone",
+                              message="Scan with a phone on the same Wi-Fi. The page works for "
+                                      "10 minutes and only on your home network. It's plain "
+                                      "HTTP, so use it only on a network you trust.")
+            if self.popover is not None:
+                self.popover.connect("closed", lambda *_: self.stop_phone_setup_if(phone))
+            return GLib.SOURCE_REMOVE
+
+        self.browse_worker.submit(qr_png, phone.url).add_done_callback(
+            lambda future: GLib.idle_add(ready, future))
+
+    def stop_phone_setup_if(self, phone: PhoneSetup) -> bool:
+        if self.phone is phone:
+            self.stop_phone_setup()
+        return GLib.SOURCE_REMOVE
+
+    def stop_phone_setup(self) -> None:
+        phone, self.phone = self.phone, None
+        if phone is not None:
+            self.browse_worker.submit(phone.stop)
+
+    def phone_changes(self, changes: Changes) -> bool:
+        """Changes typed on the phone: shown on the TV, applied only after OK here."""
+        self.stop_phone_setup()
+        profile = self.active_profile
+        if profile is None or self.closed:
+            return GLib.SOURCE_REMOVE
+        self.close_popover()
+
+        def apply() -> None:
+            self.close_popover()
+
+            def job() -> list[str]:
+                problems = []
+                for url in changes.addons:
+                    try:
+                        link = manifest_url(url)
+                        manifest = self.addon_client.fetch_manifest(link)
+                        if duplicate(profile.list_addons(), manifest, link) is not None:
+                            problems.append(f"{manifest['name']} is already installed")
+                            continue
+                        profile.install_addon(link, json.dumps(manifest))
+                    except AddonError as error:
+                        problems.append(str(error))
+                if changes.audio_languages:
+                    profile.set_setting("alang", changes.audio_languages)
+                if changes.subtitle_languages:
+                    profile.set_setting("slang", changes.subtitle_languages)
+                if changes.resolution:
+                    smart = StreamPrefs.load(profile.get_setting(SMART_SETTING))
+                    profile.set_setting(SMART_SETTING, {**smart.dump(),
+                                                        "resolution": changes.resolution})
+                return problems
+
+            def done(problems: list[str]) -> None:
+                self.home_dirty = True
+                self.load_settings_values()
+                self.notify("Applied from your phone." if not problems
+                            else "Applied, except: " + "; ".join(problems))
+
+            self.run_db(job, done)
+
+        lines = changes.summary()
+        anchor = self.page_focus() or self.rail_button("Home")
+        cancel = dialog_button("Cancel", self.close_popover)
+        self.show_popover(anchor, action_row([cancel, dialog_button("Apply", apply)]), cancel,
+                          title="Apply changes from your phone?", message="\n".join(lines))
+        return GLib.SOURCE_REMOVE
 
     def check_updates(self, manual: bool = False) -> None:
         profile = self.active_profile
@@ -3069,6 +3172,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.addon_job.cancel()
         self.images.close()
         self.skip_provider.close()
+        if self.phone is not None:
+            self.phone.stop()
         self.subtitle_cache.close()
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 

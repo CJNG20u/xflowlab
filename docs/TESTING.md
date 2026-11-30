@@ -292,3 +292,10 @@ the checks above.
 - [ ] Changing the PIN, the limit or the unrated rule asks for the current PIN.
 - [ ] At startup → Open last profile: with several profiles the app opens the last one (asking its PIN if set).
 - [ ] `sqlite3 ~/.local/share/xcinemalab/xcinemalab.sqlite3 "select value from settings where key='profile_lock'"` shows only a scrypt hash, never the PIN.
+
+### 1.24.0 — Set up from phone (Milestone 8)
+
+- [ ] Settings → Content & Discovery → Set up from phone: a QR code and the address. Scan with a phone on the same Wi-Fi: a dark form opens (installed addons listed by name only, never links).
+- [ ] Paste two addon links, set languages, Send: the TV asks "Apply changes from your phone?" listing hosts only; Cancel changes nothing; Apply installs and sets them.
+- [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
+- [ ] With the PC unplugged from the network: a message says a phone can't reach it.

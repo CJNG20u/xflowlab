@@ -67,6 +67,7 @@ src/
   sync_queue.py         Offline Trakt history queue and sync status
   ambient_prefs.py      Ambient mode settings, idle rule and clock walk (pure logic)
   parental.py           Profile PIN (scrypt), age limits, unrated policy; `parental.visible`
+  phone_setup.py        Temporary LAN setup page (one-time token, CSRF, rate limit)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -201,6 +202,9 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   text/background/outline colors, background opacity and styled (ASS) subtitles, with a live
   preview. Stored as `subtitle_style` (`src/subtitles.py`) and passed to mpv `sub-*` options at
   the start of each video. Player → Hardware decoding (`hwdec` auto/off) maps to mpv `hwdec`.
+- Set up from phone (`src/phone_setup.py`): only while its dialog is open (≤ 10 min), LAN
+  address, one-time QR token → cookie, CSRF, rate limit; submitted changes are applied only
+  after the TV confirmation. Never put stored links/keys on that page.
 - Ambient mode (Appearance, setting `ambient`, off by default): after the idle time and never
   during playback, `AmbientScreen` covers the window; the first remote action only dismisses it.
 - Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,
