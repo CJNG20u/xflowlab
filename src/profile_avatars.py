@@ -9,11 +9,12 @@ from pathlib import Path
 
 import gi
 
+from .images import ImageLoader
+
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib  # noqa: E402
 
-from .images import ImageLoader
 
 BUILTINS = {"fox": "Fox", "robot": "Robot", "explorer": "Explorer", "astronaut": "Astronaut"}
 ASSETS = Path(__file__).with_name("avatar_art")
