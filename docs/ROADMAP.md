@@ -24,7 +24,7 @@ Release tags are created by the owner only.
 | 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
 | 7 | Tracking and sync | Partial (1.21.0) — Simkl Blocked | — |
 | 8 | Set up from phone | Missing | 14 (settings model) |
-| 9 | Profiles and parental controls | Partial | 5 (certifications) |
+| 9 | Profiles and parental controls | Partial (1.23.0) | 5 (more ratings) |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
 | 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
@@ -175,12 +175,22 @@ open, one-time token in the QR URL, CSRF token per form, rate limit, 10-minute e
 echo stored secrets, confirm sensitive changes on the TV. Plain HTTP on the LAN — say so on the
 TV. No new dependency (`qrencode` already required).
 
-## 9 — Profiles and parental controls — Partial
+## 9 — Profiles and parental controls — Partial (1.23.0)
 
-Exists: profiles with per-profile addons, settings, history, Home rows, Trakt. Missing: avatars,
-colors in UI, PIN (salted `hashlib.scrypt`), kids profiles, certification limits enforced in
-browse/search/details/playback (needs certifications from 5), unrated handling, admin lock on
-Settings, startup selection options.
+Code: `src/parental.py`, `views/tv.pin_pad`, `window.switch_profile/ask_pin/activate_profile`,
+filters in `views/home.py`, `search.py`, `discover.py`; gates in Details and
+`request_playback`. Tests: `tests/test_parental.py`, navigation (PIN flow).
+
+| Feature | Status | Notes |
+|---|---|---|
+| Optional PIN (salted scrypt) | Done | Checked off the main loop; never stored or logged |
+| Kids profiles / content-rating limits | Done | Ratings only from addon `certification`/`mpaa` |
+| Unrated content handling | Done | Allow / Block per profile |
+| Enforcement in rows, search, discovery, details, playback | Done | Trakt Watchlist / Library / Continue Watching rely on the Details/playback gate |
+| Administrator-protected settings | Done | "Protect Settings" asks the PIN for Settings and Addons |
+| Startup: ask or open last profile | Done | `startup.json` next to the database |
+| Per-profile addons, playback, subtitles, Home, history, tracking | Done (existing) | Everything is stored per profile |
+| Profile avatars and colors | Missing | Initial on accent color today |
 
 ## 10 — Linux home-theater — Done (1.18.0), needs hardware verification
 

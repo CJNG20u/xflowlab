@@ -287,6 +287,8 @@ def test_window(tmp_path, monkeypatch):
     assert window.get_focus() == categories["Profiles"]
     window.handle_action(Action.OK_SHORT)  # OK on a category enters its pane
     assert window.get_focus() == hub.rows["Profiles"][0]
+    assert hub.rows["Profiles"][0] == titled("Profiles", "PIN")
+    titled("Profiles", "Who's watching").grab_focus()
     window.handle_action(Action.OK_SHORT)  # Who's watching
     assert window.section() == "Profiles"
     assert not window.rail.get_visible()
@@ -299,7 +301,7 @@ def test_window(tmp_path, monkeypatch):
     assert not window.scrim.get_visible()
     window.handle_action(Action.BACK)
     assert window.section() == "Settings"
-    assert window.get_focus() == hub.rows["Profiles"][0]
+    assert window.get_focus() == titled("Profiles", "Who's watching")
     window.handle_action(Action.BACK)  # Back from a row returns to its category
     assert window.get_focus() == categories["Profiles"]
 
@@ -511,4 +513,26 @@ def test_window(tmp_path, monkeypatch):
                   if widget.has_css_class("toggle"))
     wait_for(lambda: toggle.get_width() > 0)
     assert toggle.get_width() < width / 10
+
+    # A profile with a PIN opens only with the right PIN (checked off the main loop).
+    from src.parental import Lock, hash_pin
+    target = window.profiles[0]
+    window.database.for_profile(target.id).set_setting(
+        "profile_lock", Lock(pin=hash_pin("1234")).dump())
+    current = window.active_profile.profile_id
+
+    def press(keys):
+        grid = window.popover.body.get_first_child().get_next_sibling()
+        buttons = {button.get_label(): button for button in iter_widgets(grid)
+                   if isinstance(button, Gtk.Button)}
+        for key in keys:
+            buttons[key].emit("clicked")
+
+    window.switch_profile(target)
+    press(["9", "9", "9", "9", "OK"])
+    wait_for(lambda: window.popover is None)
+    assert window.active_profile.profile_id == current  # wrong PIN: nothing changes
+    window.switch_profile(target)
+    press(["1", "2", "3", "4", "OK"])
+    wait_for(lambda: window.active_profile.profile_id == target.id)
     window.close()

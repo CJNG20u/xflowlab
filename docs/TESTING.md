@@ -283,3 +283,12 @@ the checks above.
 - [ ] Settings → Appearance → Ambient mode: Artwork. Leave the remote for the chosen time (try 2 min) on Home: backdrops crossfade every 20 s, dimmed, with a clock. Any button wakes it and focus is exactly where it was (that press does nothing else).
 - [ ] Black: a black screen whose clock moves every minute. Clock off: fully black.
 - [ ] Never starts during playback or while a dialog is open. CPU use stays low (top shows near idle).
+
+### 1.23.0 — Profiles and parental controls (Milestone 9)
+
+- [ ] Settings → Profiles → This profile → PIN: set 4–8 digits on the remote keypad. Switching to that profile asks for it; a wrong PIN changes nothing.
+- [ ] Protect Settings: opening Settings (or Addons) asks for the PIN once per profile session.
+- [ ] Age limit "Kids (up to 7)": titles the addons rate PG-13/R/TV-14/TV-MA disappear from rows, Search and Discover; a direct Details page says it's above the limit and Play is disabled. "Titles without a rating: Block" also hides unrated titles (most Cinemeta catalog items have no rating — expect fewer titles).
+- [ ] Changing the PIN, the limit or the unrated rule asks for the current PIN.
+- [ ] At startup → Open last profile: with several profiles the app opens the last one (asking its PIN if set).
+- [ ] `sqlite3 ~/.local/share/xcinemalab/xcinemalab.sqlite3 "select value from settings where key='profile_lock'"` shows only a scrypt hash, never the PIN.

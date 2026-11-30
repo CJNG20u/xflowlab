@@ -11,6 +11,7 @@ from gi.repository import GLib, Gtk
 from ..addons import AddonClient, AddonError, Json
 from ..db import ProfileData
 from ..images import ImageLoader
+from .. import parental
 from .common import Job, PosterCard, ScrollBody, label, make_row, string
 
 
@@ -137,7 +138,7 @@ class SearchView(Gtk.Box):
             positions = self.positions[type_]
             index = next((i for i, key in enumerate(positions) if key > position), len(positions))
             for meta in data:
-                if item_id := string(meta.get("id")):
+                if (item_id := string(meta.get("id"))) and parental.visible(meta):
                     card = PosterCard({**meta, "id": item_id, "type": type_}, self.images,
                                       row.scroll, subtitle=name)
                     card.connect("clicked", self.open_details)

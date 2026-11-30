@@ -12,7 +12,7 @@ from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
 from ..library_logic import RECENT, recently_watched
 from ..trakt import cached_snapshot, merge_progress
-from .. import layout
+from .. import layout, parental
 from .common import (
     Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, scroll_to, string,
 )
@@ -282,7 +282,8 @@ class HomeView(Gtk.Box):
 
         def loaded(metas: list[Json]) -> None:
             items = ({**meta, "id": item_id, "type": catalog["type"]}
-                     for meta in metas if (item_id := string(meta.get("id"))))
+                     for meta in metas if (item_id := string(meta.get("id")))
+                     and parental.visible(meta))
             first = next(items, None)
             if first is None:
                 failed("This catalog is empty.")

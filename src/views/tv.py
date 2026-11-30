@@ -96,3 +96,41 @@ def qr_picture(png: bytes) -> Gtk.Picture:
 
     texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(png))
     return Gtk.Picture(paintable=texture, can_shrink=False, halign=Gtk.Align.CENTER)
+
+
+def pin_pad(done: Callable[[str], None], *, length: int = 8) -> tuple[Gtk.Box, Gtk.Button]:
+    """A remote-friendly PIN keypad: dots, 1–9 / Delete 0 OK. Calls ``done(pin)`` on OK."""
+    size = layout.current
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(16))
+    dots = Gtk.Label(label="", css_classes=["pin-dots"], halign=Gtk.Align.CENTER)
+    body.append(dots)
+    digits: list[str] = []
+    grid = Gtk.Grid(column_spacing=size.px(10), row_spacing=size.px(10),
+                    column_homogeneous=True, halign=Gtk.Align.CENTER)
+    grid.add_css_class("keyboard")
+    body.append(grid)
+
+    def refresh() -> None:
+        dots.set_label("●" * len(digits) + "○" * max(0, 4 - len(digits)))
+
+    def press(key: str) -> None:
+        if key == "⌫":
+            if digits:
+                digits.pop()
+        elif key == "OK":
+            done("".join(digits))
+            return
+        elif len(digits) < length:
+            digits.append(key)
+        refresh()
+
+    first = None
+    for index, key in enumerate(["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]):
+        button = Gtk.Button(label=key, width_request=size.px(96))
+        button.update_property([Gtk.AccessibleProperty.LABEL],
+                               ["Delete" if key == "⌫" else key])
+        button.connect("clicked", lambda _, key=key: press(key))
+        grid.attach(button, index % 3, index // 3, 1, 1)
+        first = first or button
+    refresh()
+    return body, first

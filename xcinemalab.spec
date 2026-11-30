@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.22.0
+Version:        1.23.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.23.0-1
+- Profiles: salted-scrypt PIN, age limits with unrated policy enforced in rows, Search, Discover, Details and playback, Settings lock, startup choice.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.22.0-1
 - Ambient mode: artwork slideshow or OLED-safe black screen with a moving clock after idle; any button wakes.
 

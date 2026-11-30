@@ -66,6 +66,7 @@ src/
   library_logic.py      Watch states, Library filters/sorts/completion, bulk watched marks
   sync_queue.py         Offline Trakt history queue and sync status
   ambient_prefs.py      Ambient mode settings, idle rule and clock walk (pure logic)
+  parental.py           Profile PIN (scrypt), age limits, unrated policy; `parental.visible`
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -280,6 +281,10 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - `settings(profile_id, key, value)`
 - `trakt_auth(profile_id, access_token, refresh_token, expires_at, username)`
 - Everything is per profile. A default profile is created on first run.
+- `profile_lock` (`src/parental.py`): PIN hash, age limit, unrated rule, Settings lock. Every
+  place that turns addon metas into cards calls `parental.visible(meta)`; Details and
+  `request_playback` check again. `startup.json` (next to the DB) holds Ask/Last and the last
+  profile id.
 - Capture the active `ProfileData` handle before queuing background work. A profile switch gives
   the UI a new handle. A restore invalidates existing handles and reselects the profile.
 - Versioned migrations (`PRAGMA user_version`); backup/restore of the DB from Settings.

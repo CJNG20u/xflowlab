@@ -50,7 +50,7 @@ from .views.settings import SUBTITLE_SIZES, addon_editor, subtitle_scale  # noqa
 from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.settings_hub import SettingGroup, SettingRow, SettingsHub  # noqa: E402
 from .views.tv import (  # noqa: E402
-    TVDialog, action_row, dialog_button, menu_list, qr_picture, qr_png,
+    TVDialog, action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
 )
 from .views.auto_pick import AutoPick, candidate  # noqa: E402
 from .library_logic import RECENT, bulk_marks  # noqa: E402
@@ -65,6 +65,7 @@ from .ambient_prefs import (  # noqa: E402
     AmbientPrefs, due as ambient_due,
 )
 from .views.ambient import AmbientScreen  # noqa: E402
+from . import parental  # noqa: E402
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -206,6 +207,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.addon_editor_pending = False
         self.addon_selected: int | None = None
         self.auto_pick: AutoPick | None = None
+        self.profile_lock = parental.Lock()
+        self.settings_unlocked = False
         self.autoplay_chain = 0  # episodes started by the countdown in a row
         self.inhibit_cookie = 0
         self.afr = FrameRateMatcher()
@@ -370,10 +373,20 @@ class CinemaWindow(Adw.ApplicationWindow):
     def load_profiles(self) -> None:
         self.run_db(self.database.initialize, self.choose_initial_profile)
 
+    def startup_file(self) -> Path:
+        return self.database.path.with_name("startup.json")
+
     def choose_initial_profile(self, profiles: list[Profile]) -> None:
         self.profiles = profiles
-        if len(profiles) == 1:
-            self.switch_profile(profiles[0])
+        try:
+            startup = json.loads(self.startup_file().read_text())
+        except (OSError, ValueError):
+            startup = {}
+        last = next((profile for profile in profiles
+                     if isinstance(startup, dict) and startup.get("mode") == "Last"
+                     and profile.id == startup.get("last")), None)
+        if len(profiles) == 1 or last is not None:
+            self.switch_profile(last or profiles[0])
         else:
             self.active_profile = None
             self.trakt.start(None)
@@ -387,6 +400,41 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.nav.replace([self.pages["Choose a profile"]])
 
     def switch_profile(self, profile: Profile) -> None:
+        """Ask for the profile's PIN first when it has one."""
+        # One small settings row: read directly so switching stays immediate.
+        lock = parental.Lock.load(
+            self.database.for_profile(profile.id).get_setting(parental.SETTING))
+        if not lock.pin:
+            self.activate_profile(profile, lock)
+            return
+        anchor = self.page_focus() or self.rail_button("Home")
+        self.ask_pin(anchor, f"{profile.name}'s PIN", lock.pin,
+                     lambda: self.activate_profile(profile, lock))
+
+    def ask_pin(self, anchor: Gtk.Widget, heading: str, stored: str,
+                unlocked: Callable[[], None]) -> None:
+        """PIN keypad dialog; the check runs off the main loop (scrypt is deliberately slow)."""
+        def entered(pin: str) -> None:
+            def verdict(future: Future) -> bool:
+                if future.exception() is None and future.result():
+                    self.close_popover()
+                    unlocked()
+                else:
+                    self.close_popover()
+                    self.notify("Wrong PIN.")
+                return GLib.SOURCE_REMOVE
+
+            self.browse_worker.submit(parental.check_pin, pin, stored).add_done_callback(
+                lambda future: GLib.idle_add(verdict, future))
+
+        body, focus = pin_pad(entered)
+        self.show_popover(anchor, body, focus, title=heading)
+
+    def activate_profile(self, profile: Profile, lock: parental.Lock | None = None) -> None:
+        self.profile_lock = lock or parental.Lock()
+        parental.set_current(self.profile_lock)
+        self.settings_unlocked = False
+        self.worker.submit(self.remember_last_profile, profile.id)
         if self.search is not None:
             self.search.cancel()
         self.active_profile = self.database.for_profile(profile.id)
@@ -710,7 +758,11 @@ class CinemaWindow(Adw.ApplicationWindow):
                     view.offer_retry(error, retry)
 
                 def metadata_ready(meta: Json) -> None:
-                    if meta:
+                    if meta and not parental.visible({**view.meta, **meta}):
+                        view.loaded(meta, progress, saved)
+                        view.play_button.set_sensitive(False)
+                        view.message("This title is above this profile's age limit.")
+                    elif meta:
                         view.loaded(meta, progress, saved)
                         if type_ == "series" and not view.seasons:
                             view.offer_retry("No episodes available.", retry)
@@ -730,6 +782,9 @@ class CinemaWindow(Adw.ApplicationWindow):
     def request_playback(self, request: Playback, preferred_addon: int | None = None) -> None:
         profile, details = self.active_profile, self.details
         if profile is None or details is None:
+            return
+        if not parental.visible(details.meta):
+            self.notify("This title is above this profile's age limit.")
             return
         auto_addon = preferred_addon
         generation = 0
@@ -1393,6 +1448,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
                 "diagnostics": self.system_facts(len(addons)),
                 "ambient": AmbientPrefs.load(profile.get_setting(AMBIENT_SETTING)),
+                "startup": self.startup_mode(),
                 "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
                 if isinstance(profile.get_setting(updates.SETTING), dict) else True,
                 "audio_devices": self.audio_devices(),
@@ -1452,7 +1508,8 @@ class CinemaWindow(Adw.ApplicationWindow):
             return lambda _: self.open_addons(selected=addon_id)
 
         panes: dict[str, list[SettingGroup]] = {
-            "Profiles": [SettingGroup("Profiles", [
+            "Profiles": [SettingGroup("This profile", self.protection_rows(values)),
+                         SettingGroup("Profiles", [
                 SettingRow("Who's watching", "Switch to another profile", str(active),
                            icon="avatar-default-symbolic",
                            action=lambda _: self.open_profiles(), chevron=True),
@@ -1901,6 +1958,115 @@ class CinemaWindow(Adw.ApplicationWindow):
             return
         self.notify("Syncing Trakt…")
         self.trakt.sync(profile, finished=self.load_settings_values)
+
+    def remember_last_profile(self, profile_id: int) -> None:
+        path = self.startup_file()
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        data["last"] = profile_id
+        try:
+            path.write_text(json.dumps(data))
+        except OSError:
+            pass
+
+    def startup_mode(self) -> str:
+        try:
+            data = json.loads(self.startup_file().read_text())
+        except (OSError, ValueError):
+            return "Ask"
+        return "Last" if isinstance(data, dict) and data.get("mode") == "Last" else "Ask"
+
+    def set_startup_mode(self, mode: str) -> None:
+        def store() -> None:
+            path = self.startup_file()
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError):
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            data["mode"] = mode
+            path.write_text(json.dumps(data))
+
+        self.run_db(store, lambda _: self.load_settings_values())
+
+    def save_lock(self, lock: parental.Lock) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def saved(_: None) -> None:
+            self.profile_lock = lock
+            parental.set_current(lock)
+            self.home_dirty = True
+            self.load_settings_values()
+
+        self.run_db(lambda: profile.set_setting(parental.SETTING, lock.dump()), saved)
+
+    def guarded(self, anchor: Gtk.Widget, change: Callable[[], None]) -> None:
+        """Changes to the profile's protection need its PIN (when it has one)."""
+        if self.profile_lock.pin:
+            self.ask_pin(anchor, "Enter this profile's PIN", self.profile_lock.pin, change)
+        else:
+            change()
+
+    def set_pin(self, anchor: Gtk.Widget) -> None:
+        def entered(pin: str) -> None:
+            if not parental.valid_pin(pin):
+                self.notify("A PIN has 4 to 8 digits.")
+                return
+            self.close_popover()
+            future = self.browse_worker.submit(parental.hash_pin, pin)
+            future.add_done_callback(lambda done: GLib.idle_add(lambda: self.save_lock(
+                replace(self.profile_lock, pin=done.result())) or GLib.SOURCE_REMOVE))
+            self.notify("PIN saved.")
+
+        def ask() -> None:
+            body, focus = pin_pad(entered)
+            self.show_popover(anchor, body, focus, title="New PIN",
+                              message="4 to 8 digits. Needed to open this profile.")
+
+        self.guarded(anchor, ask)
+
+    def protection_rows(self, values: dict[str, object]) -> list[SettingRow]:
+        lock = self.profile_lock
+        limits, unrated = list(parental.LIMITS), list(parental.UNRATED)
+        rows = [
+            SettingRow("PIN", "Needed to open this profile",
+                       "Set" if lock.pin else "None", icon="dialog-password-symbolic",
+                       action=self.set_pin),
+        ]
+        if lock.pin:
+            rows += [
+                SettingRow("Remove PIN", "", action=lambda button: self.guarded(
+                    button, lambda: self.save_lock(replace(lock, pin="",
+                                                           settings_locked=False)))),
+                SettingRow("Protect Settings", "Settings also need the PIN",
+                           switch=lock.settings_locked, action=lambda button: self.guarded(
+                               button, lambda: self.save_lock(replace(
+                                   lock, settings_locked=not lock.settings_locked)))),
+            ]
+        rows += [
+            SettingRow("Age limit", "Titles rated above it can't be opened or played",
+                       parental.LIMIT_LABELS[lock.limit], action=lambda button: self.guarded(
+                           button, lambda: self.save_lock(replace(
+                               lock, limit=limits[(limits.index(lock.limit) + 1)
+                                                  % len(limits)])))),
+        ]
+        if lock.kids:
+            rows.append(SettingRow(
+                "Titles without a rating", "Many addons don't send ratings; Block hides them",
+                lock.unrated, action=lambda button: self.guarded(button, lambda: self.save_lock(
+                    replace(lock, unrated=unrated[(unrated.index(lock.unrated) + 1)
+                                                  % len(unrated)])))))
+        rows.append(SettingRow(
+            "At startup", "Ask who's watching, or open the last profile",
+            "Open last profile" if values.get("startup") == "Last" else "Ask who's watching",
+            action=lambda _: self.set_startup_mode(
+                "Ask" if values.get("startup") == "Last" else "Last")))
+        return rows
 
     def check_updates(self, manual: bool = False) -> None:
         profile = self.active_profile
@@ -2571,6 +2737,15 @@ class CinemaWindow(Adw.ApplicationWindow):
     def open_section(self, name: str) -> None:
         self.reset_exit()
         if self.active_profile is None or self.busy:
+            return
+        if (name in ("Settings", "Addons") and self.profile_lock.settings_locked
+                and not self.settings_unlocked):
+            def unlocked() -> None:
+                self.settings_unlocked = True
+                self.open_section(name)
+
+            self.ask_pin(self.page_focus() or self.rail_button("Home"), "Settings are locked",
+                         self.profile_lock.pin, unlocked)
             return
         if self.playback is not None:
             self.stop_playback()

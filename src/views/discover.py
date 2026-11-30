@@ -9,6 +9,7 @@ from gi.repository import Gtk
 from ..addons import AddonClient, Json, stored_manifest
 from ..db import Addon, ProfileData
 from ..images import ImageLoader
+from .. import parental
 from .common import Job, PosterCard, ScrollBody, label, skeleton, string
 
 COLUMNS = 6
@@ -281,7 +282,7 @@ class DiscoverView(Gtk.Box):
             added = 0
             for meta in metas:
                 item_id = string(meta.get("id"))
-                if not item_id or (source.type, item_id) in known:
+                if not item_id or (source.type, item_id) in known or not parental.visible(meta):
                     continue
                 known.add((source.type, item_id))
                 card = PosterCard({**meta, "id": item_id, "type": source.type},
