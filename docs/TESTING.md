@@ -246,3 +246,12 @@ the checks above.
 - [ ] HUD → Options → Show playback info: resolution, codec, fps vs display refresh, bitrate, HDR (source), hardware decoder (e.g. vaapi-copy), dropped frames, audio codec/channels/output, buffer, speed, position and the addon. Values update every second; anything mpv doesn't report says Unknown.
 - [ ] Settings → Advanced → Diagnostics: operating system, version + build, GTK/libadwaita, libmpv, Wayland (KDE), VA-API driver and decodable profiles (install `libva-utils` for vainfo), database/artwork/metadata sizes, addon count.
 - [ ] Export diagnostics: ~/xcinemalab-diagnostics.txt exists; open it and check there are no addon links (only `<host>`), no tokens, keys or passwords.
+
+### 1.18.0 — Home theater (Milestone 10) — needs the real TV/receiver
+
+- [ ] Settings → Playback → Display → Match refresh rate on: a 23.976 fps film switches the TV to 23.976/24 Hz ("Display: 23.98 Hz"), a 25 fps show to 50 Hz; after Back the desktop mode comes back. A rate the TV doesn't offer keeps the current mode with a note. (Row only shows when kscreen-doctor or xrandr is available.)
+- [ ] Hardware decoding: Auto / VA-API / Off. Playback info (HUD → Options) shows `vaapi-copy` for VA-API and Software for Off.
+- [ ] Video: Scaling Fast/Balanced/Sharp (watch dropped frames on the i3), Deinterlacing, HDR tone mapping on an HDR file (picture brightness changes), Zoom 5–15 %.
+- [ ] Audio: Audio output lists your HDMI/receiver devices; Channels Stereo downmixes 5.1; Passthrough Dolby Digital / DTS sends the bitstream (the receiver's display shows DD/DTS) — only tick formats your receiver decodes; Volume normalization; Volume boost 120/150 %; Audio sync ±.
+- [ ] On a stream too heavy for the PC: one note suggests VA-API / Fast scaling / a lower resolution.
+- [ ] Settings → Advanced → Diagnostics → Refresh rates lists the rates of the current resolution (and HDR state if KDE reports it).

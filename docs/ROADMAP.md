@@ -25,7 +25,7 @@ Release tags are created by the owner only.
 | 7 | Tracking and sync | Partial | — |
 | 8 | Set up from phone | Missing | 14 (settings model) |
 | 9 | Profiles and parental controls | Partial | 5 (certifications) |
-| 10 | Linux home-theater features | Partial | 2 |
+| 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
 | 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
@@ -162,13 +162,22 @@ colors in UI, PIN (salted `hashlib.scrypt`), kids profiles, certification limits
 browse/search/details/playback (needs certifications from 5), unrated handling, admin lock on
 Settings, startup selection options.
 
-## 10 — Linux home-theater — Partial
+## 10 — Linux home-theater — Done (1.18.0), needs hardware verification
 
-Exists: `src/display.py` refresh-rate matcher for kscreen-doctor (Wayland) and xrandr (X11) —
-**not wired into playback yet**; hardware decoding on/off. Missing: wire AFR with a setting and
-restore, capability detection, passthrough (`audio-spdif`), output device list
-(`audio-device-list`), downmix/channels, normalisation, volume boost, scaling, deinterlace,
-tone mapping, zoom, dropped-frame monitor. All need HW checks.
+Code: `src/av_settings.py` (prefs → mpv options), `src/display.py` (`FrameRateMatcher` now
+wired: `window.match_refresh` on start, `afr.restore` on stop, `describe()` for diagnostics),
+Settings → Playback → Display / Video / Audio. Tests: `tests/test_av_settings.py`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Refresh-rate matching + restore + safe fallback | HW | kscreen-doctor (Wayland/KDE) or xrandr (X11); no matching mode → unchanged |
+| Capability detection | HW | Rates for the current resolution; HDR keys KDE reports; VA-API profiles (vainfo) |
+| Passthrough AC3/E-AC3/TrueHD/DTS/DTS-HD | HW | `audio-spdif`; only the ticked formats; never auto-enabled |
+| Output device, channels/downmix, normalization, boost, sync | HW | `audio-device`, `audio-channels`, `dynaudnorm`, `volume(-max)`, `audio-delay` |
+| HW decoding detection / VA-API / software fallback | HW | Auto = `auto-copy-safe` (falls back itself); VA-API = `vaapi-copy`; Off = `no` |
+| Scaling, deinterlacing, tone mapping, zoom | HW | `scale`/`cscale`/`dscale`, `deinterlace`, `tone-mapping`, `video-zoom` |
+| Dropped-frame monitoring | Done | One on-screen hint when > 60 frames drop in 10 s |
+| HDR output | Not claimed | GTK renders SDR; HDR sources are tone-mapped |
 
 ## 11 — Playback diagnostics — Done (1.17.0)
 

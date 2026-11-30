@@ -45,7 +45,8 @@ class PlaybackView(Gtk.Overlay):
                  subtitle_prefs: SubtitlePrefs | None = None,
                  load_subtitle: Callable[[ExternalSubtitle], None] | None = None,
                  subtitle_chosen: Callable[[str], None] | None = None,
-                 provider: str = "") -> None:
+                 provider: str = "", audio_offset_ms: int = 0,
+                 match_refresh: Callable[[float | None], None] | None = None) -> None:
         super().__init__(focusable=True)
         self.started_callback = started
         self.prefs = prefs or PlaybackPrefs()
@@ -69,6 +70,10 @@ class PlaybackView(Gtk.Overlay):
         self.external: list[ExternalSubtitle] | None = None  # None = still searching
         self.auto_subtitle_done = False
         self.provider = provider
+        self.audio_offset_ms = audio_offset_ms  # Settings → Audio sync, added to the series one
+        self.match_refresh = match_refresh
+        self.drops: tuple[float, int] | None = None
+        self.drop_warned = False
         # Playback info (HUD → Options): real values from libmpv, refreshed every second.
         self.info = Gtk.Grid(column_spacing=24, row_spacing=4, halign=Gtk.Align.END,
                              valign=Gtk.Align.START, margin_top=24, margin_end=24, visible=False,
@@ -223,7 +228,23 @@ class PlaybackView(Gtk.Overlay):
         self.update_skip()
         if self.info.get_visible():
             self.update_info()
+        self.watch_drops()
         return GLib.SOURCE_CONTINUE
+
+    def watch_drops(self) -> None:
+        """Warn once if this PC drops many frames (too heavy to decode or scale here)."""
+        if not self.started or self.drop_warned or self.player.is_paused():
+            return
+        info = self.player.get_stream_info()
+        dropped = sum(value for value in (info.get("dropped"), info.get("decoder_dropped"))
+                      if isinstance(value, int))
+        now = monotonic()
+        if self.drops is None or now - self.drops[0] >= 10:
+            if self.drops is not None and dropped - self.drops[1] > 60:
+                self.drop_warned = True
+                self.show_osd("Frames are being dropped. Try Hardware decoding: VA-API, "
+                              "Scaling: Fast, or a lower resolution stream.")
+            self.drops = (now, dropped)
 
     def update_hud(self) -> None:
         pos, duration = self.player.time_pos(), self.player.duration()
@@ -336,14 +357,16 @@ class PlaybackView(Gtk.Overlay):
     def start(self, stream: Stream, position: float, watched: bool,
               alang: str, slang: str, sub_scale: float = 1.0, *,
               sub_options: dict[str, str] | None = None, hwdec: str = "",
-              forced_only: bool = False, subtitles_off: bool = False) -> None:
+              forced_only: bool = False, subtitles_off: bool = False,
+              options: dict[str, str] | None = None) -> None:
         self.watched = watched
         if hwdec:
             self.player.apply_settings(hwdec=hwdec)
         self.stream = stream
         self.play_options = {"alang": alang, "slang": slang, "sub_scale": sub_scale,
                              "headers": stream.headers, "sub_options": sub_options or {},
-                             "forced_only": forced_only, "subtitles_off": subtitles_off}
+                             "forced_only": forced_only, "subtitles_off": subtitles_off,
+                             "options": options or {}}
         self.subtitles_off = subtitles_off
         self.player.play(stream.url, position, stream.ytdl, **self.play_options)
 
@@ -386,6 +409,8 @@ class PlaybackView(Gtk.Overlay):
         self.osd.set_visible(False)
         self.apply_series()
         self.auto_subtitles()
+        if self.match_refresh is not None:
+            self.match_refresh(self.player.video_fps())
         if self.prefs.keep_awake and self.keep_awake is not None and not self.awake:
             self.awake = True
             self.keep_awake(True)
@@ -698,7 +723,8 @@ class PlaybackView(Gtk.Overlay):
 
     def apply_series(self) -> None:
         self.player.set_speed(self.series.speed)
-        self.player.set_delays(self.series.audio_delay_ms, self.series.sub_delay_ms)
+        self.player.set_delays(self.series.audio_delay_ms + self.audio_offset_ms,
+                               self.series.sub_delay_ms)
 
     def change_series(self, updated: SeriesPrefs) -> None:
         self.series = updated

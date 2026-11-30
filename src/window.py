@@ -63,6 +63,11 @@ from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
 )
+from .av_settings import (  # noqa: E402
+    AUDIO_DELAYS, BOOSTS, CHANNELS, DEINTERLACE, HWDEC, HWDEC_SETTING, PASSTHROUGH, SCALING,
+    SETTING as AV_SETTING, TONE_MAPPING, ZOOMS, AVPrefs, cycle, hwdec_mode, mpv_options,
+)
+from .display import FrameRateMatcher  # noqa: E402
 from .playback_prefs import (  # noqa: E402
     SERIES_SETTING, SETTING as PLAYBACK_SETTING, PlaybackPrefs, SeriesPrefs, recall_series,
     remember_series,
@@ -182,6 +187,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.auto_pick: AutoPick | None = None
         self.autoplay_chain = 0  # episodes started by the countdown in a row
         self.inhibit_cookie = 0
+        self.afr = FrameRateMatcher()
+        self.afr_switched = False
         self.toast.set_child(stage)
         self.row_memory: dict[int, Gtk.Widget] = {}
         self.set_content(self.toast)
@@ -770,7 +777,7 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
                                PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
-                               SubtitlePrefs, str]:
+                               SubtitlePrefs, str, AVPrefs]:
             items = [item for item in list_progress(profile)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
@@ -788,7 +795,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                     subtitle_scale(profile),
                     bool(profile.get_setting("next_episode", True)),
                     SubtitleStyle.load(profile.get_setting(SUBTITLE_SETTING)).mpv_options(),
-                    "no" if profile.get_setting("hwdec", "auto") == "off" else "auto-copy-safe",
+                    hwdec_mode(profile.get_setting(HWDEC_SETTING, "auto")),
                     prefs, series, SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
                     (profile.get_setting(SKIP_SERIES_SETTING) or {}).get(request.meta_id)
                     if request.type == "series" and isinstance(
@@ -796,7 +803,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                     SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
                     str((profile.get_setting(SUBS_SERIES_SETTING) or {}).get(request.meta_id, ""))
                     if request.type == "series" and isinstance(
-                        profile.get_setting(SUBS_SERIES_SETTING), dict) else "")
+                        profile.get_setting(SUBS_SERIES_SETTING), dict) else "",
+                    AVPrefs.load(profile.get_setting(AV_SETTING)))
 
         def save(progress: Progress) -> None:
             def store() -> None:
@@ -819,10 +827,13 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str,
                                   PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
-                                  SubtitlePrefs, str]) -> None:
+                                  SubtitlePrefs, str, AVPrefs]) -> None:
             self.pending_playback = None
             (position, watched, alang, slang, sub_scale, next_enabled, sub_options,
-             hwdec, prefs, series, skip, skip_series, sub_prefs, series_sub) = settings
+             hwdec_choice, prefs, series, skip, skip_series, sub_prefs, series_sub,
+             av) = settings
+            av_options = mpv_options(av, hwdec_choice)
+            hwdec = av_options.pop("hwdec")
             # The language last picked for this series goes first; "off" keeps them off.
             if series_sub and series_sub != "off":
                 slang = ",".join(dict.fromkeys([series_sub, *[
@@ -918,7 +929,10 @@ class CinemaWindow(Adw.ApplicationWindow):
                                     subtitle_chosen=subtitle_chosen,
                                     provider=next((entry.addon_name for entry in
                                                    origin.entries.values()
-                                                   if entry.stream is stream), ""))
+                                                   if entry.stream is stream), ""),
+                                    audio_offset_ms=av.audio_delay_ms,
+                                    match_refresh=self.match_refresh if av.match_refresh
+                                    and self.afr.available() else None)
                 self.playback = view
                 self.player_stop = self.stop_playback
                 self.mpv_version = view.player.mpv_version()
@@ -928,7 +942,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 self.nav.push(page)
                 view.start(stream, position, watched, alang, slang, sub_scale,
                            sub_options=sub_options, hwdec=hwdec, forced_only=sub_prefs.forced,
-                           subtitles_off=series_sub == "off")
+                           subtitles_off=series_sub == "off", options=av_options)
                 addons_snapshot = profile.list_addons
 
                 def find_subtitles() -> list[ExternalSubtitle]:
@@ -988,7 +1002,26 @@ class CinemaWindow(Adw.ApplicationWindow):
             app.uninhibit(self.inhibit_cookie)
             self.inhibit_cookie = 0
 
+    def match_refresh(self, fps: float | None) -> None:
+        """Switch the TV to a refresh rate that fits the video (KDE / X11 tools)."""
+        view = self.playback
+
+        def done(future: Future) -> bool:
+            label = future.result() if future.exception() is None else None
+            self.afr_switched = self.afr_switched or bool(label)
+            if self.playback is view and view is not None:
+                view.show_osd(f"Display: {label}" if label else
+                              "This display has no matching refresh rate; keeping the current one")
+            return GLib.SOURCE_REMOVE
+
+        if fps:
+            self.browse_worker.submit(self.afr.match, fps).add_done_callback(
+                lambda future: GLib.idle_add(done, future))
+
     def stop_playback(self) -> None:
+        if self.afr_switched:
+            self.afr_switched = False
+            self.browse_worker.submit(self.afr.restore)  # back to the desktop's own mode
         view, self.playback = self.playback, None
         self.player_stop = None
         if view is not None:
@@ -1274,6 +1307,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "sub_scale": subtitle_scale(profile),
                 "next_episode": bool(profile.get_setting("next_episode", True)),
                 "hwdec": profile.get_setting("hwdec", "auto") != "off",
+                "hwdec_mode": hwdec_mode(profile.get_setting(HWDEC_SETTING, "auto")),
+                "av": AVPrefs.load(profile.get_setting(AV_SETTING)),
                 "addons": len(addons),
                 "addon_list": [(addon.id, addon_name(addon), addon.url, addon.enabled)
                                for addon in addons],
@@ -1287,6 +1322,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "subtitles": SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
                 "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
                 "diagnostics": self.system_facts(len(addons)),
+                "audio_devices": self.audio_devices(),
             }
 
         def loaded(values: dict[str, object]) -> None:
@@ -1404,9 +1440,11 @@ class CinemaWindow(Adw.ApplicationWindow):
                     SettingRow("Next-episode autoplay", "Play the next episode after a countdown",
                                switch=bool(values.get("next_episode", True)),
                                action=save("next_episode", not values.get("next_episode", True))),
-                    SettingRow("Hardware decoding", "Use the GPU to decode video",
-                               switch=bool(values.get("hwdec", True)),
-                               action=save("hwdec", "off" if values.get("hwdec", True) else "auto")),
+                    SettingRow("Hardware decoding",
+                               "Auto tries the GPU and falls back to software by itself",
+                               HWDEC[str(values.get("hwdec_mode", "auto"))][0],
+                               action=save(HWDEC_SETTING, cycle(list(HWDEC), values.get(
+                                   "hwdec_mode", "auto")))),
                 ]),
                 SettingGroup("Languages", [
                     SettingRow("Audio languages", "Preferred audio tracks, in order",
@@ -1471,6 +1509,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
+        panes["Playback"].extend(self.home_theater_groups(values))
         # Rows are rebuilt with fresh values; keep "where you were" pointing at the new widget so
         # coming back from a sub-page still lands on the same row.
         remembered = self.last_focus.get("Settings")
@@ -1538,6 +1577,57 @@ class CinemaWindow(Adw.ApplicationWindow):
                        "When the audio is in your language, show only signs and foreign lines",
                        switch=prefs.forced,
                        action=lambda _: store(replace(prefs, forced=not prefs.forced))),
+        ]
+
+    def home_theater_groups(self, values: dict[str, object]) -> list[SettingGroup]:
+        stored = values.get("av")
+        av = stored if isinstance(stored, AVPrefs) else AVPrefs()
+
+        def store(**changes: object) -> Callable[[Gtk.Button], None]:
+            return lambda _: self.save_setting(AV_SETTING, replace(av, **changes).dump())
+
+        display = [SettingRow(
+            "Match refresh rate", "Switch the TV to the video's frame rate (23.976, 24, 25, "
+            "50, 59.94, 60 Hz) and back after playback", switch=av.match_refresh,
+            action=store(match_refresh=not av.match_refresh))] if self.afr.available() else []
+        devices = values.get("audio_devices") or []
+        device_names = ["", *[name for name, _ in devices]]
+        device_label = dict(devices).get(av.audio_device, av.audio_device) or "System default"
+        return [
+            SettingGroup("Display", display),
+            SettingGroup("Video", [
+                SettingRow("Scaling", "Fast suits integrated graphics; Sharp needs a strong GPU",
+                           av.scaling, action=store(scaling=cycle(list(SCALING), av.scaling))),
+                SettingRow("Deinterlacing", "For interlaced TV recordings",
+                           av.deinterlace, action=store(deinterlace=cycle(
+                               list(DEINTERLACE), av.deinterlace))),
+                SettingRow("HDR tone mapping", "How HDR video is converted for this SDR "
+                           "picture", av.tone_mapping, action=store(
+                               tone_mapping=cycle(list(TONE_MAPPING), av.tone_mapping))),
+                SettingRow("Zoom", "Crop black borders on ultra-wide films",
+                           f"{av.zoom} %" if av.zoom else "Off",
+                           action=store(zoom=cycle(ZOOMS, av.zoom))),
+            ]),
+            SettingGroup("Audio", [
+                SettingRow("Audio output", "Where the sound goes", device_label,
+                           action=store(audio_device=cycle(device_names, av.audio_device))),
+                SettingRow("Channels", "Stereo downmixes surround for TV speakers",
+                           av.channels, action=store(channels=cycle(list(CHANNELS),
+                                                                    av.channels))),
+                *[SettingRow(f"Passthrough {name}",
+                             "Send it untouched to a receiver that decodes it",
+                             switch=code in av.passthrough,
+                             action=lambda _, code=code: self.save_setting(
+                                 AV_SETTING, av.toggled_passthrough(code).dump()))
+                  for code, name in PASSTHROUGH.items()],
+                SettingRow("Volume normalization", "Evens out loud action and quiet dialogue",
+                           switch=av.normalize, action=store(normalize=not av.normalize)),
+                SettingRow("Volume boost", "Above 100 % can distort", f"{av.boost} %",
+                           action=store(boost=cycle(BOOSTS, av.boost))),
+                SettingRow("Audio sync", "For every video; series offsets are added on top",
+                           f"{av.audio_delay_ms:+d} ms" if av.audio_delay_ms else "0 ms",
+                           action=store(audio_delay_ms=cycle(AUDIO_DELAYS, av.audio_delay_ms))),
+            ]),
         ]
 
     def skipping_group(self, values: dict[str, object]) -> SettingGroup:
@@ -1656,11 +1746,32 @@ class CinemaWindow(Adw.ApplicationWindow):
             ("Display server", diagnostics.display_server()),
             ("Renderer", os.environ.get("GSK_RENDERER") or "GTK default"),
             ("Hardware video decoding", self.vaapi_info),
+            ("Refresh rates", self.afr.describe()),
             ("Database", diagnostics.human(diagnostics.size(self.database.path))),
             ("Artwork cache", diagnostics.human(diagnostics.size(self.images.directory))),
             ("Metadata cache", diagnostics.human(diagnostics.size(cache / "meta"))),
             ("Installed addons", str(addon_count)),
         ]
+
+    def audio_devices(self) -> list[tuple[str, str]]:
+        """(mpv device name, description) from libmpv, probed once. Runs on a worker."""
+        if getattr(self, "audio_device_list", None) is None:
+            self.audio_device_list = []
+            try:
+                import mpv
+
+                probe = mpv.MPV(vo="null", video="no", audio="no")
+                try:
+                    devices = probe._get_property("audio-device-list") or []
+                finally:
+                    probe.terminate()
+                self.audio_device_list = [
+                    (str(item["name"]), str(item.get("description") or item["name"]))
+                    for item in devices if isinstance(item, dict) and item.get("name")
+                    and item.get("name") != "auto"]
+            except Exception:
+                log.info("Could not list audio devices", exc_info=True)
+        return self.audio_device_list
 
     def export_diagnostics(self) -> None:
         profile = self.active_profile

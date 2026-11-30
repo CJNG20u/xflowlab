@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.17.0
+Version:        1.18.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.18.0-1
+- Home theater: refresh-rate matching with restore, VA-API choice, scaling, deinterlacing, tone mapping, zoom, audio device, channels, passthrough, normalization, boost, audio sync, dropped-frame warning.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.17.0-1
 - Diagnostics: playback info overlay from libmpv, system facts in Settings, sanitized diagnostics export.
 

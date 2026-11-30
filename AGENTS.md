@@ -61,6 +61,7 @@ src/
   subtitles.py          Subtitle style settings, mpv options and preview CSS (pure logic)
   external_subtitles.py Addon/local subtitles, ranking, download cache, subtitle preferences
   diagnostics.py        Playback info rows, system facts, sanitize() for logs/exports
+  av_settings.py        Home-theater audio/video settings → mpv options (pure logic)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -242,6 +243,11 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   `series_subtitles`): addon `subtitles` resource + ~/Subtitles and Downloads files, fetched
   after playback starts; auto-loads the best match only when the file has none in a preferred
   language; downloads cached in ~/.cache/xcinemalab/subtitles; second line via `secondary-sid`.
+- Home theater (`src/av_settings.py`, setting `av`; hardware decoding keeps key `hwdec`
+  auto/vaapi/off): options applied before each file via `Player.play(options=…)`. Refresh-rate
+  matching (`display.FrameRateMatcher`) runs on the browse pool after the first frame and is
+  restored in `stop_playback`. Passthrough only for formats the user ticks. Never claim HDR
+  output.
 - HUD → Options → Show playback info: live rows from `diagnostics.playback_lines` (mpv values
   only; unknown stays "Unknown"; HDR is the source's transfer function, never a TV claim).
 - Series: at the end, offer "Next episode" with a countdown (setting, default on, 5–30 s). After

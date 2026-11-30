@@ -216,11 +216,12 @@ class Player(Gtk.GLArea):
     def play(self, url: str, start: float | None = None, ytdl: bool = False, *,
              alang: str = "", slang: str = "", sub_scale: float = 1.0,
              headers: tuple[str, ...] = (), sub_options: dict[str, str] | None = None,
-             forced_only: bool = False, subtitles_off: bool = False) -> None:
+             forced_only: bool = False, subtitles_off: bool = False,
+             options: dict[str, str] | None = None) -> None:
         """Load a stream with profile language preferences and addon request headers."""
         if self._ctx is None:
             raise RuntimeError("The video renderer could not be initialized.")
-        for name, value in (sub_options or {}).items():
+        for name, value in {**(options or {}), **(sub_options or {})}.items():
             self._set_option(name, value)
         self.mpv["ytdl"] = ytdl
         self.mpv["alang"] = [lang.strip() for lang in alang.split(",") if lang.strip()]

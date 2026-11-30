@@ -160,6 +160,28 @@ class FrameRateMatcher:
             log.warning("AFR: could not switch refresh rate: %s", e)
             return None
 
+    def describe(self) -> str:
+        """Refresh rates offered at the current resolution, and any HDR state the desktop
+        reports (KDE only). For diagnostics; never used to claim HDR output."""
+        if not isinstance(self.backend, _KScreen):
+            return "Refresh switching via xrandr" if self.backend else "Not available"
+        try:
+            outputs = self.backend._outputs()
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            return f"kscreen-doctor failed: {e}"
+        if not outputs:
+            return "No output reported"
+        o = next((o for o in outputs if o.get("priority") == 1), outputs[0])
+        modes = o.get("modes", [])
+        cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), {})
+        rates = sorted({round(float(m.get("refreshRate", 0)), 3) for m in modes
+                        if m.get("size") == cur.get("size")})
+        hdr = {k: v for k, v in o.items() if "hdr" in k.lower() and not isinstance(v, (dict, list))}
+        text = f"{o.get('name', '?')}: {', '.join(f'{r:g}' for r in rates) or '?'} Hz"
+        if hdr:
+            text += " · " + ", ".join(f"{k}={v}" for k, v in sorted(hdr.items()))
+        return text
+
     def restore(self) -> None:
         if self.backend is None:
             return
