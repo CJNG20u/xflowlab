@@ -1,4 +1,4 @@
-# xFlowLab (repo `xlab-cinema`) — agent guide
+# xFlowLab (repo `xflowlab`) — agent guide
 
 A remote-first, Nuvio/Stremio-style movies & series app for a Linux HTPC (Fedora KDE / Plasma
 Bigscreen), shipped as a native **noarch RPM**. It browses catalogs and finds streams through
@@ -47,8 +47,12 @@ Rename everything from `xstreamlab` / xStreamLab to `xflowlab` / xFlowLab
 `Obsoletes`/`Provides` `xcinemalab`, releases also carry an `xcinemalab.noarch.rpm` copy for old
 installs, and `src/rebrand.py` moves `~/.local/share|~/.cache|~/.local/state/xcinemalab` to
 `xflowlab` on first start. Keep these, the `io.github.cjng20u.xcinemalab.local` addon id and
-`xcllocal:` ids: stored data depends on them. The repo is still `CJNG20u/xlab-cinema`. Strip IPTV-only parts (EPG, channels, recorder,
-multiview, Stalker/Xtream/M3U, timeshift) instead of carrying them along.
+`xcllocal:` ids: stored data depends on them. The repo was renamed from `CJNG20u/xlab-cinema` to
+`CJNG20u/xflowlab`; GitHub redirects the old URLs, which older installs' update checks still use,
+so never create a new repo called `xlab-cinema`.
+
+Strip IPTV-only parts (EPG, channels, recorder, multiview, Stalker/Xtream/M3U, timeshift)
+instead of carrying them along.
 
 ## Folder layout
 
@@ -405,7 +409,7 @@ disconnection scoped to the initiating profile.
   RPM and a fixed-name copy `xflowlab.noarch.rpm`. Both workflows run
   `packaging/test-rpm.sh` in a second Fedora container to verify the installed package before
   publication. Install on the HTPC with:
-  `sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xflowlab.noarch.rpm`
+  `sudo dnf install -y https://github.com/CJNG20u/xflowlab/releases/latest/download/xflowlab.noarch.rpm`
 - `.github/workflows/tests.yml`: pytest on every push to main.
 
 ## Coding rules

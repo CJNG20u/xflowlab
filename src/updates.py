@@ -1,6 +1,6 @@
 """Update check against GitHub Releases. Read-only: it never downloads or installs anything.
 
-``GET https://api.github.com/repos/CJNG20u/xlab-cinema/releases/latest`` (public, no key) →
+``GET https://api.github.com/repos/CJNG20u/xflowlab/releases/latest`` (public, no key) →
 ``tag_name``, ``body`` (release notes), ``html_url``. Updating stays a normal ``dnf install`` the
 user runs with their own password.
 """
@@ -12,8 +12,8 @@ from typing import Any
 
 import requests
 
-LATEST_URL = "https://api.github.com/repos/CJNG20u/xlab-cinema/releases/latest"
-INSTALL_COMMAND = ("sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/"
+LATEST_URL = "https://api.github.com/repos/CJNG20u/xflowlab/releases/latest"
+INSTALL_COMMAND = ("sudo dnf install -y https://github.com/CJNG20u/xflowlab/releases/"
                    "latest/download/xflowlab.noarch.rpm")
 SETTING = "update_check"  # {"auto": bool, "last": unix time}
 DAY = 24 * 3600

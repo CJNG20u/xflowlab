@@ -580,7 +580,7 @@ class SettingsController:
                                    "auto": not values.get("update_auto", True)})),
                 ]),
                 SettingGroup("Project", [
-                    SettingRow("Source code", "github.com/CJNG20u/xlab-cinema"),
+                    SettingRow("Source code", "github.com/CJNG20u/xflowlab"),
                     SettingRow("Open-source components", "Licenses of the software it uses",
                                action=self.show_licenses, chevron=True),
                 ]),

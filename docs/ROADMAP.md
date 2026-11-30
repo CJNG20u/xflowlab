@@ -16,7 +16,7 @@ Release tags are created by the owner only.
 
 - M64 (1.62.0) rebrands xCinemaLab as **xFlowLab**: name, icon, app id, package (replaces
   `xcinemalab`), release assets (plus an `xcinemalab.noarch.rpm` copy) and a one-time data
-  folder move in `src/rebrand.py`. The repo name stays `xlab-cinema`.
+  folder move in `src/rebrand.py`. The repo is now `CJNG20u/xflowlab` (renamed from `xlab-cinema`).
 - M63 (1.61.0) completes the Phase 2 software pass. Music cover cache identities stay
   stable across profile switches while audio grants expire. Libmpv callbacks match the
   active playlist entry. Popped music pages release their focus references and hot audio

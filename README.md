@@ -9,7 +9,7 @@ xFlowLab is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigs
 Install the latest published noarch RPM with DNF.
 
 ```bash
-sudo dnf install -y 'https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xflowlab.noarch.rpm'
+sudo dnf install -y 'https://github.com/CJNG20u/xflowlab/releases/latest/download/xflowlab.noarch.rpm'
 ```
 
 Open **xFlowLab** from the application launcher or run `xflowlab`. For an upgrade, close the app and run the same command. Use `xflowlab --debug` for verbose logs.

@@ -1,6 +1,6 @@
 # Build prompts for xFlowLab
 
-Paste these into ChatGPT (Codex, connected to `CJNG20u/xlab-cinema`) **one at a time, in order**.
+Paste these into ChatGPT (Codex, connected to `CJNG20u/xflowlab`) **one at a time, in order**.
 Let each one finish and push before the next. Every prompt relies on `AGENTS.md`.
 
 After each milestone: tag a release (`git tag vX.Y.Z && git push origin vX.Y.Z`), install on the
