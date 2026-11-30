@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 from xml.etree import ElementTree
 
 NFO_LIMIT = 128 * 1024
@@ -13,17 +14,15 @@ NFO_FIELDS = {"title": "name", "plot": "description", "year": "releaseInfo",
               "mpaa": "certification", "aired": "released"}
 
 
-def read_nfo(paths: list[Path], kind: str, allowed: Callable[[str], bool]) -> dict[str, str]:
+def read_nfo(paths: list[Path], kind: str, open_file: Callable[[Path], BinaryIO]) -> dict[str, str]:
     for path in paths:
-        if not path.is_file() or not allowed(str(path)):
-            continue
         try:
-            with path.open("rb") as stream:
+            with open_file(path) as stream:
                 data = stream.read(NFO_LIMIT + 1)
             if len(data) > NFO_LIMIT or b"<!doctype" in data.lower():
                 continue
             root = ElementTree.fromstring(data)
-        except (OSError, ElementTree.ParseError):
+        except (OSError, RuntimeError, ElementTree.ParseError):
             continue
         if root.tag != kind:
             continue

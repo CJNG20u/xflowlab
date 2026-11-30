@@ -14,6 +14,12 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M57 (1.55.0) confines local media and NFO opens to regular files in configured roots,
+  creates private logs and loopback identity atomically where needed, and bounds and
+  sanitizes diagnostic export. Phone setup still uses trusted-LAN HTTP. A browser-trusted
+  certificate requires an owner-managed DNS identity or trust configuration on each phone.
+  See `tests/test_diagnostics.py`, `tests/test_local_source.py`, and the
+  [local certificate guidance](https://letsencrypt.org/docs/certificates-for-localhost/).
 - M56 (1.54.0) waits for an actual video frame rate, leaves ambiguous displays alone,
   and samples decoder/video-output drop counters at a low rate. The player still targets SDR
   and tone maps HDR sources. True HDR through GTK and HDMI audio formats require hardware
@@ -51,7 +57,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M57 security. M58–M62 are scoped
+- Next is M58, the optional Subsonic/OpenSubsonic connection. M58–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone

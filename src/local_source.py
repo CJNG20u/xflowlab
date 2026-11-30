@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import secrets
+import stat
 import threading
 import time
 from collections import OrderedDict
@@ -15,7 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from tempfile import NamedTemporaryFile
+from typing import Any, BinaryIO
 from urllib.parse import unquote, urlsplit
 
 from . import local_metadata
@@ -34,6 +36,31 @@ PORTS = range(47231, 47241)
 EPISODE = re.compile(r"^(?P<show>.*?)[ ._\-\[]*(?:[Ss](?P<s>\d{1,2})[ ._\-]?[Ee](?P<e>\d{1,3})"
                      r"|(?P<s2>\d{1,2})x(?P<e2>\d{2,3}))")
 YEAR = re.compile(r"^(?P<title>.+?)[ ._\-(\[]+(?P<year>(?:19|20)\d\d)(?:[ ._\-)\]]|$)")
+
+
+def open_media(path: Path, folders: list[str]) -> BinaryIO:
+    """Open a regular media file inside a configured root, checking each path component."""
+    resolved = path.resolve(strict=True)
+    roots = (Path(folder).resolve() for folder in folders)
+    if not any(resolved.is_relative_to(root) for root in roots):
+        raise FileNotFoundError("Media file is outside configured folders.")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.open(resolved.anchor, flags)
+    try:
+        for part in resolved.parts[1:-1]:
+            child = os.open(part, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(resolved.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("Media entry is not a regular file.")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def clean(name: str) -> str:
@@ -181,14 +208,17 @@ class LocalSource:
             directory = video.parent
             own_folder = clean(directory.name).casefold().startswith(item.title.casefold())
             nfos = [video.with_suffix(".nfo"), *([directory / "movie.nfo"] if own_folder else [])]
-            meta = local_metadata.read_nfo(nfos, "movie", self.allowed)
+            meta = local_metadata.read_nfo(nfos, "movie", self.open_file)
             art = local_metadata.artwork(directory, video.stem, own_folder, self.allowed)
         else:
             directory = local_metadata.series_directory(video)
-            meta = local_metadata.read_nfo([directory / "tvshow.nfo"], "tvshow", self.allowed)
+            meta = local_metadata.read_nfo([directory / "tvshow.nfo"], "tvshow", self.open_file)
             own_folder = clean(directory.name).casefold().startswith(item.title.casefold())
             art = local_metadata.artwork(directory, "", own_folder, self.allowed)
         return {**meta, **{name: self.artwork_url(path) for name, path in art.items()}}
+
+    def open_file(self, path: Path) -> BinaryIO:
+        return open_media(path, self.config().folders)
 
     def allowed(self, path: str) -> bool:
         real = os.path.realpath(path)
@@ -226,7 +256,7 @@ class LocalSource:
         for item in episodes:
             video = Path(item.path)
             extras = local_metadata.read_nfo([video.with_suffix(".nfo")], "episodedetails",
-                                             self.allowed)
+                                             self.open_file)
             videos.append({"id": f"{item_id}:{item.season}:{item.episode}", "season": item.season,
                            "episode": item.episode, "title": extras.get("name", video.stem),
                            "overview": extras.get("description", ""), "released": extras.get("released", "")})
@@ -345,10 +375,19 @@ class LocalSource:
                         path = source.artwork_paths.get(key)
                 else:
                     path = source.path_for(key, resource == "subfile")
-                if path is None or not source.allowed(path):
+                if path is None:
                     self.json(404, {"error": "not found"})
                     return
-                size = os.path.getsize(path)
+                try:
+                    handle = source.open_file(Path(path))
+                except (OSError, RuntimeError):
+                    self.json(404, {"error": "not found"})
+                    return
+                with handle:
+                    self.serve_media(handle, path, resource)
+
+            def serve_media(self, handle: BinaryIO, path: str, resource: str) -> None:
+                size = os.fstat(handle.fileno()).st_size
                 start, end = 0, size - 1
                 match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
                 status = 200
@@ -375,18 +414,18 @@ class LocalSource:
                 if status == 206:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                 self.end_headers()
-                with open(path, "rb") as handle:
+                try:
                     handle.seek(start)
                     remaining = end - start + 1
                     while remaining > 0:
                         chunk = handle.read(min(1 << 20, remaining))
                         if not chunk:
+                            self.close_connection = True
                             break
-                        try:
-                            self.wfile.write(chunk)
-                        except (BrokenPipeError, ConnectionResetError):
-                            return  # mpv seeked or stopped
+                        self.wfile.write(chunk)
                         remaining -= len(chunk)
+                except OSError:
+                    self.close_connection = True
 
         return Handler
 
@@ -398,16 +437,22 @@ def glob_escape(text: str) -> str:
 def identity(path: Path) -> str:
     """Loopback addon secret for this install, kept in a private file."""
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text()) if not path.is_symlink() else None
         if isinstance(data, dict) and data.get("secret"):
             return str(data["secret"])
     except (OSError, ValueError):
         pass
     data = {"secret": secrets.token_urlsafe(18)}
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data))
-        path.chmod(0o600)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as file:
+            temporary = Path(file.name)
+            try:
+                json.dump(data, file)
+                file.close()
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
     except OSError:
         log.warning("Could not save the local addon identity")
     return data["secret"]

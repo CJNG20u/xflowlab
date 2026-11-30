@@ -10,20 +10,26 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, TextIO
 from urllib.parse import urlsplit
 
 from .playback_logic import format_time
 
 URL = re.compile(r"\b(?:https?|stremio)://[^\s\"'<>]+", re.IGNORECASE)
 SECRET = re.compile(
-    r"(?i)\b(access_token|refresh_token|api[_-]?key|apikey|token|password|secret|authorization"
-    r"|x-emby-token|x-mediabrowser-token|client[_-]key|client_secret)"
-    r"(\s*[=:]\s*|\"\s*:\s*\")(?:(?:Bearer|Basic)\s+)?[^\s\"&,;]+")
+    r"""(?ix)
+    \b(access[_-]token|refresh[_-]token|api[_-]?key|token|password|secret|authorization
+       |x-emby-token|x-mediabrowser-token|client[_-](?:key|secret|id)
+       |trakt-api-key|simkl-api-key)
+    (['"]?\s*[=:]\s*)
+    (?:(?:"[^"\n]*")|(?:'[^'\n]*')|(?:(?:Bearer|Basic)\s+)?[^\s"'&,;]+)
+    """
+)
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_-]{32,}\b")
 
 
@@ -158,11 +164,30 @@ def human(count: int) -> str:
     return f"{count:.1f} GB"
 
 
+def open_log(path: Path) -> TextIO:
+    """Open a private log for append without following an existing symlink."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("Log destination is not a regular file.")
+        os.fchmod(fd, 0o600)
+        return os.fdopen(fd, "a", encoding="utf-8")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def report(facts: list[tuple[str, str]], log_file: Path, lines: int = 300) -> str:
     """The exported text: facts, then the end of the log. Always sanitized."""
     body = [f"{name}: {value}" for name, value in facts]
     try:
-        tail = log_file.read_text(errors="replace").splitlines()[-lines:]
+        fd = os.open(log_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("Log source is not a regular file.")
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - 1024 * 1024))
+            tail = stream.read(1024 * 1024).decode(errors="replace").splitlines()[-lines:]
     except OSError:
         tail = ["(no log file)"]
     return sanitize("\n".join(["xCinemaLab diagnostics", "", *body, "", "Recent log:", *tail]))

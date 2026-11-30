@@ -61,3 +61,22 @@ def test_diagnostics_export_is_private_and_masks_auth_header(tmp_path):
     assert not output.is_symlink() and existing.read_text() == "original"
     assert output.stat().st_mode & 0o777 == 0o600
     assert "example123" not in output.read_text() and "other123" not in output.read_text()
+
+
+
+def test_private_log_open_and_export_censor_quoted_keys(tmp_path):
+    from src.diagnostics import open_log
+
+    path = tmp_path / "app.log"
+    with open_log(path) as log:
+        log.write("{'password': 'two words', 'trakt-api-key': 'example', "
+                  '"client-key": "personal"}')
+    assert path.stat().st_mode & 0o777 == 0o600
+    text = report([], path)
+    assert all(value not in text for value in ("two words", "example", "personal"))
+    alias = tmp_path / "alias.log"
+    alias.symlink_to(path)
+    import pytest
+    with pytest.raises(OSError):
+        open_log(alias)
+    assert "(no log file)" in report([], alias)

@@ -445,6 +445,16 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.55.0 — Local paths and private diagnostics
+
+- Automated tests verify regular files inside media roots, rejection of out-of-root symlinks
+  and special files, private log permissions, quoted credential redaction and unsafe log paths.
+- [ ] Add an SMB or NFS folder with a legitimate movie and NFO and artwork sidecars. Check
+  media, subtitle seeking and artwork. Check that an unavailable share recovers after remount.
+- [ ] Open phone setup from the TV, verify the trusted-LAN warning and confirm that closing
+  the dialog ends the session. Enter credentials on the remote when local HTTPS is unavailable.
+- [ ] Export diagnostics in normal and debug modes and confirm no API values are present.
+
 ### 1.54.0 — Display targeting and frame pacing
 
 - Automated checks cover delayed frame-rate properties, a missing connector when multiple

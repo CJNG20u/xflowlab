@@ -173,7 +173,8 @@ def lan_address() -> str:
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         probe.connect(("192.0.2.1", 9))  # TEST-NET; connect() on UDP sends nothing
-        return probe.getsockname()[0]
+        address = ipaddress.ip_address(probe.getsockname()[0])
+        return str(address) if address.is_private and not address.is_unspecified else "127.0.0.1"
     except OSError:
         return "127.0.0.1"
     finally:

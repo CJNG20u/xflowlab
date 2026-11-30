@@ -77,3 +77,27 @@ def test_identity_and_config(tmp_path):
     assert identity(tmp_path / "local.json") == first
     assert (tmp_path / "local.json").stat().st_mode & 0o077 == 0
     assert manifest(Config()).get("catalogs") == []
+
+
+
+def test_open_media_uses_configured_roots_and_regular_files(tmp_path):
+    import os
+
+    from src.local_source import open_media
+
+    media = tmp_path / "media"
+    media.mkdir()
+    public = media / "movie.mkv"
+    public.write_bytes(b"media")
+    private = tmp_path / "outside.mkv"
+    private.write_bytes(b"outside root")
+    link = media / "elsewhere.mkv"
+    link.symlink_to(private)
+    with open_media(public, [str(media)]) as stream:
+        assert stream.read() == b"media"
+    with pytest.raises(FileNotFoundError):
+        open_media(link, [str(media)])
+    fifo = media / "pipe.mkv"
+    os.mkfifo(fifo)
+    with pytest.raises(OSError, match="regular file"):
+        open_media(fifo, [str(media)])

@@ -15,7 +15,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio  # noqa: E402
 
 from .app_info import log_path  # noqa: E402
-from .diagnostics import sanitize  # noqa: E402
+from .diagnostics import open_log, sanitize  # noqa: E402
 from .window import CinemaWindow  # noqa: E402
 
 APP_ID = "io.github.cjng20u.xcinemalab"
@@ -28,7 +28,7 @@ class SanitizingFilter(logging.Filter):
         try:
             message = record.getMessage()
         except Exception:
-            return True
+            message = "Unformattable log record suppressed."
         record.msg, record.args = sanitize(message), None
         return True
 
@@ -53,19 +53,19 @@ class CinemaApplication(Adw.Application):
 def main() -> int:
     debug = "--debug" in sys.argv
     path = log_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     messages = SimpleQueue()
     logger = logging.getLogger()
     queue_handler = QueueHandler(messages)
     logger.addHandler(queue_handler)
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
-    file_handler = logging.FileHandler(path)
+    try:
+        private_log = open_log(path)
+    except OSError:
+        private_log = None
+    file_handler = logging.StreamHandler(private_log)
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     file_handler.addFilter(SanitizingFilter())
-    try:
-        path.chmod(0o600) if path.exists() else path.touch(mode=0o600)
-    except OSError:
-        pass
     # Anything that escapes a callback is logged (sanitized) instead of vanishing.
     sys.excepthook = lambda kind, error, trace: log_crash("error in the main loop", error)
     import threading
@@ -79,6 +79,8 @@ def main() -> int:
         logger.removeHandler(queue_handler)
         listener.stop()
         file_handler.close()
+        if private_log is not None:
+            private_log.close()
 
 
 if __name__ == "__main__":

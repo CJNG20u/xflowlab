@@ -198,7 +198,8 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   Apply phone artwork settings only after TV confirmation and mask submitted keys.
 - Local media folders (`local_media` setting) are served by `local_source.LocalSource` as a
   loopback addon. `sync_local_addon` refreshes its link and manifest per profile. Keep
-  `xcllocal:` IDs stable, and restrict files and artwork sidecars to configured media roots.
+  `xcllocal:` IDs stable. Open media and NFO sidecars through the confined regular-file
+  opener. Keep artwork within configured media roots.
 - Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.

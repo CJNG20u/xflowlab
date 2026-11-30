@@ -259,9 +259,9 @@ class AddonClient:
             raise AddonError(f"{host} didn't answer within {self.timeout} seconds. "
                              "Try again in a moment.") from error
         except requests.RequestException as error:
-            log.warning("Addon request to %s failed: %s", host, error)
+            log.warning("Addon request to %s failed (%s)", host, type(error).__name__)
             raise AddonError(f"Couldn't reach {host}. Check the address and the "
-                             "internet connection.") from error
+                             "internet connection.") from None
         if not response.ok:
             log.warning("Addon %s answered HTTP %s", host, response.status_code)
             raise AddonError(http_error(host, response.status_code))
