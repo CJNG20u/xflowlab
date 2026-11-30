@@ -370,10 +370,44 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25
              and window.settings_values.get("sub_scale") == 1.25 and not window.busy)
 
+    # Closing the PIN keypad invalidates a verification already running in the worker.
+    from concurrent.futures import Future
+    submitted = Future()
+    unlocked = []
+    with monkeypatch.context() as patch:
+        patch.setattr(window.browse_worker, "submit", lambda *_: submitted)
+        window.ask_pin(titled("Profiles", "PIN"), "Test PIN", "hash",
+                       lambda: unlocked.append(True))
+        keypad_ok = next(child for child in iter_widgets(window.popover.body)
+                         if isinstance(child, Gtk.Button) and child.get_label() == "OK")
+        keypad_ok.emit("clicked")
+        window.handle_action(Action.BACK)
+        submitted.set_result(True)
+        wait_for(lambda: window.popover is None)
+        while context.pending():
+            context.iteration(False)
+        assert not unlocked
+
     home_rows = titled("Content & Discovery", "Home rows")
     home_rows.grab_focus()
-    window.handle_action(Action.OK_SHORT)
-    assert window.section() == "Home rows"
+    profile_type = type(window.active_profile)
+    list_collections = profile_type.list_collections
+    fail_read = True
+
+    def collections(profile):
+        if fail_read:
+            raise OSError("Temporary collections read failure")
+        return list_collections(profile)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(profile_type, "list_collections", collections)
+        window.handle_action(Action.OK_SHORT)
+        assert window.section() == "Home rows"
+        wait_for(lambda: window.cards["Home rows"][0].get_label() == "Retry")
+        assert window.get_focus() == window.cards["Home rows"][0]
+        fail_read = False
+        window.handle_action(Action.OK_SHORT)
+        wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Shown")
     assert window.pages["Home rows"].has_css_class("panel-page")
     wait_for(lambda: window.cards["Home rows"][0].get_label() == "Continue Watching · Shown")
     assert window.cards["Home rows"][0].has_css_class("list-row")

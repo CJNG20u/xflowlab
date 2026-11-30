@@ -36,6 +36,7 @@ class LibraryView(Gtk.Box):
         self.sort_name = SORTS[0]
         self.states: dict[tuple[str, str], WatchState] = {}
         self.dirty = True
+        self.ready = False
         self.generation = 0
         header = Gtk.Box(spacing=8)
         self.heading = label("Library", "section-title")
@@ -80,8 +81,9 @@ class LibraryView(Gtk.Box):
         self.append(self.scroll)
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
-        controls = self.controls + ([self.retry] if self.retry.get_visible() else [])
-        return [[self.lists, *([self.manage] if self.manage.get_visible() else [])], controls,
+        controls = (self.controls if self.ready else []) + ([self.retry] if self.retry.get_visible() else [])
+        return [[self.lists, *([self.manage] if self.manage.get_visible() else [])],
+                *([controls] if controls else []),
                 *(self.cards[i:i + COLUMNS] for i in range(0, len(self.cards), COLUMNS))]
 
     def apply_filter(self, _selected: Gtk.Button | None, name: str, *, save: bool = True) -> None:
@@ -132,6 +134,9 @@ class LibraryView(Gtk.Box):
         self.generation += 1
         generation = self.generation
         self.retry.set_visible(False)
+        self.ready = False
+        for button in self.controls:
+            button.set_sensitive(False)
         self.status.set_visible(True)
         self.status.set_label("Loading Library…")
         self.placeholder.set_visible(not self.cards)
@@ -147,6 +152,9 @@ class LibraryView(Gtk.Box):
 
         def loaded(result: tuple[list[Json], dict, tuple[str, str]]) -> None:
             if generation == self.generation:
+                self.ready = True
+                for button in self.controls:
+                    button.set_sensitive(True)
                 self.items, self.states, (chosen, order) = result
                 self.sort_name = order
                 self.sort.set_label(f"Sort: {order}")
@@ -170,6 +178,7 @@ class LibraryView(Gtk.Box):
             root = self.get_root()
             focus = root.get_focus() if isinstance(root, Gtk.Window) else None
             index = self.cards.index(focus) if focus in self.cards else None
+            focused = (focus.meta["type"], focus.meta["id"]) if index is not None else None
             for card in self.cards:
                 self.grid.remove(card)
             self.cards.clear()
@@ -181,7 +190,10 @@ class LibraryView(Gtk.Box):
                 self.grid.attach(card, offset % COLUMNS, offset // COLUMNS, 1, 1)
                 self.cards.append(card)
             if index is not None and self.cards:
-                self.cards[min(index, len(self.cards) - 1)].grab_focus()
+                card = next((card for card in self.cards
+                             if (card.meta["type"], card.meta["id"]) == focused),
+                            self.cards[min(index, len(self.cards) - 1)])
+                card.grab_focus()
         self.placeholder.set_visible(False)
         empty = "Your Library is empty." if self.collection is None else "This list is empty."
         self.status.set_label("" if items else "No saved titles match this filter."

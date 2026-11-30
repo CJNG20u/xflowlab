@@ -39,7 +39,8 @@ class NavigationController:
         if section == "Addons":
             return self.addon_rows
         if section == "Settings":
-            return [self.settings_hub.categories, *self.settings_hub.rows.values()]
+            hub = self.settings_hub
+            return [hub.categories, hub.rows.get(hub.stack.get_visible_child_name(), [])]
         if section == "Details" and self.details is not None:
             return self.details.focus_rows()
         if section == "Person" and self.person is not None:
@@ -55,7 +56,7 @@ class NavigationController:
         focus = self.page_focus()
         if focus in self.rail.buttons.values() and (section != "Home" or section in self.last_focus):
             return
-        if not any(focus in row for row in self.focus_rows(section)):
+        if not any(focus in row and focus.is_sensitive() for row in self.focus_rows(section)):
             self.restore_focus()
 
     def push_page(self, page: Adw.NavigationPage, *, replacing: tuple[str, ...]) -> None:
@@ -93,15 +94,18 @@ class NavigationController:
 
     def restore_focus(self) -> None:
         name = self.section()
-        rows = self.focus_rows(name)
         previous = self.last_focus.get(name)
         if name == "Playback" and self.playback is not None:
             self.playback.grab_focus()
-        elif any(previous in row for row in rows):
-            previous.grab_focus()
-        elif rows:
-            rows[0][0].grab_focus()
-        elif self.rail.get_visible():
+            return
+        candidates = [widget for row in self.focus_rows(name) for widget in row
+                      if widget.get_visible() and widget.is_sensitive()]
+        if previous in candidates and previous.grab_focus():
+            return
+        for widget in candidates:
+            if widget is not previous and widget.grab_focus():
+                return
+        if self.rail.get_visible():
             self.rail_button(name).grab_focus()
 
     def on_page(self, *_args: object) -> None:

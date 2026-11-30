@@ -36,7 +36,7 @@ Open **xCinemaLab** from the application launcher or run `xcinemalab`. For an up
 The embedded player targets SDR and tone-maps HDR sources. **Playback info** shows the
 source transfer function, active decoder, audio format sent to the audio API and timing
 counters that libmpv reports. These readings cannot verify HDMI HDR or a receiver's format.
-Check the TV and receiver during the [physical HTPC tests](docs/TESTING.md).
+Check the TV and receiver during the [physical HTPC tests](docs/TESTING.md#physical-htpc-release-checklist).
 
 ## Remote controls
 
@@ -63,4 +63,6 @@ DNF removes the launcher, icon, and application files. User files remain in thes
 | Artwork | `${XDG_CACHE_HOME:-$HOME/.cache}/xcinemalab/images/` |
 | Logs | `${XDG_STATE_HOME:-$HOME/.local/state}/xcinemalab/` |
 
-See the [Fedora package verification and full HTPC checklist](docs/TESTING.md).
+See the [Fedora package verification and full HTPC checklist](docs/TESTING.md#physical-htpc-release-checklist).
+GitHub Actions builds, tests and publishes the Fedora RPM when the project owner pushes
+a release tag. The install URL above follows the latest published release.

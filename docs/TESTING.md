@@ -1,3 +1,75 @@
+# xCinemaLab testing
+
+## Physical HTPC release checklist
+
+Run on the intended Intel i3 with Fedora KDE and the HDMI display and remote that will be used.
+Record the RPM version, Fedora/Plasma versions, Wayland or X11, TV/receiver models, audio device,
+display modes, and pass/fail results. Use a disposable profile for restore and sign-out checks.
+The GitHub Actions Tests workflow runs pytest, Ruff, builds the RPM and tests it in a clean
+Fedora container. That workflow provides automated coverage. Record the physical results here
+after installing the candidate RPM published by the owner.
+
+### Install, startup and navigation
+
+- [ ] Check a fresh install and an upgrade from the previous RPM. Launch from Plasma's app list.
+  Confirm the About version and existing profiles, addons, settings and progress.
+- [ ] Try a USB or Bluetooth remote and HDMI-CEC if available. Verify short and held OK,
+  D-pad repeat, Back from every page and popup, Home's top/exit behavior, and focus returning
+  after dismissing a menu or stream picker. Try 1080p and the TV's native scaling.
+- [ ] Switch Nuvio/Cinema themes, OLED black, reduce motion and the focus gradient. Check
+  Settings panes, cards, details and overlays at TV viewing distance. Wake Ambient with a
+  single button and check that focus returns to the same item.
+- [ ] Open Settings on a fresh profile, retry a failed Home rows load, reorder a row, leave
+  and return. Restart and verify the saved order and switch values. Exercise a second
+  profile with a different theme, avatar, PIN, restrictions, settings and play history.
+- [ ] Cancel PIN verification and phone setup, including during a profile switch. Repeat
+  phone setup on the same trusted Wi-Fi and confirm a single accepted submission on the TV.
+  Verify diagnostics redact values and backup/restore works with a disposable database.
+
+### Catalogs, profiles and integrations
+
+- [ ] With Cinemeta alone, browse rows, Details, seasons and episodes. Verify the empty
+  stream state. Install a known-working Stremio stream addon, disable and reorder it, and
+  check navigation, catalog pagination, stream matching and load/retry with the network down.
+- [ ] Exercise Search history and clearing, all local filters, Discover provider genre/sort,
+  Load more and exit/re-entry focus. Confirm saved filters and the distinction between
+  provider filters and filters applied to fetched results.
+- [ ] Save a title, mark it watched, add it to Favorites and a named collection, change sort,
+  then reopen Library and verify the same title is focused when the order changes. Rename
+  and delete a collection and verify the underlying Library entries and progress.
+- [ ] In a restricted profile, verify unrated and blocked titles stay unavailable through
+  rows, search, Details and playback. Try all avatar options and confirm custom art
+  persists after restart and remains associated with the correct profile.
+- [ ] When credentials are available, check MDBList ratings against the source, artwork
+  provider ordering and language, and fallback with the keys removed. Check Trakt custom
+  rows including a large list, Trakt and Simkl sign-in, watchlist/history/resume, an offline
+  change followed by retry, duplicate suppression and sign-out.
+- [ ] Play local files with Kodi-style metadata from a mounted SMB or NFS directory.
+  Disconnect the mount and Jellyfin server separately and exercise recovery. On Jellyfin,
+  verify direct play, direct stream and a compatible transcode, track changes and resume
+  on another client. Repeat with HTTPS if the server provides it.
+
+### Playback, HDMI and endurance
+
+- [ ] Verify manual and automatic stream selection, a broken-stream fallback, seeking,
+  resume after Back, in-player switching, intro and credits skipping, episode autoplay,
+  timeout prompts and final focus when leaving the player.
+- [ ] Check embedded, downloaded and local subtitles, secondary audio, language priority
+  and subtitle style. Check hardware Auto and Off on H.264/HEVC content, recovery with
+  software decoding, and dropped-frame counters after extended playback.
+- [ ] Test 23.976, 24, 25 and 30 fps sources with refresh matching on Wayland and X11 where
+  available. Observe the TV mode while playing and check restoration after stop, error,
+  stream changes and application exit. Check that the display stays awake during video.
+- [ ] Confirm TV-speaker stereo downmix, multichannel PCM, audio-device switching, and
+  passthrough for Dolby Digital, Dolby Digital Plus, TrueHD, DTS and DTS-HD where equipment
+  supports them. Record the receiver's own format readout. Check HDR-to-SDR playback and
+  skin tones on an SDR display. Player diagnostics report source and renderer information.
+- [ ] Time a cold launch, scroll artwork rapidly, switch profiles repeatedly, and run a
+  long playback session. Note CPU, RSS, GPU video-decode activity, cache size and frame drops.
+  Check exit leaves the previous display mode and no lingering process.
+
+## Historical regression checks
+
 # xCinemaLab 1.10.0 Settings, Addons and motion
 
 - [ ] Settings: categories on the left in rounded items with icons and ›, grouped by lines.

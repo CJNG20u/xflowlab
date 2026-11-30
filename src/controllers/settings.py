@@ -173,8 +173,13 @@ class SettingsController:
             names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))
             return names, RowLayout.load(profile.get_setting(SETTING)), list_error, retry_lists
 
+        def failed(error: str) -> None:
+            retry = self.button("Retry", lambda: self.load_home_rows(selected))
+            self.build_page("Home rows", [retry], vertical=True, note=error)
+            retry.grab_focus()
+
         self.submit_browse(profile, lambda: self.section() == "Home rows", read,
-                           lambda result: self.render_home_rows(result, selected), self.notify)
+                           lambda result: self.render_home_rows(result, selected), failed)
 
     def render_home_rows(self, result: tuple[list[tuple[str, str]], RowLayout, str, bool] | None,
                          selected: str = "") -> None:
@@ -189,7 +194,7 @@ class SettingsController:
         focus = None
         for key in order:
             state = "Shown" if layout.visible(key) else "Hidden"
-            button = self.button(f"{labels[key]} · {state}", lambda: None)
+            button = Gtk.Button(label=f"{labels[key]} · {state}")
             button.connect("clicked", self.home_row_actions, key, order, layout)
             buttons.append(button)
             if key == selected:

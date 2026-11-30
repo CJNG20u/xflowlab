@@ -1,7 +1,7 @@
 # xCinemaLab roadmap
 
-Audit of the repository against the 17-milestone feature plan (29 Nov 2026), kept current so any session can resume. Update the status column in the same
-commit as the code.
+Status of the native Fedora app through the M49 production-readiness pass. The feature tables
+track implementation and physical verification separately.
 
 Status: **Done** = implemented and tested · **Partial** = some of it exists · **Missing** ·
 **HW** = implemented, needs a check on the real HTPC/TV/receiver · **Blocked** = needs a
@@ -14,17 +14,19 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M47 are on main through 1.45.0 with Fedora CI. M47 adds batched profile startup reads,
-  lazy Settings, shared artwork downloads and a recent-progress index.
-- M48 (1.46.0) hardens phone session authorization and profile binding, resource redirects,
-  subtitle downloads and diagnostic exports. Cancelled PIN prompts discard delayed results.
-- Tests: `tests/test_phone_setup.py`, `tests/test_http_client.py`,
-  `tests/test_external_subtitles.py`, `tests/test_diagnostics.py`, `tests/test_navigation.py`.
-- Phone setup needs a trusted LAN. Local HTTPS would require trusted certificates or pairing;
-  using the remote is the option for entering credentials without transmitting them over HTTP.
-  Fedora CI for M48 and physical HTPC checks are pending.
-- Next: M49 production readiness, including the end-to-end physical checklist. Project licensing
-  is the owner's decision. Genuine HDR output remains unverified through GTK4/libmpv.
+- M49 (1.47.0) completes the continuation. Home row settings recover from failed reads;
+  Library applies filters after loading and keeps the same title focused when it reorders.
+  The remote GTK test exercises a Home row retry and a cancelled PIN verification.
+- M37–M48 delivered Trakt lists, MDBList, artwork, collections, Browse/Search, illustrated
+  avatars, Jellyfin/local media, tracking, controllers, home theater, performance and security.
+- Relevant entry points are `src/window.py`, `src/controllers/`, `src/views/` and
+  `tests/test_navigation.py`. The complete physical verification checklist is in
+  [Testing](TESTING.md#physical-htpc-release-checklist).
+- Still open: physical Intel i3 playback, controller and HDMI checks, live optional provider
+  accounts, secure transport for the local phone setup, and the owner's license selection.
+  TVDB remains deferred. GTK4/libmpv uses an SDR render target with HDR-to-SDR tone mapping.
+- Next: verify the Fedora CI result for main and the release tag, then use the owner-only tag
+  workflow. Run the physical checklist on the installed RPM and record actual device results.
 
 ## Milestone order and dependencies
 
@@ -34,19 +36,19 @@ Release tags are created by the owner only.
 | 2 | Advanced playback experience | **Done (1.13.0)** — HW check pending | 1 |
 | 3 | Intro/recap/outro skipping | **Done (1.14.0)** — HW check pending | 2 |
 | 4 | External subtitles | **Done (1.15.0)** — HW check pending | 2 |
-| 5 | Rich metadata and artwork | Partial (1.25.0) | User-supplied keys |
-| 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
-| 7 | Tracking and sync | Partial (1.32.0) — Simkl done (own client ID) | — |
+| 5 | Rich metadata and artwork | **Done (M39, 1.37.0)** — TVDB deferred | Optional provider keys |
+| 6 | Home, Discover, Library expansion | **Done (M41, 1.39.0)** | Optional Trakt for extra rows |
+| 7 | Tracking and sync | **Done (M44, 1.42.0)** — provider limits and live checks | — |
 | 8 | Set up from phone | **Done (1.24.0)** — HW check pending | — |
-| 9 | Profiles and parental controls | Partial (1.23.0) | 5 (more ratings) |
+| 9 | Profiles and parental controls | **Done (M42, 1.40.0)** | Optional metadata improves certification coverage |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
 | 12 | Jellyfin and local media | **Done (1.27.0)** — HW check pending | — |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
-| 14 | Settings organization | Partial (grows with each milestone) | all |
+| 14 | Settings organization | **Done** | all |
 | 15 | Ambient mode / OLED protection | **Done (1.22.0)** — HW check pending | — |
 | 16 | Updates, security, reliability | **Done (1.19.0)** — license Blocked | — |
-| 17 | Architecture refactoring | Partial | ongoing |
+| 17 | Architecture refactoring | **Done (M45, 1.43.0)** | — |
 
 ## 1 — Intelligent stream selection — Done (1.12.0)
 
@@ -137,7 +139,7 @@ Code: `src/external_subtitles.py` (parse, rank, local files, cache, prefs), `add
 | Download cache | Done | ~/.cache/xcinemalab/subtitles, 200 MB, 5 MB per file |
 | Failure handling | Done | Note on screen; playback continues |
 
-## 5 — Rich metadata and artwork — Partial (1.25.0)
+## 5 — Rich metadata and artwork — Done (M39, 1.37.0)
 
 Code: `src/metadata.py` (`TmdbClient.enrich`, `extract`, `merge`), `window.enrich_details`,
 Settings → Content & Discovery → Metadata, phone setup field. Tests: `tests/test_metadata.py`.
@@ -150,14 +152,15 @@ Settings → Content & Discovery → Metadata, phone setup field. Tests: `tests/
 | IMDb + TMDB ratings | Done | |
 | Content classification | Done | US certification / content rating; feeds parental controls |
 | Runtime, release, cast, directors, companies, collection | Done | |
-| Artwork priority | Done | Addon first / TMDB first |
+| Artwork priority | Done | Addon, TMDB or Fanart.tv first, plus artwork language |
 | Trailers | Done (1.28.0) | Details "Trailer" button: addon `trailerStreams`/`trailers`, else TMDB; plays via yt-dlp, saves no progress |
 | Actor pages, related/similar | Done (1.33.0) | Details → Cast row (Trakt people) opens an actor page of films/series; "More like this" (Trakt related) |
 | Upcoming episodes | see Milestone 6 calendar | |
-| MDBList, Fanart.tv, TVDB | Missing | Need their own keys; add with the same pattern |
+| MDBList, Fanart.tv | Done | Optional user keys; cached ratings and language-aware artwork |
+| TVDB | Deferred | Basic metadata and artwork are available from existing providers |
 | No paid subscription needed | Done | Everything works without keys |
 
-## 6 — Home, Discover, Library — Partial (1.20.0)
+## 6 — Home, Discover, Library — Done (M41, 1.39.0)
 
 Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recent`),
 `home_rows.OPT_IN`, Details "Watched…", Discover `discover_view`. Tests:
@@ -179,23 +182,23 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Remove from Continue Watching | Done | Poster long-press |
 | Mark season / series watched or unwatched | Done | Details → Watched…; unwatched is local only |
 | Upcoming episode calendar | Done (1.34.0) | Opt-in "Upcoming Episodes" row: next 14 days for series you watch, labelled Today/Tomorrow/Wed 3 Dec |
-| Discover genre, catalog, type, paging, remembered filters, focus | Done | M41 candidate adds remembered local year, IMDb and genre filters and addon-declared sort |
+| Discover genre, catalog, type, paging, remembered filters, focus | Done | Remembered local year, IMDb and genre filters and addon-declared sort |
 
-## 7 — Tracking and sync — Partial (1.21.0)
+## 7 — Tracking and sync — Done (M44, 1.42.0)
 
 Code: `src/sync_queue.py`, `TraktClient.flush` / `push_watched(remove=)`,
 `TraktSettings.record`/`mark`, Settings → Tracking. Tests: `tests/test_sync_queue.py`.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Two-way history, playback progress, watchlist, timestamps | Done (existing) | Newest timestamp wins |
+| History, playback progress, watchlist, timestamps | Done | Newest history/progress wins where supplied; provider watchlists are imported |
 | Watched season/episode sync | Done | Bulk marks push per episode; unwatched removes from history |
 | Offline queue + retry | Done | `trakt_queue`, newest change per item, 10 attempts |
 | Sync now + last status + clear errors | Done | `trakt_status`; refresh failures say to sign in again |
 | Trakt recommendations rows | Done (1.31.0) | Opt-in Home rows from `/recommendations/movies|shows` (sign-in), 6 h cache |
-| Trakt custom lists | Missing | `/users/me/lists` |
+| Trakt custom lists | Done (M37, 1.35.0) | Authenticated custom lists and items, optional Home rows |
 | Simkl | Done (1.32.0) | Bring your own free client ID (per profile, phone page); device sign-in, history pull gated by `/sync/activities`, watched marks pushed |
-| Duplicate history across providers | N/A | Only Trakt exists |
+| Duplicate history prevention | Done | Provider-specific delivery queues; imported changes stay out of outgoing queues |
 
 ## 8 — Set up from phone — Done (1.24.0)
 
@@ -215,7 +218,7 @@ Code: `src/phone_setup.py` (stdlib `http.server`), `window.start_phone_setup` /
 | Transport limitation communicated | Done | "Plain HTTP… network you trust" |
 | Configurable from phone | Done (1.26.0) | Addons, languages, resolution, TMDB key, media folders, Jellyfin sign-in |
 
-## 9 — Profiles and parental controls — Partial (1.23.0)
+## 9 — Profiles and parental controls — Done (M42, 1.40.0)
 
 Code: `src/parental.py`, `views/tv.pin_pad`, `window.switch_profile/ask_pin/activate_profile`,
 filters in `views/home.py`, `search.py`, `discover.py`; gates in Details and
@@ -230,7 +233,7 @@ filters in `views/home.py`, `search.py`, `discover.py`; gates in Details and
 | Administrator-protected settings | Done | "Protect Settings" asks the PIN for Settings and Addons |
 | Startup: ask or open last profile | Done | `startup.json` next to the database |
 | Per-profile addons, playback, subtitles, Home, history, tracking | Done (existing) | Everything is stored per profile |
-| Profile avatars and colors | Partial (1.30.0) | Per-profile avatar color (8 colours, profile menu → Color); picture avatars not done |
+| Profile avatars and colors | Done | Per-profile colors, four illustrated avatars and local picture import |
 
 ## 10 — Linux home-theater — Done (1.18.0), needs hardware verification
 
@@ -291,10 +294,10 @@ subtitles and local progress.
 | Persistent metadata cache + invalidation | Done | `~/.cache/xcinemalab/meta`, 6 h, newest 2000, Advanced → Clear metadata cache; Retry refreshes |
 | Secure handling of authentication URLs | Done | `display_url` on screen, host-only logs |
 
-## 14 — Settings organization — Partial
+## 14 — Settings organization — Done
 
 Current categories: Profiles | Content & Discovery, Appearance | Playback, Tracking | Advanced,
-About. Add Integrations only when a provider (5, 8) exists. Every new setting goes in through
+About. Provider configuration is in Content & Discovery and Tracking. Every new setting goes in through
 `SettingGroup`/`SettingRow` (no empty pages).
 
 ## 15 — Ambient mode — Done (1.22.0)
@@ -311,7 +314,7 @@ first lines of `handle_action`. Tests: `tests/test_ambient.py`, navigation test.
 | Off during playback | Done | Also never over an open dialog |
 | Low CPU/GPU | Done | Two slow timers, no animation besides the crossfade |
 
-## 16 — Updates, security, reliability — Done (1.19.0), license Blocked
+## 16 — Updates, security, reliability — Done (M48, 1.46.0), license Blocked
 
 | Feature | Status | Notes |
 |---|---|---|
@@ -327,20 +330,8 @@ first lines of `handle_action`. Tests: `tests/test_ambient.py`, navigation test.
 | Crash recovery | Done | `sys.excepthook`/`threading.excepthook` log sanitized tracebacks |
 | Licensing review | **Blocked** | Components listed in About; project license is the owner's decision |
 
-## 17 — Architecture — Partial
+## 17 — Architecture — Done (M45, 1.43.0)
 
-1.27.1: `window.py` went from ~3,500 to ~1,800 lines; Settings and the Addons page moved
-verbatim into mixins (`src/controllers/settings.py`, `src/controllers/addons.py`) that
-`CinemaWindow` inherits. Remaining candidate: playback start/stop → `controllers/playback.py`.
-Earlier notes: `window.py` was ~2,100 lines. New logic goes into pure modules (`stream_selector.py`,
-`home_rows.py`, `subtitles.py`, `playback_logic.py`) and small view controllers
-(`views/auto_pick.py`, `views/tv.py`, `views/settings_hub.py`). Next extraction candidates:
-Settings panes (`render_settings`, `smart_playback_groups`) → `controllers/settings.py`;
-playback start/stop → `controllers/playback.py`; addons page → `views/addons_page.py`.
-
-## Resume here
-
-Done this run (1.26.0–1.31.0): Jellyfin + local media and playback reporting (12), Settings/Addons
-split into controllers (17), trailers (5), Up Next (6), profile colours (9), Trakt trending and
-recommendations rows (6/7). Next candidates: Trakt custom lists, upcoming-episodes calendar,
-actor pages, picture avatars, `controllers/playback.py`. Blocked: licence.
+The window owns profile/service lifetimes and shared widgets. `src/controllers/` includes
+Settings, Addons, playback, navigation and Library controllers. Domain policy stays in small
+modules such as `stream_selector.py`, `home_rows.py`, `subtitles.py` and `playback_logic.py`.

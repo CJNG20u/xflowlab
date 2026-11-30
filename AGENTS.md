@@ -397,4 +397,5 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   secrets on purpose. Data files are 0600.
 - Run `pytest` before committing. Commit and push straight to `main`; messages start with `M<n>:`.
 - Bump `Version:` in the spec and `pyproject.toml` together at the end of each milestone and add
-  what to test on the HTPC to `docs/TESTING.md`.
+  what to test on the HTPC to `docs/TESTING.md`. Keep the physical release checklist and
+  `docs/ROADMAP.md` Resume Here section current. The owner pushes release tags.
