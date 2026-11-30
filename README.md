@@ -28,6 +28,13 @@ Open **xCinemaLab** from the application launcher or run `xcinemalab`. For an up
 - **Profiles** keep their own settings and history. In **Settings → Profiles → Manage profiles**, choose **Avatar…** and pick an illustration, import a local photo, or keep your colored initial. Pictures are resized and stored with the profile database.
 - **Settings** is a floating panel with categories on the left (Profiles, Content & Discovery, Appearance, Playback, Tracking, Advanced, About) and their settings on the right: addons and Home rows; themes (Nuvio by default), custom accent, gradient focus outline, OLED black and reduce motion; languages, autoplay, hardware decoding, subtitle size and style with a live preview, Smart Playback; Trakt; backup, restore and the artwork cache. In a build configured for Trakt, sign in with the device code or QR code to sync progress, watched history and watchlist. **Simkl** works with your own free Simkl app: create one at simkl.com (Settings → Developer, type "TV, devices & command line"), enter its client ID in Settings → Tracking or from your phone, then sign in with the QR code. The Tracking pane shows sync status and pending history changes. Simkl can also import Plan to Watch titles and pause positions when runtime is known.
 
+## Home theater
+
+The embedded player targets SDR and tone-maps HDR sources. **Playback info** shows the
+source transfer function, active decoder, audio format sent to the audio API and timing
+counters that libmpv reports. These readings cannot verify HDMI HDR or a receiver's format.
+Check the TV and receiver during the [physical HTPC tests](docs/TESTING.md).
+
 ## Remote controls
 
 | Control | Browsing | Playing |

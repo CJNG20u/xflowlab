@@ -24,7 +24,17 @@ def test_playback_lines_report_only_known_values():
     assert rows["Position"] == "1:01 / 2:00:00"
     empty = dict(playback_lines({}))
     assert empty["Video"] == "Unknown" and empty["HDR (source)"] == "Unknown"
-    assert empty["Hardware decoder"] == "Software" and empty["Audio output"] == "Unknown"
+    assert empty["Hardware decoder"] == "Unknown" and empty["Audio output"] == "Unknown"
+    observed = dict(playback_lines({"hwdec": "no", "audio_out": "pipewire",
+                                   "audio_device": "auto", "audio_output_format": "spdif-ac3",
+                                   "audio_output_channels": "stereo", "audio_channels": 6,
+                                   "renderer_transfer": "srgb", "renderer_primaries": "bt.709"}))
+    assert observed["Hardware decoder"] == "Software"
+    assert observed["Audio output"] == "pipewire"
+    assert observed["Requested audio device"] == "auto"
+    assert observed["Audio output format"] == "spdif-ac3"
+    assert observed["Output audio channels"] == "stereo"
+    assert observed["Renderer target"] == "SDR sRGB"
     assert hdr_format({"gamma": "bt.1886"}) == "SDR"
 
 

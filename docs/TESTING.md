@@ -300,6 +300,28 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.44.0 — Home theater verification
+
+- [ ] On KDE Wayland with an HDMI television and a second monitor, play a 23.976 fps file
+  on the TV. Confirm the TV changes and the other monitor stays put. Press Back during
+  the mode switch and again after a successful switch. Verify the original mode returns.
+  Repeat on a real X11 session if available.
+- [ ] Play H.264 and HEVC with VA-API selected and compare with Software. Check diagnostics
+  when a source exceeds hardware support. Watch dropped/mistimed frames and A/V offset.
+- [ ] Verify AC-3, E-AC-3, TrueHD, DTS and DTS-HD separately on the receiver. Compare
+  decoded channels and output format. Stereo and normalization should use decoded PCM.
+- [ ] Play an HDR10 and HLG source. Check the source and SDR renderer readings, brightness,
+  subtitles, and absence of false display capability claims. Check sleep inhibition
+  during playback and its release afterward.
+
+**Renderer limitation.** GTK composites xCinemaLab's libmpv OpenGL render target. The app
+renders SDR sRGB even when the desktop reports HDR support. A future HDR path would need
+color-state-aware buffer presentation through GTK/GDK and verification on KDE and the TV.
+An audio API bitstream report also does not establish what the HDMI receiver decoded.
+Sources for this audit are the [mpv option and property reference](https://mpv.io/manual/stable/),
+[libmpv render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h), and
+[GDK texture color-state API](https://docs.gtk.org/gdk4/class.GLTextureBuilder.html).
+
 ### 1.43.0 — Playback, navigation and Library controller regression
 
 - [ ] Open a movie and a series from Home, Search, Discover and a Library list. Enter Streams

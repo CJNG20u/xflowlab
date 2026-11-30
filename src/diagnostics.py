@@ -68,6 +68,10 @@ def playback_lines(info: Mapping[str, Any], provider: str = "") -> list[tuple[st
     dropped = [value for value in (info.get("dropped"), info.get("decoder_dropped"))
                if isinstance(value, int)]
     position, duration = info.get("position"), info.get("duration")
+    avsync = _number(info.get("avsync"))
+    output_format = info.get("audio_output_format")
+    renderer = ("SDR sRGB" if info.get("renderer_transfer") == "srgb"
+                and info.get("renderer_primaries") == "bt.709" else "Unknown")
     return [
         ("Video", f"{width}×{height}" if width and height else "Unknown"),
         ("Video codec", text(info.get("video_format") or info.get("video_codec"))),
@@ -75,13 +79,18 @@ def playback_lines(info: Mapping[str, Any], provider: str = "") -> list[tuple[st
         ("Display refresh", f"{display:.3f} Hz" if display else "Unknown"),
         ("Video bitrate", kbps(info.get("video_bitrate"))),
         ("HDR (source)", hdr_format(info)),
-        ("Hardware decoder", text(info.get("hwdec")) if info.get("hwdec") not in ("no", None)
-         else "Software"),
+        ("Renderer target", renderer),
+        ("Hardware decoder", "Software" if info.get("hwdec") == "no" else text(info.get("hwdec"))),
         ("Dropped frames", str(sum(dropped)) if dropped else "Unknown"),
+        ("Mistimed frames", text(info.get("mistimed"))),
+        ("Audio/video offset", f"{avsync * 1000:+.0f} ms" if avsync is not None else "Unknown"),
         ("Audio codec", text(info.get("audio_codec"))),
-        ("Audio channels", text(info.get("audio_channels"))),
+        ("Decoded audio channels", text(info.get("audio_channels"))),
+        ("Output audio channels", text(info.get("audio_output_channels"))),
         ("Audio bitrate", kbps(info.get("audio_bitrate"))),
-        ("Audio output", text(info.get("audio_device") or info.get("audio_out"))),
+        ("Audio output", text(info.get("audio_out"))),
+        ("Audio output format", text(output_format)),
+        ("Requested audio device", text(info.get("audio_device"))),
         ("Buffer", (f"{cache:.0f} s" if cache is not None else "Unknown")
          + (f" · {cache_bytes / 1024 ** 2:.0f} MB" if cache_bytes else "")),
         ("Speed", f"{_number(info.get('speed')) or 1:g}×"),

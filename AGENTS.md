@@ -307,9 +307,10 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   language; downloads cached in ~/.cache/xcinemalab/subtitles; second line via `secondary-sid`.
 - Home theater (`src/av_settings.py`, setting `av`; hardware decoding keeps key `hwdec`
   auto/vaapi/off): options applied before each file via `Player.play(options=…)`. Refresh-rate
-  matching (`display.FrameRateMatcher`) runs on the browse pool after the first frame and is
-  restored in `stop_playback`. Passthrough only for formats the user ticks. Never claim HDR
-  output.
+  matching (`display.FrameRateMatcher`) targets the playback monitor and shares one serial
+  worker with mode restoration. Verify display tool results before reporting a matched rate.
+  Stereo and normalization use decoded audio. The GLArea renderer targets SDR sRGB. Report
+  the source and the audio API format separately; HDMI output requires physical verification.
 - HUD → Options → Show playback info: live rows from `diagnostics.playback_lines` (mpv values
   only; unknown stays "Unknown"; HDR is the source's transfer function, never a TV claim).
 - Series: at the end, offer "Next episode" with a countdown (setting, default on, 5–30 s). After

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from src.av_settings import (
     AVPrefs, cycle, hwdec_mode, mpv_options, passthrough_label,
 )
@@ -23,12 +25,17 @@ def test_load_validate_and_toggle():
     assert prefs.passthrough == ("ac3", "truehd")  # known codes, canonical order
     assert AVPrefs.load(prefs.dump()) == prefs
     options = mpv_options(prefs)
-    assert options["audio-spdif"] == "ac3,truehd" and options["audio-channels"] == "5.1"
+    assert options["audio-spdif"] == "" and options["audio-channels"] == "5.1"
+    surround = replace(prefs, normalize=False)
+    assert mpv_options(surround)["audio-spdif"] == "ac3,truehd"
+    stereo = replace(surround, channels="Stereo")
+    assert mpv_options(stereo)["audio-spdif"] == "" and mpv_options(stereo)["audio-channels"] == "stereo"
     assert options["af"].startswith("lavfi=[dynaudnorm") and options["volume-max"] == "150"
     assert options["audio-device"] == "pulse/hdmi"
     assert abs(float(options["video-zoom"]) - 0.1375) < 0.001
     assert prefs.toggled_passthrough("ac3").passthrough == ("truehd",)
-    assert passthrough_label(prefs) == "Dolby Digital, Dolby TrueHD"
+    assert passthrough_label(surround) == "Dolby Digital, Dolby TrueHD"
+    assert passthrough_label(prefs).startswith("Off")
     assert passthrough_label(AVPrefs()).startswith("Off")
     assert cycle(("a", "b"), "b") == "a" and cycle(("a", "b"), "x") == "a"
 

@@ -41,99 +41,129 @@ def pick_rate(fps: float, available: list[float], tol: float = 0.06) -> float | 
     return None
 
 
+def rate_label(rate: float) -> str:
+    return f"{rate:.3f}".rstrip("0").rstrip(".") + " Hz"
+
+
 class _KScreen:
     tool = "kscreen-doctor"
 
     def __init__(self) -> None:
-        self.original: tuple[str, str] | None = None   # (output name, mode id)
+        self.original: tuple[str, str] | None = None  # output name, mode id
 
     def _outputs(self) -> list[dict[str, Any]]:
-        out = subprocess.run([self.tool, "-j"], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run([self.tool, "-j"], capture_output=True, text=True,
+                             timeout=10, check=True).stdout
         data = json.loads(out[out.index("{"):]) if "{" in out else {}
-        return [o for o in data.get("outputs", []) if o.get("enabled") and o.get("connected", True)]
+        return [item for item in data.get("outputs", []) if isinstance(item, dict)
+                and item.get("enabled") and item.get("connected", True)]
 
-    def switch(self, fps: float) -> str | None:
-        outs = self._outputs()
-        if not outs:
+    def _output(self, connector: str) -> dict[str, Any]:
+        outputs = self._outputs()
+        if connector:
+            return next((item for item in outputs if item.get("name") == connector), {})
+        return next((item for item in outputs if item.get("priority") == 1),
+                    outputs[0] if outputs else {})
+
+    def _set(self, output: str, mode: str) -> None:
+        subprocess.run([self.tool, f"output.{output}.mode.{mode}"], capture_output=True,
+                       timeout=15, check=True)
+
+    def switch(self, fps: float, connector: str = "") -> str | None:
+        output = self._output(connector)
+        modes = output.get("modes", [])
+        current = next((mode for mode in modes if str(mode.get("id")) ==
+                        str(output.get("currentModeId"))), None)
+        if current is None:
             return None
-        o = next((o for o in outs if o.get("priority") == 1), outs[0])
-        modes = o.get("modes", [])
-        cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
-        if cur is None:
+        same_size = [mode for mode in modes if mode.get("size") == current.get("size")]
+        rates = [float(mode.get("refreshRate") or 0) for mode in same_size]
+        rate = pick_rate(fps, rates)
+        if rate is None:
             return None
-        size = cur.get("size")
-        same = [m for m in modes if m.get("size") == size]
-        hz = pick_rate(fps, [float(m.get("refreshRate", 0)) for m in same])
-        if hz is None:
-            return None
-        mode = min(same, key=lambda m: abs(float(m.get("refreshRate", 0)) - hz))
-        if str(mode.get("id")) == str(cur.get("id")):
-            return f"{hz:.3g} Hz"
+        mode = str(same_size[rates.index(rate)]["id"])
+        if mode == str(current["id"]):
+            return rate_label(rate)
+        connector = str(output["name"])
         if self.original is None:
-            self.original = (o["name"], str(cur["id"]))
-        subprocess.run([self.tool, f'output.{o["name"]}.mode.{mode["id"]}'], capture_output=True, timeout=15)
-        return f"{float(mode.get('refreshRate', hz)):.3g} Hz"
+            self.original = connector, str(current["id"])
+        self._set(connector, mode)
+        return rate_label(rate) if str(self._output(connector).get("currentModeId")) == mode else None
 
     def restore(self) -> None:
         if self.original:
-            name, mode = self.original
-            subprocess.run([self.tool, f"output.{name}.mode.{mode}"], capture_output=True, timeout=15)
+            connector, mode = self.original
+            self._set(connector, mode)
+            if str(self._output(connector).get("currentModeId")) != mode:
+                raise ValueError("KScreen did not restore the original mode")
             self.original = None
 
 
 class _XRandr:
     tool = "xrandr"
-    _MODE = re.compile(r"^\s+(\d+x\d+)\S*\s+(.*)$")
+    _MODE = re.compile(r"^\s+(\d+x\d+\S*)\s+(.*)$")
 
     def __init__(self) -> None:
-        self.original: tuple[str, str, str] | None = None   # (output, size, rate)
+        self.original: tuple[str, str, str] | None = None  # output, mode name, rate
 
-    def switch(self, fps: float) -> str | None:
-        out = subprocess.run([self.tool, "--current"], capture_output=True, text=True, timeout=10).stdout
-        output = None
-        for line in out.splitlines():
-            if " connected" in line:
-                output = line.split()[0] if (" primary" in line or output is None) else output
-        if output is None:
+    def _state(self, connector: str) -> tuple[str, str, str, list[float]] | None:
+        out = subprocess.run([self.tool, "--current"], capture_output=True, text=True,
+                             timeout=10, check=True).stdout
+        connected = [line for line in out.splitlines() if " connected" in line]
+        if connector:
+            heading = next((line for line in connected if line.split()[0] == connector), "")
+        else:
+            heading = next((line for line in connected if " primary" in line),
+                           connected[0] if connected else "")
+        if not heading:
             return None
-        block, inside = [], False
-        for line in out.splitlines():
-            if line.startswith(output + " "):
-                inside = True
+        name = heading.split()[0]
+        current_mode, current_rate, rates = "", "", {}
+        for line in out.split(heading, 1)[1].lstrip("\n").splitlines():
+            if not line.startswith(" "):
+                break
+            match = self._MODE.match(line)
+            if match is None:
                 continue
-            if inside:
-                if not line.startswith(" "):
-                    break
-                block.append(line)
-        cur_size, cur_rate, rates = None, None, {}
-        for line in block:
-            m = self._MODE.match(line)
-            if not m:
-                continue
-            size = m.group(1)
-            for tok in m.group(2).split():
-                rate = re.match(r"([\d.]+)", tok)
-                if not rate:
-                    continue
-                rates.setdefault(size, []).append(float(rate.group(1)))
-                if "*" in tok:
-                    cur_size, cur_rate = size, rate.group(1)
-        if cur_size is None:
+            mode, values = match.groups()
+            for token in values.split():
+                rate = re.match(r"([0-9]+(?:\.[0-9]+)?)", token)
+                if rate:
+                    rates.setdefault(mode, []).append(float(rate[0]))
+                    if "*" in token:
+                        current_mode, current_rate = mode, rate[0]
+        if not current_rate:
             return None
-        hz = pick_rate(fps, rates.get(cur_size, []))
-        if hz is None:
+        return name, current_mode, current_rate, rates.get(current_mode, [])
+
+    def _set(self, output: str, mode: str, rate: str) -> None:
+        subprocess.run([self.tool, "--output", output, "--mode", mode, "--rate", rate],
+                       capture_output=True, timeout=15, check=True)
+
+    def switch(self, fps: float, connector: str = "") -> str | None:
+        state = self._state(connector)
+        if state is None:
             return None
+        name, mode, current, rates = state
+        rate = pick_rate(fps, rates)
+        if rate is None:
+            return None
+        if float(current) == rate:
+            return rate_label(rate)
         if self.original is None:
-            self.original = (output, cur_size, cur_rate)
-        subprocess.run([self.tool, "--output", output, "--mode", cur_size, "--rate", f"{hz:.3f}"],
-                       capture_output=True, timeout=15)
-        return f"{hz:.3g} Hz"
+            self.original = name, mode, current
+        self._set(name, mode, f"{rate:.3f}")
+        verified = self._state(name)
+        return (rate_label(rate) if verified and verified[1] == mode
+                and abs(float(verified[2]) - rate) < .02 else None)
 
     def restore(self) -> None:
         if self.original:
-            output, size, rate = self.original
-            subprocess.run([self.tool, "--output", output, "--mode", size, "--rate", rate],
-                           capture_output=True, timeout=15)
+            name, mode, rate = self.original
+            self._set(name, mode, rate)
+            verified = self._state(name)
+            if verified is None or verified[1] != mode or abs(float(verified[2]) - float(rate)) >= .02:
+                raise ValueError("xrandr did not restore the original mode")
             self.original = None
 
 
@@ -150,12 +180,12 @@ class FrameRateMatcher:
     def available(self) -> bool:
         return self.backend is not None
 
-    def match(self, fps: float | None) -> str | None:
+    def match(self, fps: float | None, connector: str = "") -> str | None:
         """Switch to a rate for ``fps``; returns a label like ``"50 Hz"`` or ``None``."""
         if not fps or self.backend is None:
             return None
         try:
-            return self.backend.switch(float(fps))
+            return self.backend.switch(float(fps), connector)
         except (OSError, ValueError, subprocess.SubprocessError, KeyError) as e:
             log.warning("AFR: could not switch refresh rate: %s", e)
             return None
@@ -187,5 +217,5 @@ class FrameRateMatcher:
             return
         try:
             self.backend.restore()
-        except (OSError, subprocess.SubprocessError) as e:
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.warning("AFR: could not restore refresh rate: %s", e)

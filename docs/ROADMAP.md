@@ -14,17 +14,18 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M44 implemented Trakt lists, ratings and artwork, local collections, search filtering,
-  avatars, Jellyfin playback negotiation, and safer tracking sync. Live verification remains
-  open for the provider and HTPC paths in `docs/TESTING.md`.
-- M45 candidate (1.43.0) extracts Playback, Navigation and Library responsibilities into
-  focused controllers while keeping CinemaWindow's entry points. The moved methods retain
-  their behavior and original tests, with an additional Details → Streams → Back focus check.
-- Relevant files: `src/window.py`, `src/controllers/playback.py`,
-  `src/controllers/navigation.py`, `src/controllers/library.py`, `tests/test_navigation.py`.
-- Pending: M45 Fedora CI and physical remote/playback checks. M46 Linux home theater is next.
-  M47–M49 remain queued: performance, security/reliability and production readiness.
-  The project license remains an owner decision.
+- M37–M45 implemented Trakt lists, metadata and artwork, local collections, browse filters,
+  avatars, Jellyfin playback, tracking hardening and controller extraction.
+- M46 candidate (1.44.0) verifies matched display modes before showing success and
+  serializes switching/restoration. It adds actual libmpv audio output and timing readings,
+  explicit SDR tone mapping and software decoder fallback. Stereo and normalization use
+  decoded audio even when passthrough formats are configured.
+- Relevant files: `src/display.py`, `src/av_settings.py`, `src/player.py`,
+  `src/controllers/playback.py`, `tests/test_display_modes.py` and `tests/test_diagnostics.py`.
+- Pending: M46 Fedora CI and physical HDMI/receiver, VA-API, sleep and refresh checks.
+  Genuine HDR output remains unverified and unavailable through the current GTK4 GLArea
+  presentation path. The project license is an owner decision.
+- Next: M47 performance. M48–M49 cover security/reliability and production readiness.
 
 ## Milestone order and dependencies
 

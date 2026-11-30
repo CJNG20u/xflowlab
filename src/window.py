@@ -207,7 +207,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.autoplay_chain = 0  # episodes started by the countdown in a row
         self.inhibit_cookie = 0
         self.afr = FrameRateMatcher()
-        self.afr_switched = False
+        self.display_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="display")
+        self.afr_requested = False
         self.update_release: updates.Release | None = None
         self.update_status = ""
         self.toast.set_child(stage)
@@ -1099,6 +1100,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         if self.search is not None:
             self.search.cancel()
         self.stop_playback()
+        self.display_worker.submit(self.afr.restore)
+        self.display_worker.shutdown(wait=False)
         self.trakt.close()
         if self.simkl_timer:
             GLib.source_remove(self.simkl_timer)

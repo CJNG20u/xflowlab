@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from math import ceil, isfinite
 from time import monotonic
 
-from gi.repository import GLib, Gtk
+from gi.repository import GLib, Gtk, Pango
 
 from ..db import Progress
 from ..playback_logic import Scrubber, format_time
@@ -794,9 +794,12 @@ class PlaybackView(Gtk.Overlay):
         for index, (name, value) in enumerate(rows):
             label = self.info_labels.get(name)
             if label is None:
+                row_count = (len(rows) + 1) // 2
+                column = (index // row_count) * 2
+                row = index % row_count
                 self.info.attach(Gtk.Label(label=name, xalign=0, css_classes=["secondary"]),
-                                 0, index, 1, 1)
-                label = Gtk.Label(xalign=0)
-                self.info.attach(label, 1, index, 1, 1)
+                                 column, row, 1, 1)
+                label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=26)
+                self.info.attach(label, column + 1, row, 1, 1)
                 self.info_labels[name] = label
             label.set_label(value)

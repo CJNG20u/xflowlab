@@ -242,7 +242,8 @@ class Player(Gtk.GLArea):
             self.mpv.play(url)
 
     # Older mpv builds use these names for the same subtitle options.
-    LEGACY_OPTIONS = {"sub-outline-color": "sub-border-color",
+    LEGACY_OPTIONS = {"hwdec-software-fallback": "vd-lavc-software-fallback",
+                      "sub-outline-color": "sub-border-color",
                       "sub-border-style": None}
 
     def _set_option(self, name: str, value: str) -> None:
@@ -423,6 +424,7 @@ class Player(Gtk.GLArea):
 
         vp = prop("video-params") or {}
         ap = prop("audio-params") or {}
+        out = prop("audio-out-params") or {}
         return {
             "url": self.current_url,
             "paused": prop("pause"),
@@ -447,6 +449,12 @@ class Player(Gtk.GLArea):
             "primaries": vp.get("primaries"),
             "audio_device": prop("audio-device"),
             "audio_out": prop("current-ao"),
+            "audio_output_format": out.get("format"),
+            "audio_output_channels": out.get("hr-channels") or out.get("channels"),
+            "renderer_transfer": prop("options/target-trc"),
+            "renderer_primaries": prop("options/target-prim"),
+            "avsync": prop("avsync"),
+            "mistimed": prop("mistimed-frame-count"),
             "dropped": prop("frame-drop-count"),
             "decoder_dropped": prop("decoder-frame-drop-count"),
             "cache_bytes": (prop("demuxer-cache-state") or {}).get("fw-bytes"),

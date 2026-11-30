@@ -31,7 +31,12 @@ PASSTHROUGH = {"ac3": "Dolby Digital", "eac3": "Dolby Digital Plus", "truehd": "
 
 
 def _choice(value: object, options: object, default: object) -> object:
-    return value if value in options and not isinstance(value, bool) else default  # type: ignore[operator]
+    if isinstance(value, bool):
+        return default
+    try:
+        return value if value in options else default  # type: ignore[operator]
+    except TypeError:
+        return default
 
 
 def cycle(options: tuple | list, current: object) -> object:
@@ -85,7 +90,7 @@ class AVPrefs:
 
 def hwdec_mode(stored: object) -> str:
     """The stored ``hwdec`` key → "auto" | "vaapi" | "off"."""
-    return stored if stored in HWDEC else "auto"  # type: ignore[return-value]
+    return stored if isinstance(stored, str) and stored in HWDEC else "auto"
 
 
 def mpv_options(prefs: AVPrefs, hwdec: str = "auto") -> dict[str, str]:
@@ -93,14 +98,19 @@ def mpv_options(prefs: AVPrefs, hwdec: str = "auto") -> dict[str, str]:
     scale, cscale = SCALING[prefs.scaling]
     options = {
         "hwdec": HWDEC[hwdec_mode(hwdec)][1],
+        "hwdec-software-fallback": "3",
         "scale": scale,
         "cscale": cscale,
         "dscale": "bilinear" if prefs.scaling == "Fast" else "mitchell",
         "deinterlace": DEINTERLACE[prefs.deinterlace],
         "tone-mapping": TONE_MAPPING[prefs.tone_mapping],
+        "target-trc": "srgb",
+        "target-prim": "bt.709",
+        "target-colorspace-hint": "no",
         "video-zoom": f"{math.log2(1 + prefs.zoom / 100):.4f}",
         "audio-channels": CHANNELS[prefs.channels],
-        "audio-spdif": ",".join(prefs.passthrough),
+        "audio-spdif": "" if prefs.channels == "Stereo" or prefs.normalize
+        else ",".join(prefs.passthrough),
         "audio-device": prefs.audio_device or "auto",
         "volume-max": str(max(130, prefs.boost)),
         "volume": str(prefs.boost),
@@ -112,4 +122,6 @@ def mpv_options(prefs: AVPrefs, hwdec: str = "auto") -> dict[str, str]:
 def passthrough_label(prefs: AVPrefs) -> str:
     if not prefs.passthrough:
         return "Off (decoded here)"
+    if prefs.channels == "Stereo" or prefs.normalize:
+        return "Off while stereo or normalization is active"
     return ", ".join(PASSTHROUGH[code] for code in prefs.passthrough)

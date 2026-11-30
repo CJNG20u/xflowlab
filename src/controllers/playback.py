@@ -414,20 +414,24 @@ class PlaybackController:
             self.inhibit_cookie = 0
 
     def match_refresh(self, fps: float | None) -> None:
-        """Switch the TV to a refresh rate that fits the video (KDE / X11 tools)."""
+        """Match the display showing playback, then restore on the same worker."""
         view = self.playback
+        if not fps or view is None:
+            return
+        surface = self.get_surface()
+        monitor = surface.get_display().get_monitor_at_surface(surface) if surface else None
+        connector = (monitor.get_connector() or "") if monitor is not None else ""
+        self.afr_requested = True
 
         def done(future: Future) -> bool:
-            label = future.result() if future.exception() is None else None
-            self.afr_switched = self.afr_switched or bool(label)
-            if self.playback is view and view is not None:
+            if self.playback is view:
+                label = future.result() if future.exception() is None else None
                 view.show_osd(f"Display: {label}" if label else
-                              "This display has no matching refresh rate; keeping the current one")
+                              "No verified refresh-rate match for this display.")
             return GLib.SOURCE_REMOVE
 
-        if fps:
-            self.browse_worker.submit(self.afr.match, fps).add_done_callback(
-                lambda future: GLib.idle_add(done, future))
+        self.display_worker.submit(self.afr.match, fps, connector).add_done_callback(
+            lambda future: GLib.idle_add(done, future))
 
     def play_trailer(self, yt_id: str, heading: str) -> None:
         """Play a YouTube trailer in the player; nothing is saved to progress or Trakt."""
@@ -462,9 +466,9 @@ class PlaybackController:
             fail("Could not open it on the local player.")
 
     def stop_playback(self) -> None:
-        if self.afr_switched:
-            self.afr_switched = False
-            self.browse_worker.submit(self.afr.restore)  # back to the desktop's own mode
+        if self.afr_requested:
+            self.afr_requested = False
+            self.display_worker.submit(self.afr.restore)  # back to the desktop's own mode
         view, self.playback = self.playback, None
         self.player_stop = None
         if view is not None:
