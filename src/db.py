@@ -75,6 +75,8 @@ MIGRATIONS = ((
        ON media_collection_items(profile_id, type, meta_id)""",
 ), (
     "ALTER TABLE profiles ADD COLUMN avatar TEXT NOT NULL DEFAULT ''",
+), (
+    "CREATE INDEX progress_recent ON progress(profile_id, updated_at DESC, type, meta_id, video_id)",
 ))
 
 
@@ -502,6 +504,14 @@ class ProfileData:
     def get_setting(self, key: str, default: object = None) -> object:
         rows = self._query("SELECT value FROM settings WHERE profile_id = ? AND key = ?", key)
         return json.loads(rows[0][0]) if rows else default
+
+    def get_settings(self, keys: tuple[str, ...]) -> dict[str, object]:
+        if not keys:
+            return {}
+        positions = ", ".join("?" for _ in keys)
+        rows = self._query(f"SELECT key, value FROM settings WHERE profile_id = ? "
+                           f"AND key IN ({positions})", *keys)
+        return {key: json.loads(value) for key, value in rows}
 
     def set_setting(self, key: str, value: object) -> None:
         self._query("""

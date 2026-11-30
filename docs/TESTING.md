@@ -300,6 +300,22 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.45.0 — Startup and artwork performance
+
+- [ ] With several profiles and a warm artwork cache, record launcher-to-first-focus time
+  across three restarts. Compare with the previous version on the same HTPC.
+- [ ] Move quickly through poster rows, then switch profiles. Check prompt focus, stable
+  image quality, and absence of late artwork or ratings from the previous profile.
+- [ ] Browse and play for two hours, then return Home. Compare idle CPU and RSS with the
+  same profile at startup. Clear artwork cache while image requests are running and retry.
+- [ ] Open Settings for the first time after switching profiles. Loading is visible,
+  and the pane contains only the active profile's settings.
+
+A local synthetic disk-cache benchmark seeded 1,000 entries and wrote another 100 small
+entries. Across three runs the median write time was 300 ms before and 8 ms after.
+This benchmark measured local cache bookkeeping, without HTTP, image decode, GTK startup
+or HTPC hardware. The test also verifies a single download for concurrent size requests.
+
 ### 1.44.0 — Home theater verification
 
 - [ ] On KDE Wayland with an HDMI television and a second monitor, play a 23.976 fps file

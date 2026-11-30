@@ -148,6 +148,8 @@ class NavigationController:
         if section == "Discover" and self.discover is not None:
             self.discover.load()
         if section == "Settings":
+            if not self.settings_values:
+                self.settings_hub.show_loading()
             self.load_settings_values()
         if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams",
                            "Person"):

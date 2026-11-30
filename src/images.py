@@ -49,6 +49,9 @@ class ImageLoader:
         self.pending: dict[tuple[str, int, int, int], Future] = {}
         self.closed = False
         self.cache_generation = 0
+        self.cache_sizes: dict[Path, int] | None = None
+        self.cache_bytes = 0
+        self.downloads: dict[tuple[str, int], Future[bytes]] = {}
         self.colors: dict[str, tuple[float, float, float] | None] = {}
 
     def show(self, picture: Gtk.Picture, url: object, width: int, height: int, *,
@@ -75,7 +78,8 @@ class ImageLoader:
             future.add_done_callback(lambda _: GLib.idle_add(self._forget, key))
 
         def apply(result: Future) -> bool:
-            if not self.closed and (current is None or current()):
+            if not self.closed and key[-1] == self.cache_generation \
+                    and (current is None or current()):
                 try:
                     pixbuf = result.result()
                 except (OSError, ValueError, GLib.Error, requests.RequestException):
@@ -98,13 +102,15 @@ class ImageLoader:
             done(self.colors[url])
             return
 
+        generation = self.cache_generation
+
         def compute() -> tuple[float, float, float] | None:
-            pixbuf = self._load(url, 24, 24, self.cache_generation)
+            pixbuf = self._load(url, 24, 24, generation)
             return average_rgb(pixbuf.get_pixels(), pixbuf.get_width(), pixbuf.get_height(),
                                pixbuf.get_rowstride(), pixbuf.get_n_channels())
 
         def apply(future: Future) -> bool:
-            if self.closed:
+            if self.closed or generation != self.cache_generation:
                 return GLib.SOURCE_REMOVE
             try:
                 color = future.result()
@@ -144,7 +150,7 @@ class ImageLoader:
               generation: int) -> GdkPixbuf.Pixbuf:
         path = self.directory / (hashlib.sha256(url.encode()).hexdigest() + ".img")
         try:
-            with self.lock, path.open("rb") as cached:
+            with path.open("rb") as cached:
                 data = cached.read(MAX_DOWNLOAD + 1)
             if len(data) > MAX_DOWNLOAD:
                 raise ValueError("Artwork exceeds size limit")
@@ -158,6 +164,34 @@ class ImageLoader:
                 pass
             return pixbuf
 
+        key = url, generation
+        with self.lock:
+            pending = self.downloads.get(key)
+            leader = pending is None
+            if pending is None:
+                pending = self.downloads[key] = Future()
+        if not leader:
+            return self._decode(pending.result(), width, height)
+
+        try:
+            data = self._download(url)
+            pixbuf = self._decode(data, width, height)
+            try:
+                with self.lock:
+                    if generation == self.cache_generation:
+                        self._save(path, data)
+            except OSError:
+                pass
+            pending.set_result(data)
+            return pixbuf
+        except Exception as error:
+            pending.set_exception(error)
+            raise
+        finally:
+            with self.lock:
+                self.downloads.pop(key, None)
+
+    def _download(self, url: str) -> bytes:
         data = bytearray()
         with self.session.get(url, timeout=10, stream=True) as response:
             response.raise_for_status()
@@ -165,17 +199,18 @@ class ImageLoader:
                 data.extend(chunk)
                 if len(data) > MAX_DOWNLOAD:
                     raise ValueError("Artwork exceeds size limit")
-        pixbuf = self._decode(bytes(data), width, height)
-        try:
-            with self.lock:
-                if generation == self.cache_generation:
-                    self._save(path, data)
-        except OSError:
-            pass
-        return pixbuf
+        return bytes(data)
 
-    def _save(self, path: Path, data: bytearray) -> None:
+    def _save(self, path: Path, data: bytes) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
+        if self.cache_sizes is None:
+            self.cache_sizes = {}
+            for entry in self.directory.glob("*.img"):
+                try:
+                    self.cache_sizes[entry] = entry.stat().st_size
+                except FileNotFoundError:
+                    continue
+            self.cache_bytes = sum(self.cache_sizes.values())
         with tempfile.NamedTemporaryFile(dir=self.directory, delete=False) as output:
             temp = Path(output.name)
             try:
@@ -184,18 +219,29 @@ class ImageLoader:
                 temp.replace(path)
             finally:
                 temp.unlink(missing_ok=True)
-        files = [(entry.stat(), entry) for entry in self.directory.glob("*.img")]
-        total = sum(stat.st_size for stat, _ in files)
-        for stat, entry in sorted(files, key=lambda pair: pair[0].st_mtime_ns):
-            if total <= MAX_CACHE:
+        self.cache_bytes += len(data) - self.cache_sizes.get(path, 0)
+        self.cache_sizes[path] = len(data)
+        if self.cache_bytes <= MAX_CACHE:
+            return
+        candidates = []
+        for entry in tuple(self.cache_sizes):
+            try:
+                candidates.append((entry.stat().st_mtime_ns, entry))
+            except FileNotFoundError:
+                self.cache_bytes -= self.cache_sizes.pop(entry)
+        for _, entry in sorted(candidates):
+            if self.cache_bytes <= MAX_CACHE:
                 break
-            entry.unlink()
-            total -= stat.st_size
+            entry.unlink(missing_ok=True)
+            self.cache_bytes -= self.cache_sizes.pop(entry)
 
     def clear(self) -> int:
         """Remove cached files and prevent in-flight downloads from restoring them."""
         with self.lock:
             self.cache_generation += 1
+            self.cache_sizes = None
+            self.cache_bytes = 0
+            self.colors.clear()
             count = 0
             for entry in self.directory.glob("*.img"):
                 entry.unlink()

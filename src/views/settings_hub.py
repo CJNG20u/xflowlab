@@ -160,6 +160,19 @@ class SettingsHub(Gtk.Box):
             else:
                 button.remove_css_class("selected")
 
+    def reset_panes(self) -> None:
+        for name in self.category_buttons:
+            if page := self.stack.get_child_by_name(name):
+                self.stack.remove(page)
+        self.rows.clear()
+        self.memory.clear()
+        self.signatures.clear()
+        self.show(next(iter(self.category_buttons)))
+
+    def show_loading(self) -> None:
+        for name in self.category_buttons:
+            self.set_rows(name, [], "Loading settings…")
+
     def set_rows(self, name: str, rows: list[SettingRow], note: str = "") -> None:
         self.set_groups(name, [SettingGroup("", rows)], note)
 

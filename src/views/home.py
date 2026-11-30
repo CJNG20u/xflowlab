@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from collections.abc import Callable, Iterable
+from concurrent.futures import Future
 
 from gi.repository import GLib, Gtk
 
@@ -93,8 +94,8 @@ class HomeView(Gtk.Box):
                  see_all: Callable[[Addon, Json], None] | None = None,
                  discover: Callable[[str], list[Json]] | None = None,
                  trakt_client: TraktClient | None = None,
-                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None,
-                 fetch_artwork: Callable[[Json, Callable[[Json], None]], None] | None = None,
+                 fetch_ratings: Callable[[Json, Callable[[str], None]], Future[str] | None] | None = None,
+                 fetch_artwork: Callable[[Json, Callable[[Json], None]], Future[Json] | None] | None = None,
                  open_collection: Callable[[MediaCollection], None] | None = None
                  ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)

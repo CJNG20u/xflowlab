@@ -27,6 +27,9 @@ Never block the GTK main loop: network and disk work go to a worker thread
 (`concurrent.futures.ThreadPoolExecutor`) and results come back with `GLib.idle_add`.
 Target hardware is weak (i3 8th gen mini PC): lazy-load and cache poster images
 (`$XDG_CACHE_HOME/xcinemalab/images`, size-limited), keep rows lazy, no heavy animation.
+Profile startup loads related settings in one worker query. Settings panes populate on
+entry. Artwork shares in-flight bytes by URL before decoding to each size. Keep obsolete
+Hero requests cancellable and check the current profile/view before publishing results.
 
 ## Seeded from xStreamLab
 

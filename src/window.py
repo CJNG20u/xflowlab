@@ -6,7 +6,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypeVar
@@ -113,12 +113,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.simkl_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="simkl")
         self.simkl_syncing: set[ProfileData] = set()
         self.simkl_timer = 0
-        try:
-            secret, device = local_source.identity(self.database.path.with_name("local-addon.json"))
-            self.local = local_source.LocalSource(lambda: self.local_config, secret, VERSION,
-                                                  device)
-        except OSError:
-            log.warning("Local media addon unavailable", exc_info=True)
         self.addon_client.disk_dir = self.images.directory.parent / "meta"
         self.addon_health: dict[int, str] = {}
         self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
@@ -258,7 +252,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             Gtk.StackTransitionType.NONE if appearance.reduce_motion
             else Gtk.StackTransitionType.CROSSFADE)
         self.stage_stack.set_transition_duration(0 if appearance.reduce_motion else 220)
-        if self.active_profile is not None:
+        if self.active_profile is not None and self.section() == "Settings":
             self.render_settings()
         if not appearance.show_discover and self.section() == "Discover":
             self.open_section("Home")
@@ -299,13 +293,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             return GLib.SOURCE_REMOVE
 
         self.tint_timer = GLib.timeout_add(400, compute)
-
-    def load_appearance(self, profile: ProfileData) -> None:
-        default = Appearance()
-        self.apply_appearance(default)
-        self.submit_browse(profile, lambda: self.appearance is default,
-                           lambda: Appearance.load(profile.get_setting("appearance")),
-                           self.apply_appearance, self.notify)
 
     def watch_surface(self, _window: Gtk.Window) -> None:
         surface = self.get_surface()
@@ -367,23 +354,38 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.worker.submit(job).add_done_callback(lambda future: GLib.idle_add(finish, future))
 
     def load_profiles(self) -> None:
-        def ready(result: tuple[list[Profile], dict[str, bytes]]) -> None:
-            profiles, self.avatar_assets = result
-            self.choose_initial_profile(profiles)
+        def load() -> tuple[list[Profile], dict[str, bytes], dict]:
+            profiles = self.database.initialize()
+            if self.local is None:
+                try:
+                    secret, device = local_source.identity(
+                        self.database.path.with_name("local-addon.json"))
+                    self.local = local_source.LocalSource(lambda: self.local_config, secret,
+                                                          VERSION, device)
+                except OSError:
+                    log.warning("Local media addon unavailable", exc_info=True)
+            return profiles, read_builtins(), self.read_startup()
 
-        self.run_db(lambda: (self.database.initialize(), read_builtins()), ready)
+        def ready(result: tuple[list[Profile], dict[str, bytes], dict]) -> None:
+            profiles, self.avatar_assets, startup = result
+            self.choose_initial_profile(profiles, startup)
+
+        self.run_db(load, ready)
 
     def startup_file(self) -> Path:
         return self.database.path.with_name("startup.json")
 
-    def choose_initial_profile(self, profiles: list[Profile]) -> None:
-        self.profiles = profiles
+    def read_startup(self) -> dict:
         try:
             startup = json.loads(self.startup_file().read_text())
         except (OSError, ValueError):
-            startup = {}
+            return {}
+        return startup if isinstance(startup, dict) else {}
+
+    def choose_initial_profile(self, profiles: list[Profile], startup: dict) -> None:
+        self.profiles = profiles
         last = next((profile for profile in profiles
-                     if isinstance(startup, dict) and startup.get("mode") == "Last"
+                     if startup.get("mode") == "Last"
                      and profile.id == startup.get("last")), None)
         if len(profiles) == 1 or last is not None:
             self.switch_profile(last or profiles[0])
@@ -401,16 +403,24 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             self.nav.replace([self.pages["Choose a profile"]])
 
     def switch_profile(self, profile: Profile) -> None:
-        """Ask for the profile's PIN first when it has one."""
-        # One small settings row: read directly so switching stays immediate.
-        lock = parental.Lock.load(
-            self.database.for_profile(profile.id).get_setting(parental.SETTING))
-        if not lock.pin:
-            self.activate_profile(profile, lock)
-            return
-        anchor = self.page_focus() or self.rail_button("Home")
-        self.ask_pin(anchor, f"{profile.name}'s PIN", lock.pin,
-                     lambda: self.activate_profile(profile, lock))
+        """Read profile settings off the UI thread before offering the PIN if required."""
+        data = self.database.for_profile(profile.id)
+        keys = (parental.SETTING, local_source.SETTING, "appearance", "stream_chip",
+                TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING)
+
+        def ready(values: dict[str, object]) -> None:
+            lock = parental.Lock.load(values.get(parental.SETTING))
+
+            def activate() -> None:
+                self.activate_profile(profile, data, lock, values)
+
+            if lock.pin:
+                anchor = self.page_focus() or self.rail_button("Home")
+                self.ask_pin(anchor, f"{profile.name}'s PIN", lock.pin, activate)
+            else:
+                activate()
+
+        self.run_db(lambda: data.get_settings(keys), ready)
 
     def ask_pin(self, anchor: Gtk.Widget, heading: str, stored: str,
                 unlocked: Callable[[], None]) -> None:
@@ -431,43 +441,28 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         body, focus = pin_pad(entered)
         self.show_popover(anchor, body, focus, title=heading)
 
-    def activate_profile(self, profile: Profile, lock: parental.Lock | None = None) -> None:
-        data = self.database.for_profile(profile.id)
-        self.local_config = local_source.Config.load(data.get_setting(local_source.SETTING))
+    def activate_profile(self, profile: Profile, data: ProfileData, lock: parental.Lock,
+                         values: dict[str, object]) -> None:
+        self.local_config = local_source.Config.load(values.get(local_source.SETTING))
         if self.local_config.active:
             self.worker.submit(self.sync_local_addon, data)
-        self.profile_lock = lock or parental.Lock()
-        parental.set_current(self.profile_lock)
+        self.profile_lock = lock
+        parental.set_current(lock)
         self.settings_unlocked = False
         self.worker.submit(self.remember_last_profile, profile.id)
         if self.search is not None:
             self.search.cancel()
-        self.active_profile = self.database.for_profile(profile.id)
-        self.mdblist_prefs = RatingsPrefs()
-        self.metadata_prefs = MetadataPrefs()
-        self.load_appearance(self.active_profile)
-        self.stream_chip = "All"
-        active = self.active_profile
+        self.active_profile = active = data
+        self.settings_values = {}
+        self.settings_hub.reset_panes()
+        self.mdblist_prefs = RatingsPrefs.load(values.get(RATINGS_SETTING))
+        self.metadata_prefs = MetadataPrefs.load(values.get(METADATA_SETTING))
+        self.ambient_prefs = AmbientPrefs.load(values.get(AMBIENT_SETTING))
+        self.apply_appearance(Appearance.load(values.get("appearance")))
+        chip, timeout = values.get("stream_chip"), values.get(TIMEOUT_SETTING)
+        self.stream_chip = chip if isinstance(chip, str) and chip else "All"
+        self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
 
-        def chip_loaded(values: tuple[object, object, object, object, object]) -> None:
-            name, timeout, ambient, metadata, ratings = values
-            self.mdblist_prefs = RatingsPrefs.load(ratings)
-            if self.home is not None and self.home.profile is active:
-                self.home.hero.refresh_ratings()
-            self.ambient_prefs = AmbientPrefs.load(ambient)
-            self.metadata_prefs = MetadataPrefs.load(metadata)
-            if self.home is not None and self.home.profile is active:
-                self.home.hero.refresh_artwork()
-            self.stream_chip = name if isinstance(name, str) and name else "All"
-            self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
-
-        self.submit_browse(active, lambda: True,
-                           lambda: (active.get_setting("stream_chip", "All"),
-                                    active.get_setting(TIMEOUT_SETTING, TIMEOUT),
-                                    active.get_setting(AMBIENT_SETTING),
-                                    active.get_setting(METADATA_SETTING),
-                                    active.get_setting(RATINGS_SETTING)),
-                           chip_loaded, lambda _: None)
         self.submit_browse(active, lambda: True,
                            lambda: updates.due(active.get_setting(updates.SETTING), time.time()),
                            lambda due: self.check_updates() if due else None, lambda _: None)
@@ -544,7 +539,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             page.add_css_class("panel-page")
             self.pages["Settings"] = page
             self.nav.add(page)
-            self.render_settings()
             return
         if name == "Discover":
             self.build_page(name, [self.button("Home", lambda: self.open_section("Home"))])
@@ -556,12 +550,14 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
     def submit_browse(self, profile: ProfileData, current: Callable[[], bool],
                       job: Callable[[], Result], done: Callable[[Result], None],
-                      failed: Callable[[str], None]) -> None:
+                      failed: Callable[[str], None]) -> Future[Result]:
         def finish(future: Future[Result]) -> bool:
             if self.closed or self.active_profile is not profile or not current():
                 return GLib.SOURCE_REMOVE
             try:
                 result = future.result()
+            except CancelledError:
+                return GLib.SOURCE_REMOVE
             except (AddonError, MetadataError, RatingsError, TraktError) as error:
                 failed(str(error))
             except Exception:
@@ -573,6 +569,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
         future = self.browse_worker.submit(job)
         future.add_done_callback(lambda result: GLib.idle_add(finish, result))
+        return future
 
     def prepare_home(self) -> None:
         profile = self.active_profile
@@ -580,17 +577,20 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             return
         self.home_dirty = False
         self.last_focus.pop("Home", None)
+        if self.home is not None:
+            self.home.hero.cancel_requests()
 
         def submit(job: Callable, done: Callable, failed: Callable) -> None:
             self.submit_browse(profile, lambda: self.home is view, job, done, failed)
 
-        def fetch_ratings(meta: Json, done: Callable[[str], None]) -> None:
+        def fetch_ratings(meta: Json, done: Callable[[str], None]) -> Future[str] | None:
             prefs = self.mdblist_prefs
             if prefs.hero:
-                self.load_ratings(profile, prefs, meta, lambda: self.home is view,
-                                  done, lambda _: None)
+                return self.load_ratings(profile, prefs, meta, lambda: self.home is view,
+                                         done, lambda _: None)
+            return None
 
-        def fetch_artwork(meta: Json, done: Callable[[Json], None]) -> None:
+        def fetch_artwork(meta: Json, done: Callable[[Json], None]) -> Future[Json] | None:
             prefs = self.metadata_prefs
             if self.active_profile is not profile or not (prefs.fanart_key or prefs.tmdb_key):
                 return
@@ -598,7 +598,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                 return
             if not re.fullmatch(r"tt[0-9]+", str(meta.get("imdb_id") or meta.get("id", ""))):
                 return
-            self.submit_browse(profile, lambda: self.home is view and prefs == self.metadata_prefs,
+            return self.submit_browse(profile, lambda: self.home is view and prefs == self.metadata_prefs,
                                lambda: self.enrich_metadata(profile, prefs, meta), done,
                                lambda _: None)
 
@@ -872,7 +872,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
     def load_ratings(self, profile: ProfileData, prefs: RatingsPrefs, meta: Json,
                      current: Callable[[], bool], done: Callable[[str], None],
-                     failed: Callable[[str], None]) -> None:
+                     failed: Callable[[str], None]) -> Future[str] | None:
         type_, imdb = str(meta.get("type", "")), str(meta.get("imdb_id") or meta.get("id", ""))
         if self.active_profile is not profile or not prefs.api_key \
                 or not re.fullmatch(r"tt[0-9]+", imdb):
@@ -881,7 +881,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         def fetch() -> str:
             return rating_line(self.mdblist.ratings(profile, prefs.api_key, type_, imdb))
 
-        self.submit_browse(profile, lambda: current() and self.mdblist_prefs == prefs,
+        return self.submit_browse(profile, lambda: current() and self.mdblist_prefs == prefs,
                            fetch, done, failed)
 
     def load_details_ratings(self, view: DetailsView, profile: ProfileData) -> None:
@@ -1080,7 +1080,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
     def restore_backup(self) -> None:
         self.close_popover()
-        self.run_db(self.database.restore, self.choose_initial_profile)
+        self.run_db(lambda: (self.database.restore(), self.read_startup()),
+                    lambda result: self.choose_initial_profile(*result))
 
     def check_idle(self) -> bool:
         if self.closed:
@@ -1100,6 +1101,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         if self.search is not None:
             self.search.cancel()
         self.stop_playback()
+        if self.home is not None:
+            self.home.hero.cancel_requests()
         self.display_worker.submit(self.afr.restore)
         self.display_worker.shutdown(wait=False)
         self.trakt.close()
@@ -1118,6 +1121,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 
         def close_clients() -> None:
+            self.worker.shutdown(wait=True)
             self.browse_worker.shutdown(wait=True)
             if self.local is not None:
                 self.local.close()

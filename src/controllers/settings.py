@@ -367,7 +367,13 @@ class SettingsController:
             self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
             self.render_settings()
 
-        self.submit_browse(profile, lambda: True, read, loaded, self.notify)
+        def failed(error: str) -> None:
+            self.notify(error)
+            if self.section() == "Settings" and not self.settings_values:
+                self.settings_hub.set_rows(self.settings_hub.current, [
+                    SettingRow("Retry", "", action=lambda _: self.load_settings_values())], error)
+
+        self.submit_browse(profile, lambda: True, read, loaded, failed)
 
     def render_settings(self) -> None:
         values = self.settings_values

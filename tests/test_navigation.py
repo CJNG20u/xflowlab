@@ -274,7 +274,7 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.DPAD_DOWN)
     assert window.get_focus() == window.cards["Choose a profile"][4]
     window.handle_action(Action.OK_SHORT)
-    assert window.section() == "Home"
+    wait_for(lambda: window.section() == "Home" and window.active_profile is not None)
     assert window.active_profile.profile_id == profiles[-1].id
     window.open_section("Settings")
     hub = window.settings_hub
@@ -295,6 +295,7 @@ def test_window(tmp_path, monkeypatch):
         raise AssertionError(f"no row {name} in {pane}")
 
     assert window.get_focus() == categories["Profiles"]
+    wait_for(lambda: bool(hub.rows.get("Profiles")))
     assert hub.stack.get_visible_child_name() == "Profiles"
     window.handle_action(Action.DPAD_LEFT)  # nothing to the left of the categories
     assert window.get_focus() == categories["Profiles"]
@@ -545,10 +546,12 @@ def test_window(tmp_path, monkeypatch):
             buttons[key].emit("clicked")
 
     window.switch_profile(target)
+    wait_for(lambda: window.popover is not None)
     press(["9", "9", "9", "9", "OK"])
     wait_for(lambda: window.popover is None)
     assert window.active_profile.profile_id == current  # wrong PIN: nothing changes
     window.switch_profile(target)
+    wait_for(lambda: window.popover is not None)
     press(["1", "2", "3", "4", "OK"])
     wait_for(lambda: window.active_profile.profile_id == target.id)
     window.close()

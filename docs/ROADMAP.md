@@ -14,18 +14,17 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M45 implemented Trakt lists, metadata and artwork, local collections, browse filters,
-  avatars, Jellyfin playback, tracking hardening and controller extraction.
-- M46 candidate (1.44.0) verifies matched display modes before showing success and
-  serializes switching/restoration. It adds actual libmpv audio output and timing readings,
-  explicit SDR tone mapping and software decoder fallback. Stereo and normalization use
-  decoded audio even when passthrough formats are configured.
-- Relevant files: `src/display.py`, `src/av_settings.py`, `src/player.py`,
-  `src/controllers/playback.py`, `tests/test_display_modes.py` and `tests/test_diagnostics.py`.
-- Pending: M46 Fedora CI and physical HDMI/receiver, VA-API, sleep and refresh checks.
-  Genuine HDR output remains unverified and unavailable through the current GTK4 GLArea
-  presentation path. The project license is an owner decision.
-- Next: M47 performance. M48–M49 cover security/reliability and production readiness.
+- M37–M46 implemented Trakt lists, metadata and artwork, local collections, Browse and Search,
+  avatars, Jellyfin playback, tracking, controller extraction and home theater improvements.
+- M47 candidate (1.45.0) batches profile reads off the UI thread, delays Settings pane creation,
+  cancels queued obsolete Hero requests, shares artwork downloads across dimensions, and
+  indexes profile progress by recency.
+- Relevant files: `src/images.py`, `src/db.py`, `src/window.py`, `src/views/hero.py`,
+  `src/views/settings_hub.py`, `tests/test_performance.py`, `tests/test_navigation.py`.
+- Pending: M47 Fedora CI and real HTPC startup, idle and long-session measurements. The local
+  cache-write benchmark and hardware checklist are in `docs/TESTING.md`.
+- Next: M48 security and reliability, then M49 production readiness. The project license is
+  an owner decision. True HDR/HDMI output remains unverified through GTK4/libmpv.
 
 ## Milestone order and dependencies
 

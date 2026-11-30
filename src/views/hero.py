@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from concurrent.futures import Future
 
 from gi.repository import GLib, Gtk, Pango
 
@@ -76,8 +77,8 @@ class Hero(Gtk.Box):
     """Display-only: it follows focus. OK on the focused card opens Details."""
 
     def __init__(self, images: ImageLoader, show_art: Callable[[str], None], *,
-                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None,
-                 fetch_artwork: Callable[[Json, Callable[[Json], None]], None] | None = None
+                 fetch_ratings: Callable[[Json, Callable[[str], None]], Future[str] | None] | None = None,
+                 fetch_artwork: Callable[[Json, Callable[[Json], None]], Future[Json] | None] | None = None
                  ) -> None:
         size = layout.current
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14),
@@ -88,6 +89,8 @@ class Hero(Gtk.Box):
         self.fetch_ratings = fetch_ratings
         self.fetch_artwork = fetch_artwork
         self.art_revision = 0
+        self.art_job: Future[Json] | None = None
+        self.ratings_job: Future[str] | None = None
         self.rating_meta: Json = {}
         self.rating_revision = 0
         self.add_css_class("home-hero")
@@ -125,12 +128,20 @@ class Hero(Gtk.Box):
         self.timer = 0
         self.logo_url = ""
         self.logo.connect("notify::paintable", self.logo_ready)
-        self.connect("destroy", lambda *_: self.cancel())
+        self.connect("destroy", lambda *_: self.cancel_requests())
 
     def cancel(self) -> None:
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
+
+    def cancel_requests(self) -> None:
+        self.cancel()
+        self.art_revision += 1
+        self.rating_revision += 1
+        for job in (self.art_job, self.ratings_job):
+            if job is not None:
+                job.cancel()
 
     def preview(self, meta: Json, *, immediate: bool = False) -> None:
         """Show meta once focus rests on it, so fast scrolling stays smooth."""
@@ -158,6 +169,9 @@ class Hero(Gtk.Box):
         self.name.set_visible(not loaded)
 
     def refresh_ratings(self) -> None:
+        if self.ratings_job is not None:
+            self.ratings_job.cancel()
+            self.ratings_job = None
         self.rating_revision += 1
         revision = self.rating_revision
         self.extra_ratings.set_visible(False)
@@ -168,7 +182,7 @@ class Hero(Gtk.Box):
                 self.extra_ratings.set_visible(bool(text))
 
         if self.fetch_ratings is not None and self.rating_meta:
-            self.fetch_ratings(self.rating_meta, ready)
+            self.ratings_job = self.fetch_ratings(self.rating_meta, ready)
 
     def show(self, meta: Json) -> None:
         key = f"{meta.get('type')}:{meta.get('id')}"
@@ -190,6 +204,9 @@ class Hero(Gtk.Box):
         restart_animation(self, "hero-enter")
 
     def refresh_artwork(self) -> None:
+        if self.art_job is not None:
+            self.art_job.cancel()
+            self.art_job = None
         self.art_revision += 1
         revision = self.art_revision
         meta = self.rating_meta
@@ -202,7 +219,7 @@ class Hero(Gtk.Box):
                 self.apply_artwork(enriched)
 
         if self.fetch_artwork is not None:
-            self.fetch_artwork(meta, ready)
+            self.art_job = self.fetch_artwork(meta, ready)
 
     def apply_artwork(self, meta: Json) -> None:
         self.show_art(artwork(meta))
