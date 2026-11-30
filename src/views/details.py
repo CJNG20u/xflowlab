@@ -10,7 +10,8 @@ from ..addons import Json
 from ..metadata import trailer_id
 from ..db import Progress
 from ..images import ImageLoader
-from .common import ScrollBody, label, picture, skeleton, string, title
+from .common import PosterCard, ScrollBody, label, picture, skeleton, string, title
+from .. import parental
 from .home import resumable
 
 
@@ -117,6 +118,11 @@ class DetailsView(ScrollBody):
         self.body.append(ScrollBody(self.season_box, horizontal=True))
         self.episode_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.body.append(self.episode_box)
+        # Cast and "More like this" (Trakt), added once they arrive.
+        self.extras = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.body.append(self.extras)
+        self.cast_buttons: list[Gtk.Button] = []
+        self.related_cards: list[Gtk.Button] = []
         self.render_hero()
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
@@ -125,7 +131,45 @@ class DetailsView(ScrollBody):
                                          self.trailer_button, self.retry_button)
                    if button.get_visible() and button.get_sensitive()]
         return [row for row in [actions, list(self.season_buttons.values()),
-                                *([button] for button in self.episode_buttons)] if row]
+                                *([button] for button in self.episode_buttons),
+                                self.cast_buttons, self.related_cards] if row]
+
+    def extra_row(self, name: str) -> Gtk.Box:
+        self.extras.append(label(name, "row-title"))
+        box = Gtk.Box(spacing=12, margin_start=5, margin_top=5, margin_bottom=5)
+        self.extras.append(ScrollBody(box, horizontal=True))
+        return box
+
+    def set_people(self, people: list[dict[str, str]],
+                   open_person: Callable[[dict[str, str]], None]) -> None:
+        if self.cast_buttons or not people:
+            return
+        box = self.extra_row("Cast")
+        for person in people:
+            text = person["name"] + (f"\n{person['character']}" if person.get("character") else "")
+            button = Gtk.Button(label=text)
+            button.add_css_class("person-chip")
+            button.connect("clicked", lambda _, person=person: open_person(person))
+            box.append(button)
+            self.cast_buttons.append(button)
+        self.focus_ready()
+
+    def set_related(self, metas: list[Json], open_card: Callable[[PosterCard], None],
+                    hydrate: Callable[[ScrollBody, PosterCard], None]) -> None:
+        visible = [meta for meta in metas if parental.visible(meta)]
+        if self.related_cards or not visible:
+            return
+        box = self.extra_row("More like this")
+        scroll = box.get_parent()
+        while scroll is not None and not isinstance(scroll, ScrollBody):
+            scroll = scroll.get_parent()
+        for meta in visible:
+            card = PosterCard(meta, self.images, scroll)
+            card.connect("clicked", open_card)
+            box.append(card)
+            self.related_cards.append(card)
+            hydrate(scroll, card)
+        self.focus_ready()
 
     def render_hero(self) -> None:
         while child := self.hero.get_first_child():

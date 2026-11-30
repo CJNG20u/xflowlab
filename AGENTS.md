@@ -95,6 +95,7 @@ src/
     tv.py               TVDialog (centred popover) and dialog/menu pill buttons
     auto_pick.py        Smart Playback on the picker: wait, pick, fall back, cancel
     ambient.py          Ambient screen (slideshow / black + clock) over the whole window
+    person.py           Actor page (Trakt credits as Movies/Series poster rows)
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
 xcinemalab.spec
@@ -177,6 +178,11 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.
+- Details ends with "Cast" (Trakt `/{movies|shows}/{imdb}/people`) and "More like this"
+  (`…/related`) in builds with Trakt; a cast chip opens `PersonView` (`/people/{slug}/movies|shows`).
+  Trakt public answers are cached in memory 6 h (`TraktClient.public`). Bare-id cards get artwork
+  through `window.hydrate_card`. `window.push_page` drops an older Details/Person page (tags
+  are unique in Adw.NavigationView), so Back returns to where that chain started.
 - Streams is a split screen: 40 % info panel (backdrop, logo, episode, synopsis) and 60 % with
   addon filter chips ("All (n)", one per answering addon) above stream cards. Cards show badges
   from `src/stream_badges.py`; order is addon order, then resolution, then the addon's order.

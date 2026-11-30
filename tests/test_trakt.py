@@ -157,6 +157,35 @@ class TraktTests(unittest.TestCase):
         self.assertEqual(self.session.request.call_args.kwargs["headers"]["Authorization"],
                          "Bearer access")
 
+    def test_people_related_and_credits(self) -> None:
+        self.session.request.side_effect = [
+            response(200, {"cast": [
+                {"characters": ["Neo"], "person": {"name": "Keanu Reeves",
+                                                   "ids": {"trakt": 1, "slug": "keanu-reeves"}}},
+                {"characters": [], "person": {"name": "No ids", "ids": {}}}]}),
+            response(200, [{"title": "Dark City", "year": 1998, "ids": {"imdb": "tt0118929"}}]),
+            response(200, {"cast": [{"characters": ["Neo"], "movie": {
+                "title": "The Matrix", "year": 1999, "ids": {"imdb": "tt0133093"}}},
+                {"characters": ["John"], "movie": {
+                    "title": "John Wick", "year": 2014, "ids": {"imdb": "tt2911666"}}}]}),
+            response(200, {"cast": [{"characters": ["Host"], "show": {
+                "title": "A Show", "year": 2005, "ids": {"imdb": "tt0000002"}}}]}),
+        ]
+        self.assertEqual(self.client.people("movie", "tt0133093"), [
+            {"id": "keanu-reeves", "name": "Keanu Reeves", "character": "Neo"}])
+        self.assertEqual(self.session.request.call_args.args[1], API + "/movies/tt0133093/people")
+        self.assertEqual(self.client.related("series", "tt0133093"), [
+            {"id": "tt0118929", "type": "series", "name": "Dark City", "releaseInfo": "1998"}])
+        self.assertEqual(self.session.request.call_args.args[1], API + "/shows/tt0133093/related")
+        credits = self.client.credits("keanu-reeves")
+        self.assertEqual([meta["id"] for meta in credits], ["tt2911666", "tt0000002", "tt0133093"])
+        self.assertEqual(credits[1]["type"], "series")
+        # Answers are kept: asking again makes no request.
+        self.client.people("movie", "tt0133093")
+        self.assertEqual(self.session.request.call_count, 4)
+        self.assertEqual(self.client.people("movie", "not-imdb"), [])
+        self.assertEqual(self.client.credits("../x"), [])
+
     def test_failed_pull_keeps_previous_snapshot(self) -> None:
         self.authorize()
         self.profile.set_setting("trakt_snapshot", {"watchlist": [{"id": "tt01"}]})

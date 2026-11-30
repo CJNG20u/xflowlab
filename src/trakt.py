@@ -114,6 +114,7 @@ class TraktClient:
         self.client_id = client_id
         self.secret = secret
         self.session = session if session is not None else requests.Session()
+        self.memo: dict[str, tuple[float, Any]] = {}  # public answers, six hours
 
     @property
     def configured(self) -> bool:
@@ -250,6 +251,54 @@ class TraktClient:
         items = discover_metas(data if isinstance(data, list) else [], type_)
         profile.set_setting(DISCOVER_CACHE, {**cache, key: {"at": now, "items": items}})
         return items
+
+    def public(self, path: str, **params: str) -> Any:
+        """Public Trakt data (client id only), cached in memory for six hours."""
+        key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+        cached = self.memo.get(key)
+        if cached is not None and monotonic() - cached[0] < DISCOVER_TTL:
+            return cached[1]
+        data = self.data(self.request("GET", path, params=params or None))
+        self.memo[key] = (monotonic(), data)
+        if len(self.memo) > 200:
+            self.memo.pop(next(iter(self.memo)))
+        return data
+
+    def people(self, type_: str, item_id: str) -> list[dict[str, str]]:
+        """Cast of a movie/series: name, Trakt person id (slug) and character."""
+        if not IMDB.fullmatch(item_id):
+            return []
+        kind = "movies" if type_ == "movie" else "shows"
+        data = self.public(f"/{kind}/{item_id}/people")
+        cast = data.get("cast") if isinstance(data, dict) else None
+        people = []
+        for row in cast or []:
+            person = row.get("person") if isinstance(row, dict) else None
+            ids = person.get("ids") if isinstance(person, dict) else None
+            person_id = (ids or {}).get("slug") or (ids or {}).get("trakt")
+            if person_id and person.get("name"):
+                characters = row.get("characters") or []
+                people.append({"id": str(person_id), "name": str(person["name"]),
+                               "character": str(characters[0]) if characters else ""})
+        return people[:20]
+
+    def related(self, type_: str, item_id: str) -> list[dict[str, Any]]:
+        if not IMDB.fullmatch(item_id):
+            return []
+        kind = "movies" if type_ == "movie" else "shows"
+        data = self.public(f"/{kind}/{item_id}/related", limit="20")
+        return discover_metas(data if isinstance(data, list) else [], type_)
+
+    def credits(self, person_id: str) -> list[dict[str, Any]]:
+        """A person's films and series (as cast), newest first."""
+        if not re.fullmatch(r"[\w-]+", person_id):
+            return []
+        metas: list[dict[str, Any]] = []
+        for kind, type_ in (("movies", "movie"), ("shows", "series")):
+            data = self.public(f"/people/{person_id}/{kind}")
+            cast = data.get("cast") if isinstance(data, dict) else None
+            metas += discover_metas(cast if isinstance(cast, list) else [], type_)
+        return sorted(metas, key=lambda meta: meta.get("releaseInfo") or "", reverse=True)
 
     def sync(self, profile: ProfileData) -> bool:
         if not self.configured or profile.get_trakt_auth() is None:
@@ -399,6 +448,8 @@ def discover_metas(rows: list[Any], type_: str) -> list[dict[str, Any]]:
         media = row.get(field) if isinstance(row.get(field), dict) else row
         item_id = imdb(media)
         if item_id:
-            metas.setdefault(item_id, {"id": item_id, "type": type_,
-                                       "name": media.get("title") or item_id})
+            meta = {"id": item_id, "type": type_, "name": media.get("title") or item_id}
+            if isinstance(media.get("year"), int):
+                meta["releaseInfo"] = str(media["year"])
+            metas.setdefault(item_id, meta)
     return list(metas.values())

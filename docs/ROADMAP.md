@@ -138,7 +138,8 @@ Settings → Content & Discovery → Metadata, phone setup field. Tests: `tests/
 | Runtime, release, cast, directors, companies, collection | Done | |
 | Artwork priority | Done | Addon first / TMDB first |
 | Trailers | Done (1.28.0) | Details "Trailer" button: addon `trailerStreams`/`trailers`, else TMDB; plays via yt-dlp, saves no progress |
-| Actor pages, related/similar, recommendations, upcoming episodes | Missing | |
+| Actor pages, related/similar | Done (1.33.0) | Details → Cast row (Trakt people) opens an actor page of films/series; "More like this" (Trakt related) |
+| Upcoming episodes | see Milestone 6 calendar | |
 | MDBList, Fanart.tv, TVDB | Missing | Need their own keys; add with the same pattern |
 | No paid subscription needed | Done | Everything works without keys |
 

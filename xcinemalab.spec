@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.32.0
+Version:        1.33.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.33.0-1
+- Cast row, actor pages and More like this on Details (Trakt)
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.32.0-1
 - Simkl sync with a user-supplied client ID: device sign-in, history pull and watched marks
 

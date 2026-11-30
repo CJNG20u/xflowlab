@@ -35,6 +35,7 @@ from .views.common import (  # noqa: E402
     PosterCard, ScrollBody, picture, restart_animation, reveal_focus, title,
 )
 from .views.details import DetailsView, Playback, episode_number  # noqa: E402
+from .views.person import PersonView  # noqa: E402
 from .views.discover import DiscoverView  # noqa: E402
 from .views.home import HomeView, find_meta, resumable  # noqa: E402
 from .views.library import LibraryView  # noqa: E402
@@ -143,6 +144,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         self.tint_key = ""
         self.library: LibraryView | None = None
         self.details: DetailsView | None = None
+        self.person: PersonView | None = None
         self.streams: StreamsView | None = None
         self.playback: PlaybackView | None = None
         self.pending_playback: object | None = None
@@ -640,6 +642,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             return [self.settings_hub.categories, *self.settings_hub.rows.values()]
         if section == "Details" and self.details is not None:
             return self.details.focus_rows()
+        if section == "Person" and self.person is not None:
+            return self.person.focus_rows()
         if section == "Streams" and self.streams is not None:
             return self.streams.focus_rows()
         cards = self.cards.get(section, [])
@@ -748,7 +752,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
-        self.nav.push(page)
+        self.push_page(page, replacing=("Details", "Person"))
 
         def current() -> bool:
             return self.details is view
@@ -781,6 +785,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                     elif meta:
                         view.loaded(meta, progress, saved)
                         self.enrich_details(view)
+                        self.load_details_extras(view, profile)
                         if type_ == "series" and not view.seasons:
                             view.offer_retry("No episodes available.", retry)
                     else:
@@ -793,6 +798,75 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
 
             self.submit_browse(profile, current, local, local_ready,
                                lambda error: view.offer_retry(error, retry))
+
+        load()
+
+    def push_page(self, page: Adw.NavigationPage, *, replacing: tuple[str, ...]) -> None:
+        """Push a page; an older copy of the same kind (a tag can only be used once) and the
+        pages above it are dropped, so Back returns to where that chain started."""
+        stack = self.nav.get_navigation_stack()
+        pages = [stack.get_item(index) for index in range(stack.get_n_items())]
+        first = next((index for index, item in enumerate(pages)
+                      if item.get_tag() in replacing), None)
+        if first is None:
+            self.nav.push(page)
+        else:
+            self.nav.replace([*pages[:first], page])
+
+    def hydrate_card(self, profile: ProfileData, scroll: ScrollBody, card: PosterCard) -> None:
+        """Fill a card made from bare ids (Trakt) with artwork from the addons, when shown."""
+        type_, item_id = card.meta["type"], card.meta["id"]
+        subtitle = str(card.meta.get("releaseInfo") or "")
+
+        def job() -> Json:
+            return find_meta(self.addon_client, profile.list_addons(), type_, item_id)
+
+        def done(meta: Json) -> None:
+            if meta and card.get_root() is self:
+                card.update(meta, subtitle, self.images, scroll)
+
+        scroll.when_visible(card, lambda: self.submit_browse(
+            profile, lambda: True, job, done, lambda _error: None))
+
+    def load_details_extras(self, view: DetailsView, profile: ProfileData) -> None:
+        """Cast and "More like this" from Trakt's public data (builds with Trakt)."""
+        client = self.trakt.client
+        meta = view.meta
+        if not client.configured or meta.get("type") not in ("movie", "series"):
+            return
+        type_, item_id = meta["type"], str(meta.get("id") or "")
+
+        def job() -> tuple[list[dict[str, str]], list[Json]]:
+            return client.people(type_, item_id), client.related(type_, item_id)
+
+        def done(result: tuple[list[dict[str, str]], list[Json]]) -> None:
+            people, related = result
+            view.set_people(people, self.open_person)
+            view.set_related(related, self.open_details,
+                             lambda scroll, card: self.hydrate_card(profile, scroll, card))
+
+        self.submit_browse(profile, lambda: self.details is view, job, done,
+                           lambda error: log.info("Details extras: %s", error))
+
+    def open_person(self, person: dict[str, str]) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        self.last_focus[self.section()] = self.get_focus()
+        client = self.trakt.client
+        view = PersonView(person, self.images, self.open_details,
+                          lambda scroll, card: self.hydrate_card(profile, scroll, card),
+                          lambda: self.content_ready("Person"))
+        self.person = view
+        page = Adw.NavigationPage.new(view, person["name"])
+        page.set_tag("Person")
+        self.push_page(page, replacing=("Person",))
+
+        def load() -> None:
+            view.loading()
+            self.submit_browse(profile, lambda: self.person is view,
+                               lambda: client.credits(person["id"]), view.set_credits,
+                               lambda error: view.failed(error, load))
 
         load()
 
@@ -1509,9 +1583,12 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             self.pending_playback = None
             self.streams = None
             self.last_focus.pop("Streams", None)
-        if section not in ("Details", "Streams", "Playback"):
+        if section not in ("Details", "Streams", "Playback", "Person"):
             self.details = None
             self.last_focus.pop("Details", None)
+        if section not in ("Person", "Details", "Streams", "Playback"):
+            self.person = None
+            self.last_focus.pop("Person", None)
         if section == "Home":
             self.prepare_home()
         if section == "Library" and self.library is not None:
@@ -1520,7 +1597,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             self.discover.load()
         if section == "Settings":
             self.load_settings_values()
-        if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams"):
+        if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams",
+                           "Person"):
             self.set_tint(None)
         self.restore_focus()
 
@@ -1821,7 +1899,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                 return True
             if section == "Settings":
                 return self.move_settings_focus(focus, direction)
-            if section in ("Home", "Details", "Search", "Library", "Discover", "Streams", "Addons"):
+            if section in ("Home", "Details", "Search", "Library", "Discover", "Streams", "Addons",
+                           "Person"):
                 return self.move_browse_focus(section, focus, direction)
             cards = self.cards.get(section, [])
             if not cards:

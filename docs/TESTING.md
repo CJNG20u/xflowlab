@@ -300,6 +300,12 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.33.0 — Cast, actor pages, More like this
+
+- [ ] Open The Matrix and scroll down past the actions: a "Cast" row (Keanu Reeves / Neo …) and a "More like this" row of posters.
+- [ ] OK on Keanu Reeves: his page lists Movies and Series rows, newest first, with posters filling in. OK on a title opens its Details; Back returns to the actor page, Back again to the first Details, then to Home.
+- [ ] Kids profile: titles above the limit are left out of both rows and the actor page.
+
 ### 1.32.0 — Simkl (bring your own client ID)
 
 - [ ] On simkl.com → Settings → Developer, create a free app of type "TV, devices & command line" and copy its client ID.
