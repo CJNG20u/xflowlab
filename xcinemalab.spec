@@ -61,7 +61,7 @@ install -Dm0644 packaging/%{appid}.svg %{buildroot}%{_datadir}/icons/hicolor/sca
 
 %check
 ruff check src tests
-GTK_A11Y=none xvfb-run -a dbus-run-session -- python3 -m pytest -q
+GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none xvfb-run -a dbus-run-session -- python3 -m pytest -q
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
 PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" \
     %{buildroot}%{_datadir}/%{name}/vendor/mpv.py
