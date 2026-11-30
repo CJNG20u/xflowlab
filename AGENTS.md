@@ -157,7 +157,11 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   underneath; hidden when empty. Catalog rows = 2:3 posters (~190×285), titled
   "Popular - Movie" (addon name added if not Cinemeta), ending with a "See All ›" card that opens
   the catalog in Discover.
-- Library: filters All/Movies/Series/Unwatched/In progress/Watched, sorts, "N of M episodes";
+- Library: **Lists…** opens the Library, Favorites and custom collections with their own filter
+  and sort. Create, rename and confirm deletion here. Long OK on a poster edits membership.
+  The collection tables are profile-scoped and independent of the Library and progress.
+  Home rows (`favorites` and `collection:<id>`) are opt-in and link to the full list with See All.
+- Library filters All/Movies/Series/Unwatched/In progress/Watched, sorts, "N of M episodes";
   remembered per profile (`library_view`). Home rows in `home_rows.OPT_IN` (Recently Watched)
   stay hidden until shown. Details (series) → Watched… marks a season or the series.
 - Discover (rail item, can be hidden in Appearance; remembers type, catalog and genre in

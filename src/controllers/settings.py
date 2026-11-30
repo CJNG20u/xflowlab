@@ -24,7 +24,7 @@ from ..addons import (  # noqa: E402
 )
 from ..app_info import VERSION, build_commit, log_path  # noqa: E402
 from ..db import CINEMETA, Addon, ProfileData, Progress  # noqa: E402
-from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout  # noqa: E402
+from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, collection_row_key  # noqa: E402
 from ..subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle, color_name  # noqa: E402
 from .. import layout  # noqa: E402
 from ..theme import THEMES, Appearance, accent_hex  # noqa: E402
@@ -164,6 +164,8 @@ class SettingsController:
                         names.extend(lists)
                         if not lists:
                             list_error = "No custom lists on Trakt."
+            names.extend((collection_row_key(item.id, item.favorite), item.name)
+                         for item in profile.list_collections())
             names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))
             return names, RowLayout.load(profile.get_setting(SETTING)), list_error, retry_lists
 

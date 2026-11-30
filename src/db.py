@@ -46,7 +46,34 @@ MIGRATIONS = ((
         access_token TEXT NOT NULL, refresh_token TEXT NOT NULL, expires_at INTEGER NOT NULL,
         username TEXT NOT NULL
     )""",
-),)
+), (
+    """CREATE TABLE media_collections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL,
+        favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
+        UNIQUE (profile_id, id),
+        UNIQUE (profile_id, name_key)
+    )""",
+    """CREATE UNIQUE INDEX media_collections_one_favorites
+       ON media_collections(profile_id) WHERE favorite = 1""",
+    """INSERT INTO media_collections (profile_id, name, name_key, favorite)
+       SELECT id, 'Favorites', 'favorites', 1 FROM profiles""",
+    """CREATE TABLE media_collection_items (
+        profile_id INTEGER NOT NULL,
+        collection_id INTEGER NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('movie', 'series')),
+        meta_id TEXT NOT NULL,
+        meta_json TEXT NOT NULL,
+        added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (profile_id, collection_id, type, meta_id),
+        FOREIGN KEY (profile_id, collection_id)
+            REFERENCES media_collections(profile_id, id) ON DELETE CASCADE
+    )""",
+    """CREATE INDEX media_collection_items_title
+       ON media_collection_items(profile_id, type, meta_id)""",
+))
 
 
 @dataclass(frozen=True)
@@ -83,6 +110,13 @@ class LibraryItem:
     meta_id: str
     meta_json: str
     added_at: str
+
+
+@dataclass(frozen=True)
+class MediaCollection:
+    id: int
+    name: str
+    favorite: bool
 
 
 @dataclass(frozen=True)
@@ -160,6 +194,8 @@ class Database:
         ).fetchone()
         conn.execute("INSERT INTO addons (profile_id, url, position) VALUES (?, ?, 0)",
                      (row[0], CINEMETA))
+        conn.execute("INSERT INTO media_collections (profile_id, name, name_key, favorite) "
+                     "VALUES (?, 'Favorites', 'favorites', 1)", (row[0],))
         return Profile(*row)
 
     @staticmethod
@@ -376,6 +412,83 @@ class ProfileData:
     def delete_library(self, type_: str, meta_id: str) -> None:
         self._query("DELETE FROM library WHERE profile_id = ? AND type = ? AND meta_id = ?",
                     type_, meta_id)
+
+    def list_collections(self) -> list[MediaCollection]:
+        return [MediaCollection(id_, name, bool(favorite)) for id_, name, favorite in self._query(
+            "SELECT id, name, favorite FROM media_collections WHERE profile_id = ? "
+            "ORDER BY favorite DESC, name_key, id"
+        )]
+
+    @staticmethod
+    def collection_name(name: str) -> str:
+        name = name.strip()
+        if not 1 <= len(name) <= 40:
+            raise ValueError("Enter a collection name of 1 to 40 characters.")
+        if name.casefold() == "favorites":
+            raise ValueError("Favorites is reserved.")
+        return name
+
+    def create_collection(self, name: str) -> MediaCollection:
+        name = self.collection_name(name)
+        rows = self._query("""
+            INSERT INTO media_collections (profile_id, name, name_key) VALUES (?, ?, ?)
+            ON CONFLICT (profile_id, name_key) DO NOTHING RETURNING id
+        """, name, name.casefold())
+        if not rows:
+            raise ValueError("A collection with that name already exists.")
+        return MediaCollection(rows[0][0], name, False)
+
+    def rename_collection(self, collection_id: int, name: str) -> MediaCollection:
+        name = self.collection_name(name)
+        try:
+            rows = self._query("""
+                UPDATE media_collections SET name = ?2, name_key = ?3
+                WHERE profile_id = ?1 AND id = ?4 AND favorite = 0 RETURNING id
+            """, name, name.casefold(), collection_id)
+        except sqlite3.IntegrityError:
+            raise ValueError("A collection with that name already exists.") from None
+        if not rows:
+            raise ValueError("That collection is unavailable.")
+        return MediaCollection(collection_id, name, False)
+
+    def delete_collection(self, collection_id: int) -> None:
+        rows = self._query("""
+            DELETE FROM media_collections WHERE profile_id = ? AND id = ? AND favorite = 0
+            RETURNING id
+        """, collection_id)
+        if not rows:
+            raise ValueError("That collection is unavailable.")
+
+    def list_collection_items(self, collection_id: int) -> list[LibraryItem]:
+        return [LibraryItem(*row) for row in self._query(
+            "SELECT type, meta_id, meta_json, added_at FROM media_collection_items "
+            "WHERE profile_id = ? AND collection_id = ? ORDER BY added_at DESC, rowid DESC",
+            collection_id,
+        )]
+
+    def title_collections(self, type_: str, meta_id: str) -> set[int]:
+        return {row[0] for row in self._query(
+            "SELECT collection_id FROM media_collection_items "
+            "WHERE profile_id = ? AND type = ? AND meta_id = ?", type_, meta_id,
+        )}
+
+    def put_collection_item(self, collection_id: int, type_: str, meta_id: str,
+                            meta_json: str) -> None:
+        try:
+            self._query("""
+                INSERT INTO media_collection_items
+                (profile_id, collection_id, type, meta_id, meta_json) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (profile_id, collection_id, type, meta_id)
+                DO UPDATE SET meta_json = excluded.meta_json
+            """, collection_id, type_, meta_id, meta_json)
+        except sqlite3.IntegrityError:
+            raise ValueError("Could not add this title to the collection.") from None
+
+    def delete_collection_item(self, collection_id: int, type_: str, meta_id: str) -> None:
+        self._query("""
+            DELETE FROM media_collection_items
+            WHERE profile_id = ? AND collection_id = ? AND type = ? AND meta_id = ?
+        """, collection_id, type_, meta_id)
 
     def get_setting(self, key: str, default: object = None) -> object:
         rows = self._query("SELECT value FROM settings WHERE profile_id = ? AND key = ?", key)

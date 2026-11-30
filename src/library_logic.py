@@ -1,12 +1,13 @@
 """Watch state for Library filters, sorts and completion, and bulk watched marks (pure logic)."""
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from .db import Progress
+from .db import LibraryItem, Progress
 
 FILTERS = ("All", "Movies", "Series", "Unwatched", "In progress", "Watched")
 SORTS = ("Recently added", "Title", "Last watched", "Year", "Rating")
@@ -17,6 +18,18 @@ UP_NEXT = "upnext"  # Home row key: Up Next (next unwatched episode of series yo
 UP_NEXT_LIMIT = 12
 UPCOMING = "upcoming"  # Home row key: Upcoming Episodes (next two weeks)
 UPCOMING_DAYS = 14
+
+
+def collection_view_key(collection_id: int) -> str:
+    return f"{SETTING}:{collection_id}"
+
+
+def library_meta(item: LibraryItem) -> dict[str, Any]:
+    try:
+        data = json.loads(item.meta_json)
+    except ValueError:
+        data = {}
+    return {**(data if isinstance(data, dict) else {}), "id": item.meta_id, "type": item.type}
 
 
 @dataclass

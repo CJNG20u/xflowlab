@@ -23,7 +23,7 @@ from .addons import (  # noqa: E402
     TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, AddonResult, Json,
 )
 from .app_info import VERSION  # noqa: E402
-from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
+from .db import Addon, Database, MediaCollection, Profile, ProfileData, Progress  # noqa: E402
 from .subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle  # noqa: E402
 from .images import ImageLoader  # noqa: E402
 from .navigation import Back, BackPolicy, next_index  # noqa: E402
@@ -90,6 +90,7 @@ from .stream_selector import (  # noqa: E402
 )
 from .views.trakt import TraktSettings  # noqa: E402
 from .controllers.settings import SettingsController  # noqa: E402
+from .controllers.collections import CollectionsController  # noqa: E402
 from .controllers.addons import AddonsController  # noqa: E402
 from .controllers.simkl import SimklController  # noqa: E402
 from .simkl import SimklClient  # noqa: E402
@@ -107,7 +108,7 @@ GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
                   "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
 
 
-class CinemaWindow(SettingsController, AddonsController, SimklController,
+class CinemaWindow(SettingsController, AddonsController, SimklController, CollectionsController,
                    Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
                  database: Database | None = None) -> None:
@@ -622,7 +623,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                         show_art=self.set_stage_art, see_all=self.see_all,
                         discover=lambda key: self.trakt.client.discover(profile, key),
                         trakt_client=self.trakt.client if self.trakt.client.configured else None,
-                        fetch_ratings=fetch_ratings, fetch_artwork=fetch_artwork)
+                        fetch_ratings=fetch_ratings, fetch_artwork=fetch_artwork,
+                        open_collection=self.show_collection)
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)
@@ -648,7 +650,9 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         search = SearchView(profile, self.addon_client, self.images, submit_search,
                             self.open_details, lambda: self.content_ready("Search"))
         library = LibraryView(profile, self.images, submit_library, self.open_details,
-                              lambda: self.content_ready("Library"))
+                              lambda: self.content_ready("Library"), self.choose_library_list,
+                              self.manage_library_collection,
+                              lambda: self.refresh_collection_views(library=False))
         discover = DiscoverView(profile, self.addon_client, self.images, submit_discover,
                                 self.open_details, lambda: self.content_ready("Discover"))
         self.search, self.library, self.discover = search, library, discover
@@ -1740,7 +1744,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         profile = self.active_profile
         home = self.home
         origin = self.section()
-        if profile is None or home is None or origin not in ("Home", "Search", "Library"):
+        if profile is None or home is None or origin not in ("Home", "Search", "Library", "Discover"):
             return
         type_, item_id = card.meta["type"], card.meta["id"]
 
@@ -1748,16 +1752,16 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             return (self.home is home and self.section() == origin
                     and self.get_focus() is card)
 
-        def status() -> tuple[bool, Progress | None]:
+        def status() -> tuple[bool, Progress | None, list[MediaCollection], set[int]]:
             saved = any((item.type, item.meta_id) == (type_, item_id)
                         for item in profile.list_library())
             item = next((item for item in list_progress(profile)
                          if (item.type, item.meta_id) == (type_, item_id)
                          and not item.watched and item.position_s > 0), None)
-            return saved, item
+            return saved, item, profile.list_collections(), profile.title_collections(type_, item_id)
 
-        def show(result: tuple[bool, Progress | None]) -> None:
-            saved, item = result
+        def show(result: tuple[bool, Progress | None, list[MediaCollection], set[int]]) -> None:
+            saved, item, collections, members = result
 
             def toggle() -> None:
                 self.close_popover()
@@ -1791,7 +1795,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
 
             first = dialog_button("Remove from Library" if saved else "Add to Library", toggle,
                                   menu=True)
-            items = [first]
+            items = [first, *self.collection_actions(card, profile, collections, members)]
             # A series poster can mark the episode currently being resumed.
             if type_ != "series" or item is not None:
                 items.append(dialog_button("Mark watched", mark, menu=True))

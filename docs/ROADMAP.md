@@ -14,22 +14,21 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37 (1.35.0) shipped to main with personal Trakt rows and paging. M38 (1.36.0)
-  followed at `5033b63d235c3f2c791b049474cca7f67cbc9bb3` with opt-in MDBList ratings.
-  Fedora CI passed pytest, Ruff and RPM installation for both.
-- M39 candidate (1.37.0) adds optional Fanart.tv, per-profile artwork priority and language,
-  and setup on the TV and phone. Home's focused title and Details retain addon artwork during
-  loading and if an optional provider is unavailable. Direct TVDB integration is deferred
-  because its v4 API requires project authorization and either licensing or subscriber PINs.
-  Fanart.tv resolves supported series through IMDb without a separate TheTVDB key.
-- Relevant files: `src/fanart.py`, `src/metadata.py`, `src/phone_setup.py`,
-  `src/views/hero.py`, `tests/test_fanart.py`, `tests/test_home_ui.py`.
-- Pending: confirm M39 Fedora CI and physical checks in `docs/TESTING.md`.
-  Live provider tests require viewer-supplied keys. The local shell lacks pytest, Ruff and Xvfb.
-- Next: M40 collections and favorites. M41–M49 remain queued in the continuation plan:
-  Discover/Search, avatars, Jellyfin/local media, tracking sync, controller refactoring,
+- M37 (1.35.0) added personal Trakt rows, M38 (1.36.0) added MDBList ratings and M39
+  (1.37.0, `e428a3c1feb2cb6d8bda3f2b4b917b76b4fb6666`) added optional Fanart.tv and
+  localized artwork. All three are on main and passed Fedora pytest, Ruff and RPM
+  installation checks. Live provider checks still need viewer accounts or keys.
+- M40 candidate (1.38.0) adds profile-specific Favorites and collections, remote
+  membership and collection management, independent Library list sorts, and opt-in
+  Home rows. A migration adds list tables while preserving Library and progress.
+- Relevant files: `src/db.py`, `src/controllers/collections.py`, `src/views/library.py`,
+  `src/views/home.py`, `tests/test_collections.py` and `tests/test_home_ui.py`.
+- Pending: confirm M40 Fedora CI and the remote checklist in `docs/TESTING.md`.
+  Direct TheTVDB support still requires project authorization and either licensing
+  or subscriber PINs. The project license remains an owner decision.
+- Next: M41 Discover and Search filtering, history, suggestions and pagination.
+  M42–M49 remain queued: avatars, Jellyfin/local media, tracking sync, controller refactoring,
   Linux home theater, performance, security/reliability and production readiness.
-  The project license remains an owner decision.
 
 ## Milestone order and dependencies
 
@@ -177,7 +176,7 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Trending / recommendations | Done (1.31.0) | Opt-in Trakt rows: Trending Movies/Series (public), Recommended (signed in) |
 | New releases | Done (1.34.0) | Opt-in "Box Office · Trakt" and "New on Disc & Digital · Trakt" (last 30 days, most voted) |
 | Trakt lists | Done (M37, 1.35.0) | Opt-in personal lists, show/hide/reorder, paged movies and series, artwork and per-profile cache. Fedora CI passed. HTPC checks pending. |
-| Custom collections, favorites | Missing | Library is the favorites list today |
+| Custom collections, favorites | Implemented (M40, 1.38.0 candidate) | Independent profile lists, membership, sorting and optional Home rows. |
 | Library filters (type, unwatched, watched, in progress) | Done | |
 | Sorts (title, added, last watched, year, rating) | Done | Unknown year/rating last |
 | Completion %, watched indicators | Done | "N of M episodes" when the episode list is known |

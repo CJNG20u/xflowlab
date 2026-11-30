@@ -300,6 +300,19 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.38.0 — Collections and Favorites
+
+- [ ] In Library, choose Lists… → New collection. Name it with the remote keyboard.
+  Select Manage collection to rename it, then cancel and confirm deletion in separate attempts.
+- [ ] Hold OK on a movie and series in Home, Search, Discover and Library. Add each to
+  Favorites and a collection, then remove them. Library membership and watched progress
+  remain available, and focus returns to the same control or a surviving poster.
+- [ ] Set title sort in one collection and a different sort in Favorites. Restart and check
+  both. Enable and reorder these rows in Home rows. Use See All and confirm it opens the
+  appropriate Library list with its remembered filters.
+- [ ] Upgrade or restore a 1.37.0 database. Check that existing saved titles and watched
+  progress remain available. Switch profiles and verify collection names and items stay separate.
+
 ### 1.37.0 — Artwork providers
 
 - [ ] With keys unset, browse Home and open Details. Cinemeta and other enabled addons

@@ -8,6 +8,8 @@ CONTINUE = "continue"
 WATCHLIST = "watchlist"
 SETTING = "home_rows"
 TRAKT_LIST_PREFIX = "trakt-list:"
+COLLECTION_PREFIX = "collection:"
+FAVORITES = "favorites"
 # Rows added in later versions that stay off until the viewer shows them (no surprise rows).
 OPT_IN = frozenset({"recent", "upnext", "trakt-trending-movies", "trakt-trending-series",
                     "trakt-recommended-movies", "trakt-recommended-series",
@@ -15,7 +17,12 @@ OPT_IN = frozenset({"recent", "upnext", "trakt-trending-movies", "trakt-trending
 
 
 def opt_in(key: str) -> bool:
-    return key in OPT_IN or key.startswith(TRAKT_LIST_PREFIX)
+    return (key in OPT_IN or key == FAVORITES
+            or key.startswith((TRAKT_LIST_PREFIX, COLLECTION_PREFIX)))
+
+
+def collection_row_key(collection_id: int, favorite: bool) -> str:
+    return FAVORITES if favorite else f"{COLLECTION_PREFIX}{collection_id}"
 
 
 def catalog_key(addon_url: str, type_: str, catalog_id: str) -> str:

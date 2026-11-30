@@ -1,15 +1,16 @@
 """Profile-scoped library grid with local filtering and sorting."""
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 
 from gi.repository import Gtk
 
+from .. import parental
 from ..addons import Json
-from ..db import LibraryItem, ProfileData
+from ..db import MediaCollection, ProfileData
 from ..library_logic import (
-    FILTERS, SETTING, SORTS, WatchState, completion, load_view, matches, sort_items, watch_states,
+    FILTERS, SETTING, SORTS, WatchState, collection_view_key, completion, library_meta,
+    load_view, matches, sort_items, watch_states,
 )
 from ..trakt import list_progress
 from ..images import ImageLoader
@@ -20,10 +21,15 @@ COLUMNS = 4
 
 class LibraryView(Gtk.Box):
     def __init__(self, profile: ProfileData, images: ImageLoader, submit: Job,
-                 open_details: Callable[[PosterCard], None], focus_ready: Callable[[], None]) -> None:
+                 open_details: Callable[[PosterCard], None], focus_ready: Callable[[], None],
+                 choose_list: Callable[[Gtk.Button], None],
+                 manage_collection: Callable[[Gtk.Button, MediaCollection], None],
+                 collection_sort_changed: Callable[[], None]) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.profile, self.images, self.submit = profile, images, submit
         self.open_details, self.focus_ready = open_details, focus_ready
+        self.collection_sort_changed = collection_sort_changed
+        self.collection: MediaCollection | None = None
         self.items: list[Json] = []
         self.cards: list[PosterCard] = []
         self.filter = "All"
@@ -31,7 +37,21 @@ class LibraryView(Gtk.Box):
         self.states: dict[tuple[str, str], WatchState] = {}
         self.dirty = True
         self.generation = 0
-        self.append(label("Library", "section-title"))
+        header = Gtk.Box(spacing=8)
+        self.heading = label("Library", "section-title")
+        header.append(self.heading)
+        self.lists = Gtk.Button(label="Lists…", css_classes=["pill"])
+        self.lists.connect("clicked", choose_list)
+        header.append(self.lists)
+        self.manage = Gtk.Button(label="Manage collection", css_classes=["pill"], visible=False)
+
+        def manage_current(button: Gtk.Button) -> None:
+            if self.collection is not None:
+                manage_collection(button, self.collection)
+
+        self.manage.connect("clicked", manage_current)
+        header.append(self.manage)
+        self.append(header)
         bar = Gtk.Box(spacing=8)
         self.append(bar)
         self.controls: list[Gtk.Button] = []
@@ -61,7 +81,8 @@ class LibraryView(Gtk.Box):
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
         controls = self.controls + ([self.retry] if self.retry.get_visible() else [])
-        return [controls, *(self.cards[i:i + COLUMNS] for i in range(0, len(self.cards), COLUMNS))]
+        return [[self.lists, *([self.manage] if self.manage.get_visible() else [])], controls,
+                *(self.cards[i:i + COLUMNS] for i in range(0, len(self.cards), COLUMNS))]
 
     def apply_filter(self, _selected: Gtk.Button | None, name: str, *, save: bool = True) -> None:
         self.filter = name
@@ -77,12 +98,31 @@ class LibraryView(Gtk.Box):
     def toggle_sort(self, button: Gtk.Button) -> None:
         self.sort_name = SORTS[(SORTS.index(self.sort_name) + 1) % len(SORTS)]
         button.set_label(f"Sort: {self.sort_name}")
-        self.save_view()
+        self.save_view(sort_changed=True)
         self.render()
 
-    def save_view(self) -> None:
+    def select_collection(self, collection: MediaCollection | None) -> None:
+        if self.collection == collection:
+            return
+        self.collection = collection
+        self.heading.set_label(collection.name if collection else "Library")
+        self.manage.set_visible(collection is not None and not collection.favorite)
+        for card in self.cards:
+            self.grid.remove(card)
+        self.cards.clear()
+        self.items.clear()
+        self.dirty = True
+        self.load()
+
+    def view_key(self) -> str:
+        return SETTING if self.collection is None else collection_view_key(self.collection.id)
+
+    def save_view(self, *, sort_changed: bool = False) -> None:
         view = {"filter": self.filter, "sort": self.sort_name}
-        self.submit(lambda: self.profile.set_setting(SETTING, view), lambda _: None,
+        key = self.view_key()
+        refresh = sort_changed and self.collection is not None
+        self.submit(lambda: self.profile.set_setting(key, view),
+                    lambda _: self.collection_sort_changed() if refresh else None,
                     lambda _: None)
 
     def load(self) -> None:
@@ -97,10 +137,13 @@ class LibraryView(Gtk.Box):
         self.placeholder.set_visible(not self.cards)
         self.focus_ready()
 
+        collection, key = self.collection, self.view_key()
+
         def read() -> tuple[list[Json], dict, tuple[str, str]]:
-            return ([self.metadata(item) for item in self.profile.list_library()],
-                    watch_states(list_progress(self.profile)),
-                    load_view(self.profile.get_setting(SETTING)))
+            items = (self.profile.list_library() if collection is None
+                     else self.profile.list_collection_items(collection.id))
+            return ([library_meta(item) for item in items], watch_states(list_progress(self.profile)),
+                    load_view(self.profile.get_setting(key)))
 
         def loaded(result: tuple[list[Json], dict, tuple[str, str]]) -> None:
             if generation == self.generation:
@@ -119,16 +162,8 @@ class LibraryView(Gtk.Box):
 
         self.submit(read, loaded, failed)
 
-    @staticmethod
-    def metadata(item: LibraryItem) -> Json:
-        try:
-            data = json.loads(item.meta_json)
-        except ValueError:
-            data = {}
-        return {**(data if isinstance(data, dict) else {}), "id": item.meta_id, "type": item.type}
-
     def render(self) -> None:
-        items = sort_items([item for item in self.items if matches(
+        items = sort_items([item for item in self.items if parental.visible(item) and matches(
             item, self.states.get((item["type"], item["id"])), self.filter)],
             self.sort_name, self.states)
         if items != [card.meta for card in self.cards]:
@@ -148,7 +183,8 @@ class LibraryView(Gtk.Box):
             if index is not None and self.cards:
                 self.cards[min(index, len(self.cards) - 1)].grab_focus()
         self.placeholder.set_visible(False)
+        empty = "Your Library is empty." if self.collection is None else "This list is empty."
         self.status.set_label("" if items else "No saved titles match this filter."
-                              if self.filter != "All" else "Your Library is empty.")
+                              if self.filter != "All" else empty)
         self.status.set_visible(not items)
         self.focus_ready()

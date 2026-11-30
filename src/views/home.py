@@ -8,14 +8,18 @@ from collections.abc import Callable, Iterable
 from gi.repository import GLib, Gtk
 
 from ..addons import AddonClient, AddonError, Json, home_catalogs, stored_manifest
-from ..db import Addon, ProfileData, Progress
-from ..home_rows import CONTINUE, SETTING, WATCHLIST, TRAKT_LIST_PREFIX, RowLayout, catalog_key
+from ..db import Addon, MediaCollection, ProfileData, Progress
+from ..home_rows import (
+    COLLECTION_PREFIX, CONTINUE, FAVORITES, SETTING, TRAKT_LIST_PREFIX, WATCHLIST, RowLayout,
+    catalog_key, collection_row_key,
+)
 from ..images import ImageLoader
 from ..library_logic import (
-    RECENT, UP_NEXT, UPCOMING, air_label, followed_series, next_episode, recently_watched,
-    up_next_candidates, upcoming_episodes,
+    RECENT, UP_NEXT, UPCOMING, air_label, collection_view_key, followed_series, library_meta,
+    load_view, next_episode, recently_watched, sort_items, up_next_candidates, upcoming_episodes,
+    watch_states,
 )
-from ..trakt import DISCOVER_NAMES, TraktClient, cached_snapshot, merge_progress
+from ..trakt import DISCOVER_NAMES, TraktClient, cached_snapshot, list_progress, merge_progress
 from .. import layout, parental
 from .common import (
     Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, scroll_to, string,
@@ -89,10 +93,14 @@ class HomeView(Gtk.Box):
                  discover: Callable[[str], list[Json]] | None = None,
                  trakt_client: TraktClient | None = None,
                  fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None,
-                 fetch_artwork: Callable[[Json, Callable[[Json], None]], None] | None = None
+                 fetch_artwork: Callable[[Json, Callable[[Json], None]], None] | None = None,
+                 open_collection: Callable[[MediaCollection], None] | None = None
                  ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.see_all = see_all
+        self.open_collection = open_collection
+        self.collection_rows: dict[str, tuple[Row, MediaCollection, list[Json]]] = {}
+        self.collection_generation = 0
         self.profile = profile
         self.client = client
         self.images = images
@@ -251,7 +259,78 @@ class HomeView(Gtk.Box):
                 row = self.make_row("Addon catalogs", self.body)
                 self.load_manifest(addon, row)
         self.load_custom_lists(addons)
+        self.load_collection_rows()
         self.focus_ready()
+
+    def reorder_keyed_rows(self) -> None:
+        boxes = {key: box for box, key in self.keys.items()}
+        previous = None
+        for key in self.layout.arrange(boxes):
+            self.body.reorder_child_after(boxes[key], previous)
+            previous = boxes[key]
+
+    def load_collection_rows(self) -> None:
+        if self.open_collection is None or not any(
+                key == FAVORITES or key.startswith(COLLECTION_PREFIX) for key in self.layout.shown):
+            return
+        self.collection_generation += 1
+        generation, row_layout, lock = self.collection_generation, self.layout, parental.current
+
+        def read() -> dict[str, tuple[MediaCollection, list[Json]]]:
+            output = {}
+            states = watch_states(list_progress(self.profile))
+            for collection in self.profile.list_collections():
+                key = collection_row_key(collection.id, collection.favorite)
+                if not row_layout.visible(key):
+                    continue
+                _, sort = load_view(self.profile.get_setting(collection_view_key(collection.id)))
+                items = [library_meta(item) for item in self.profile.list_collection_items(
+                    collection.id)]
+                visible = [meta for meta in items if parental.allowed(meta, lock)]
+                output[key] = (collection, sort_items(visible, sort, states)[:24])
+            return output
+
+        def loaded(rows: dict[str, tuple[MediaCollection, list[Json]]]) -> None:
+            if generation != self.collection_generation:
+                return
+            for key in self.collection_rows.keys() - rows.keys():
+                row, _, _ = self.collection_rows.pop(key)
+                self.keys.pop(row.box, None)
+                self.rows.remove(row)
+                self.body.remove(row.box)
+            for key, (collection, items) in rows.items():
+                existing = self.collection_rows.get(key)
+                if existing and existing[1:] == (collection, items):
+                    continue
+                row = existing[0] if existing else self.make_row(collection.name, self.body, key)
+                heading = row.box.get_first_child()
+                if isinstance(heading, Gtk.Label):
+                    heading.set_label(collection.name)
+                focused = next((button for button in row.buttons if button.has_focus()), None)
+                row.clear()
+                selected = None
+                for meta in items:
+                    button = self.poster(row, meta)
+                    if isinstance(focused, PosterCard) and (
+                            focused.meta["type"], focused.meta["id"]) == (meta["type"], meta["id"]):
+                        selected = button
+                row.message("" if items else "No available titles in this list.")
+                see_all = SeeAllCard()
+                see_all.connect("clicked", self.open_collection_clicked, collection)
+                row.append(see_all)
+                if isinstance(focused, SeeAllCard):
+                    selected = see_all
+                if focused is not None:
+                    (selected or row.buttons[0]).grab_focus()
+                self.collection_rows[key] = (row, collection, items)
+            self.reorder_keyed_rows()
+            self.focus_ready()
+
+        self.submit(read, loaded, lambda _: None)
+
+    def open_collection_clicked(self, _button: Gtk.Button, collection: MediaCollection) -> None:
+        if self.open_collection is not None:
+            self.open_collection(collection)
 
     def clear_custom_lists(self) -> None:
         self.custom_generation += 1
@@ -281,11 +360,7 @@ class HomeView(Gtk.Box):
                     row = self.make_row(name, self.body, key)
                     self.custom_rows.append(row)
                     self.load_custom_page(client, addons, row, key)
-            boxes = {key: box for box, key in self.keys.items()}
-            previous = None
-            for key in self.layout.arrange(boxes):
-                self.body.reorder_child_after(boxes[key], previous)
-                previous = boxes[key]
+            self.reorder_keyed_rows()
             self.focus_ready()
 
         def failed(error: str) -> None:

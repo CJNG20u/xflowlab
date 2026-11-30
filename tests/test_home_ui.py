@@ -233,3 +233,39 @@ def test_hero_drops_late_provider_artwork():
     replies["tt2"]({"background": "https://fanart/two.jpg", "logo": "https://fanart/two.png"})
     assert backdrops[-1] == "https://fanart/two.jpg"
     assert hero.logo_url == "https://fanart/two.png"
+
+
+def test_library_collection_switch_ignores_old_results(tmp_path):
+    from unittest.mock import Mock
+
+    gtk_module("window")
+    from gi.repository import Gdk
+
+    from src.db import Database
+    from src.views.library import LibraryView
+
+    if Gdk.Display.get_default() is None:
+        pytest.skip("GTK integration requires a display")
+
+    db = Database(tmp_path / "cinema.db")
+    profile = db.for_profile(db.initialize()[0].id)
+    collection = profile.create_collection("Weekend")
+    profile.put_library("movie", "tt1", '{"name":"Library title"}')
+    profile.put_collection_item(collection.id, "series", "tt2", '{"name":"Collection title"}')
+    jobs = []
+    view = LibraryView(profile, Mock(), lambda job, done, fail: jobs.append((job, done, fail)),
+                       Mock(), Mock(), Mock(), Mock(), Mock())
+    view.load()
+    read_library, loaded_library, _ = jobs.pop(0)
+    view.select_collection(collection)
+    read_collection, loaded_collection, _ = jobs.pop(0)
+    loaded_collection(read_collection())
+    loaded_library(read_library())
+    assert view.heading.get_label() == "Weekend"
+    assert view.manage in view.focus_rows()[0]
+    assert [card.meta["id"] for card in view.cards] == ["tt2"]
+    view.select_collection(None)
+    read_library, loaded_library, _ = jobs.pop(0)
+    loaded_library(read_library())
+    assert [card.meta["id"] for card in view.cards] == ["tt1"]
+    assert view.manage not in view.focus_rows()[0]
