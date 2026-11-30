@@ -480,8 +480,8 @@ def test_window(tmp_path, monkeypatch):
     assert window.settings_hub.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= width
     hub = window.settings_hub
     column = hub.get_first_child()
-    assert column.get_width() < hub.get_width() * 0.4  # categories ≈ a quarter, pane the rest
-    assert hub.stack.get_width() > column.get_width()
+    # The category column keeps its own width; all extra space goes to the pane.
+    assert column.get_width() == column.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
     window.settings_hub.categories[2].grab_focus()  # Appearance: three switches
     wait_for(lambda: window.settings_hub.stack.get_visible_child_name() == "Appearance")
     toggle = next(widget for widget in iter_widgets(window.settings_hub.stack.get_visible_child())
