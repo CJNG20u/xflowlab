@@ -114,7 +114,8 @@ class LocalMetadataTests(unittest.TestCase):
                            "<uniqueid type='imdb'>tt123</uniqueid></movie>")
             poster = directory / "poster.jpg"
             poster.touch()
-            allowed = lambda name: Path(name).is_relative_to(directory)
+            def allowed(name: str) -> bool:
+                return Path(name).is_relative_to(directory)
             self.assertEqual(read_nfo([nfo], "movie", allowed), {
                 "name": "Local", "releaseInfo": "2007", "imdb_id": "tt123"})
             self.assertEqual(artwork(directory, "Local", True, allowed), {"poster": poster})

@@ -769,6 +769,9 @@ class LocalSource:
                     status = 206
                 self.send_response(status)
                 self.send_header("Accept-Ranges", "bytes")
+                if resource == "artwork":
+                    self.send_header("Content-Type", mimetypes.guess_type(path)[0]
+                                     or "application/octet-stream")
                 self.send_header("Content-Length", str(end - start + 1))
                 if status == 206:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
