@@ -46,6 +46,7 @@ class MusicItem:
     starred: bool = False
     artist_id: str = ""
     album_id: str = ""
+    owner: str = ""
 
     @classmethod
     def parse(cls, kind: str, data: dict[str, Any]) -> MusicItem | None:
@@ -58,7 +59,7 @@ class MusicItem:
         return cls(kind, item_id, title, text(data.get("artist")), text(data.get("album")),
                    text(data.get("coverArt")), count(data.get("duration")), count(data.get("track")),
                    count(data.get("year")), text(data.get("genre")), count(data.get("songCount")),
-                   bool(data.get("starred")), text(data.get("artistId")), text(data.get("albumId")))
+                   bool(data.get("starred")), text(data.get("artistId")), text(data.get("albumId")), text(data.get("owner")))
 
 
 def items(kind: str, value: object) -> list[MusicItem]:

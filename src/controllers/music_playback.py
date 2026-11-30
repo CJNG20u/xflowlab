@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from math import isfinite
 from time import monotonic
@@ -10,14 +12,17 @@ from time import monotonic
 from gi.repository import GLib, Gtk
 
 from .. import layout
+from ..music_actions import Listen, scrobble
 from ..music_library import MusicItem
 from ..music_player import MusicPlayer
 from ..music_lyrics import fetch_lyrics
-from ..subsonic import SubsonicClient
+from ..subsonic import MusicError, SubsonicClient
 from ..music_queue import REPEAT, SETTING, MusicQueue
 from ..remote_input import Action
 from ..views.now_playing import NowPlayingView
 from ..views.tv import dialog_button, menu_list
+
+log = logging.getLogger(__name__)
 
 QUALITY = "music_bitrate"
 BITRATES = (0, 320, 192, 128)
@@ -26,6 +31,9 @@ BITRATES = (0, 320, 192, 128)
 class MusicPlaybackController:
     def init_music_playback(self) -> None:
         self.music_queue = MusicQueue()
+        self.music_history = False
+        self.music_listen = Listen()
+        self.music_reports = ThreadPoolExecutor(max_workers=1, thread_name_prefix="music-history")
         self.music_player = MusicPlayer(self.music_event)
         self.music_generation = 0
         self.music_active = False
@@ -128,6 +136,9 @@ class MusicPlaybackController:
         self.music_audio.clear()
         if not retry:
             self.music_retries = 0
+            self.music_listen = Listen()
+        else:
+            self.music_listen.previous = None
         self.music_player.load(self.music_generation, url, self.music_queue.position,
                                self.music_volume, self.music_muted)
         self.persist_music_queue()
@@ -141,10 +152,14 @@ class MusicPlaybackController:
             return
         if key == "loaded":
             self.music_loading = False
+            if not self.music_listen.reported:
+                self.music_listen.reported = True
+                self.report_music_listen(submission=False)
         elif key == "time-pos" and not self.music_loading and isinstance(value, (int, float)):
             if isfinite(value) and value >= 0:
                 self.music_queue.position = float(value)
                 now = monotonic()
+                self.music_listen.sample(float(value), now, paused=self.music_paused)
                 if now - self.music_last_save >= 10:
                     self.music_last_save = now
                     self.persist_music_queue()
@@ -152,6 +167,8 @@ class MusicPlaybackController:
             self.music_duration = float(value)
         elif key == "pause" and isinstance(value, bool):
             self.music_paused = value
+            if value:
+                self.music_listen.previous = None
         elif key == "volume" and isinstance(value, (int, float)):
             self.music_volume = float(value)
         elif key == "mute" and isinstance(value, bool):
@@ -159,6 +176,7 @@ class MusicPlaybackController:
         elif key in ("audio-codec-name", "audio-bitrate", "audio-params"):
             self.music_audio[key] = value
         elif key == "ended":
+            self.complete_music_listen()
             if self.music_queue.advance(1, automatic=True):
                 self.play_music_queue()
                 return
@@ -181,6 +199,7 @@ class MusicPlaybackController:
                 after()
             return
         if self.music_active:
+            self.complete_music_listen()
             self.persist_music_queue()
         self.music_active = self.music_loading = False
         self.music_stopping = True
@@ -303,27 +322,38 @@ class MusicPlaybackController:
 
         view.submit(load, ready, lambda _error: None)
 
+    def report_music_listen(self, *, submission: bool) -> None:
+        track, config = self.music_queue.current, self.music_config
+        if not self.music_history or track is None or self.profile_lock.kids:
+            return
+
+        def job() -> None:
+            try:
+                with SubsonicClient(config) as client:
+                    scrobble(client, track, submission=submission)
+            except MusicError:
+                log.info("Music server did not accept a playback report")
+
+        self.music_reports.submit(job)
+
+    def complete_music_listen(self) -> None:
+        if self.music_history and self.music_listen.ready(self.music_duration):
+            self.report_music_listen(submission=True)
+
     def favorite_music(self) -> None:
         track = self.music_queue.current
         view = self.music_playback_view
         if track is None or view is None:
             return
-        config = self.music_config
-        favorite = not track.starred
 
-        def save() -> None:
-            with SubsonicClient(config) as client:
-                client.call("star" if favorite else "unstar", {"id": track.id}, retry=False)
-
-        def saved(_: None) -> None:
+        def saved(enabled: bool) -> None:
             self.music_queue.tracks[:] = [
-                replace(item, starred=favorite) if item.id == track.id else item
+                replace(item, starred=enabled) if item.id == track.id else item
                 for item in self.music_queue.tracks]
             self.persist_music_queue()
             self.update_music_bar()
-            self.notify("Favorited this track." if favorite else "Removed from favorites.")
 
-        view.submit(save, saved, self.notify)
+        self.change_music_favorite(view, track, saved)
 
     def open_music_queue(self) -> None:
         view = self.push_music_page("Music queue")

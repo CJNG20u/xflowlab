@@ -72,6 +72,8 @@ from .display import FrameRateMatcher  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
 from .music_proxy import MusicProxy  # noqa: E402
 from .subsonic import MusicServer, SETTING as MUSIC_SETTING  # noqa: E402
+from .music_actions import HISTORY as MUSIC_HISTORY  # noqa: E402
+from .controllers.music_actions import MusicActionsController  # noqa: E402
 from .music_queue import SETTING as MUSIC_QUEUE  # noqa: E402
 from .controllers.music_playback import QUALITY as MUSIC_QUALITY, MusicPlaybackController  # noqa: E402
 from .controllers.music import MusicController  # noqa: E402
@@ -92,7 +94,7 @@ Result = TypeVar("Result")
 log = logging.getLogger(__name__)
 
 
-class CinemaWindow(MusicPlaybackController, MusicController, SettingsController, AddonsController, SimklController, CollectionsController,
+class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicController, SettingsController, AddonsController, SimklController, CollectionsController,
                    BrowseController, AvatarController, LibraryController, NavigationController,
                    PlaybackController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
@@ -428,7 +430,7 @@ class CinemaWindow(MusicPlaybackController, MusicController, SettingsController,
         data = self.database.for_profile(profile.id)
         keys = (parental.SETTING, local_source.SETTING, "appearance", "stream_chip",
                 TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING, TRAKT_CREDENTIALS,
-                MUSIC_SETTING, MUSIC_QUEUE, MUSIC_QUALITY)
+                MUSIC_SETTING, MUSIC_QUEUE, MUSIC_QUALITY, MUSIC_HISTORY)
 
         def ready(values: dict[str, object]) -> None:
             lock = parental.Lock.load(values.get(parental.SETTING))
@@ -489,6 +491,7 @@ class CinemaWindow(MusicPlaybackController, MusicController, SettingsController,
         self.active_profile = active = data
         self.apply_music_config(MusicServer.load(values.get(MUSIC_SETTING)), None)
         self.load_music_queue(values.get(MUSIC_QUEUE), values.get(MUSIC_QUALITY))
+        self.music_history = values.get(MUSIC_HISTORY) is True
         self.trakt.set_credentials(data, TraktCredentials.load(values.get(TRAKT_CREDENTIALS)))
         self.settings_values = {}
         self.settings_hub.reset_panes()
@@ -1157,6 +1160,7 @@ class CinemaWindow(MusicPlaybackController, MusicController, SettingsController,
     def on_close(self, *_args: object) -> bool:
         self.stop_music()
         self.music_player.close()
+        self.music_reports.shutdown(wait=False)
         self.closed = True
         if self.search is not None:
             self.search.cancel()

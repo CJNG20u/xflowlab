@@ -36,6 +36,8 @@ class NavigationController:
             return self.home.focus_rows()
         if section == "Search" and self.search is not None:
             return self.search.focus_rows()
+        if section == "Music" and self.music_available():
+            self.prepare_music_home()
         if section == "Library" and self.library is not None:
             return self.library.focus_rows()
         if section == "Discover" and self.discover is not None:
@@ -155,6 +157,8 @@ class NavigationController:
             self.last_focus.pop("Person", None)
         if section == "Home":
             self.prepare_home()
+        if section == "Music" and self.music_available():
+            self.prepare_music_home()
         if section == "Library" and self.library is not None:
             self.library.load()
         if section == "Discover" and self.discover is not None:

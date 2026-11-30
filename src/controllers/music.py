@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from gi.repository import Adw, Gtk
 
 from ..db import ProfileData
+from ..music_actions import HISTORY, MusicAccess
 from ..music_queue import MusicQueue
 from .music_playback import BITRATES, QUALITY
 from ..music_library import PAGE_SIZE, MusicItem, collection, details, group, items, search
@@ -40,6 +42,8 @@ class MusicController:
                 SettingRow("Music quality", "Optional server-side maximum bitrate",
                            f"{self.music_bitrate} kbps" if self.music_bitrate else "Original",
                            action=lambda _: self.cycle_music_quality()),
+                SettingRow("Music listening history", "Report completed listens to this music server",
+                           switch=self.music_history, action=lambda _: self.toggle_music_history()),
             ])
         return SettingGroup("Music server", rows)
 
@@ -150,6 +154,7 @@ class MusicController:
         self.music_proxy.configure(profile_id, config)
         if old != config or old_scope != profile_id:
             self.music_home = None
+            self.music_access = MusicAccess()
             if hasattr(self, "nav") and self.section() == "Music":
                 self.prepare_music_home()
                 self.restore_focus()
@@ -207,7 +212,7 @@ class MusicController:
                     done(items)
 
             def current() -> bool:
-                if self.music_config != config or not self.music_available():
+                if self.music_config != config or self.profile_lock.kids:
                     return False
                 if tag == "Music":
                     return self.music_home is view
@@ -235,6 +240,7 @@ class MusicController:
                           ("Set up from phone", self.start_phone_setup)])
             return
         config = self.music_config
+        self.load_music_access(view)
         view.buttons([(name, lambda _button, name=name: self.open_music_catalog(name))
                       for name in ("Artists", "Albums", "Songs", "Genres", "Playlists",
                                    "Favorites")] + [("Search…", self.music_search),
@@ -265,6 +271,14 @@ class MusicController:
         view = self.push_music_page(query if name == "Search" else name)
         if name == "Search":
             view.buttons([("Search…", self.music_search)])
+        elif name == "Playlists":
+            def ready(rights: MusicAccess) -> None:
+                if rights.playlists:
+                    view.buttons([("New playlist", lambda button:
+                                   self.name_music_playlist(view, button))])
+                    view.focus_ready()
+
+            self.load_music_access(view, ready)
 
         def fetch(offset: int) -> list[MusicItem]:
             with SubsonicClient(config) as client:
@@ -297,6 +311,10 @@ class MusicController:
                           ("Play next", lambda _: self.append_music(item, next_=True)),
                           ("Add to queue", lambda _: self.append_music(item))])
             self.music_related(view, item)
+            self.music_favorite_button(view, item)
+            if self.music_access.playlists:
+                view.buttons([("Add to playlist…", lambda button:
+                               self.choose_music_playlist(view, button, item))])
             return
 
         def fetch() -> tuple[MusicItem, list[MusicItem], str]:
@@ -328,6 +346,11 @@ class MusicController:
             elif media.kind == "artist" and entries:
                 view.buttons([("Play", lambda _: play_discography(entries, False)),
                               ("Shuffle", lambda _: play_discography(entries, True))])
+            if media.kind in ("album", "artist"):
+                self.music_favorite_button(view, media)
+            if media.kind == "playlist":
+                view.playlist = media
+                self.playlist_controls(view, media)
             if media.kind == "genre":
                 def tracks(offset: int) -> list[MusicItem]:
                     if not offset:
@@ -338,7 +361,8 @@ class MusicController:
                 def tracks(offset: int) -> list[MusicItem]:
                     return entries[offset:offset + PAGE_SIZE]
 
-            view.add_row("Discography" if media.kind == "artist" else "Tracks", tracks)
+            view.add_row("Discography" if media.kind == "artist" else "Tracks", tracks,
+                         duplicates=media.kind == "playlist")
             if media.kind == "artist":
                 def popular() -> list[MusicItem]:
                     with SubsonicClient(config) as client:
@@ -377,6 +401,19 @@ class MusicController:
         retry = view.control_rows[-1][0]
         begin()
 
+    def music_favorite_button(self, view: MusicView, item: MusicItem) -> None:
+        current = item
+
+        def toggle(button: Gtk.Button) -> None:
+            def done(enabled: bool) -> None:
+                nonlocal current
+                current = replace(current, starred=enabled)
+                button.set_label("Unfavorite" if enabled else "Favorite")
+
+            self.change_music_favorite(view, current, done)
+
+        view.buttons([("Unfavorite" if current.starred else "Favorite", toggle)])
+
     def music_related(self, view: MusicView, item: MusicItem) -> None:
         actions = self.music_related_actions(item)
         if actions:
@@ -404,6 +441,14 @@ class MusicController:
             actions[:0] = [("Play", lambda: self.play_music_items([item])),
                            ("Play next", lambda: self.append_music(item, next_=True)),
                            ("Add to queue", lambda: self.append_music(item))]
+            if self.music_access.playlists:
+                actions.append(("Add to playlist…", lambda:
+                                self.choose_music_playlist(child, anchor, item)))
+            if (child.playlist is not None and self.music_access.owns(child.playlist)
+                    and anchor in child.entry_positions):
+                actions.append(("Remove from playlist", lambda:
+                                self.remove_playlist_track(child, child.playlist, item,
+                                                           child.entry_positions[anchor])))
         if not actions:
             return
 
@@ -427,3 +472,16 @@ class MusicController:
                 self.render_settings()
 
         self.run_db(lambda: profile.set_setting(QUALITY, quality), saved)
+
+    def toggle_music_history(self) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        enabled = not self.music_history
+
+        def saved(_: None) -> None:
+            if self.active_profile is profile:
+                self.music_history = enabled
+                self.render_settings()
+
+        self.run_db(lambda: profile.set_setting(HISTORY, enabled), saved)

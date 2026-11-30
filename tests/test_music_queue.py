@@ -51,7 +51,8 @@ class MusicQueueTests(unittest.TestCase):
 
         fake = SimpleNamespace(music_generation=5, music_active=True, music_loading=False,
                                music_stopping=False, closed=False, persist_music_queue=Mock(),
-                               update_music_bar=Mock(), music_player=SimpleNamespace(stop=Mock()))
+                               update_music_bar=Mock(), music_player=SimpleNamespace(stop=Mock()),
+                               complete_music_listen=Mock())
         video = Mock()
         MusicPlaybackController.stop_music(fake, video)
         self.assertTrue(fake.music_stopping)

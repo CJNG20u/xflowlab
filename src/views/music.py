@@ -25,6 +25,8 @@ class MusicView(ScrollBody):
         self.rows: list[Row] = []
         self.control_rows: list[list[Gtk.Widget]] = []
         self.entries: dict[Gtk.Button, MusicItem] = {}
+        self.playlist: MusicItem | None = None
+        self.entry_positions: dict[Gtk.Button, int] = {}
 
     def focus_rows(self) -> list[list[Gtk.Widget]]:
         groups = (*self.control_rows, *(row.buttons for row in self.rows))
@@ -48,7 +50,7 @@ class MusicView(ScrollBody):
             self.control_rows.append(controls)
 
     def add_row(self, title: str, load: Callable[[int], list[MusicItem]], *,
-                lazy: bool = False, paged: bool = True) -> None:
+                lazy: bool = False, paged: bool = True, duplicates: bool = False) -> None:
         row = make_row(title, self.content)
         self.rows.append(row)
         offset = 0
@@ -72,12 +74,14 @@ class MusicView(ScrollBody):
                 if more in row.buttons:
                     row.items.remove(more)
                     row.buttons.remove(more)
-                for item in results:
+                for index, item in enumerate(results, offset):
                     key = item.kind, item.id
-                    if key in known:
+                    if key in known and not duplicates:
                         continue
                     known.add(key)
                     button = self.card(row, item)
+                    if duplicates:
+                        self.entry_positions[button] = index
                     first = first or button
                 offset += PAGE_SIZE
                 row.message("" if known else "No items available.")

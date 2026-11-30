@@ -445,6 +445,19 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.60.0 — Playlists, favorites and listening history
+
+- Mocked tests verify playlist permissions, stale track index detection, no automatic
+  retry of mutating requests, and one completion report across reconnects.
+- [ ] With a non-admin server account that can create playlists, make one, rename it,
+  add a track twice, remove the second copy, and then delete with confirmation. Check
+  each change directly on the server. Verify another user's playlists stay read-only.
+- [ ] Star and unstar a track, album and artist. Reopen Favorites and verify the latest
+  server state. Test a read-only account and verify permissions are handled.
+- [ ] Enable music listening history, play a track through, seek over another, and simulate
+  a reconnect mid-track. Confirm one now-playing notification and one completed submission
+  for an actual completed listen. Switch profiles and ensure the other account is untouched.
+
 ### 1.59.0 — Now Playing and music ambient
 
 - Tests cover timestamp ordering, offset, gaps, and fallback to plain lyrics.

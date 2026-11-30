@@ -60,7 +60,9 @@ albums, artists, songs, genres, favorites and playlists, or search your server. 
 music with libmpv while browsing and press Info or open **Now playing** from below the rail
 for fullscreen artwork, seeking, audio properties and lyrics when supplied by the server.
 Optional music ambient mode follows the idle timer. The profile-local queue supports resume, reorder, Shuffle and Repeat. Video
-takes over the audio device when you start a movie, episode or trailer.
+takes over the audio device when you start a movie, episode or trailer. Edit owned
+playlists and favorites where the server allows it. Opt in to music listening history
+in Music server settings.
 [Navidrome reverse-proxy authentication](https://www.navidrome.org/docs/usage/integration/authentication/)
 
 ## Home theater

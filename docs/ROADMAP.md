@@ -14,6 +14,11 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M62 (1.60.0) adds server playlists and favorites mutations with permission checks.
+  Music listening history is opt-in and goes to the music server. A completed listen
+  is reported once across reconnects. Restricted profiles have no music navigation.
+  See `src/music_actions.py`, `src/controllers/music_actions.py` and
+  `tests/test_music_actions.py`. Live server role and scrobble checks remain open.
 - M61 (1.59.0) adds fullscreen artwork, seek controls, transport, favorites, audio properties,
   server lyrics and an opt-in music ambient screen with a moving readout. Media keys route to
   music while browsing. MPRIS is deferred. See `src/views/now_playing.py`,
@@ -75,8 +80,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M62, music playlists, favorites and listening history. M62 is scoped
-  to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
+- Next is M63, the final performance and production audit. Earlier music milestones covered optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone
   transport, and the owner's license selection. TVDB remains deferred.
