@@ -22,7 +22,8 @@ class SearchView(Gtk.Box):
                  submit: Job, open_details: Callable[[PosterCard], None],
                  focus_ready: Callable[[], None],
                  edit_filters: Callable[[Gtk.Button, SearchView], None],
-                 confirm_clear_history: Callable[[Gtk.Button, Callable[[], None]], None]) -> None:
+                 confirm_clear_history: Callable[[Gtk.Button, Callable[[], None]], None], *,
+                 save: Job | None = None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.append(label("Search", "section-title"))
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -70,6 +71,7 @@ class SearchView(Gtk.Box):
         body.append(self.more)
         self.profile, self.client, self.images = profile, client, images
         self.submit, self.open_details, self.focus_ready = submit, open_details, focus_ready
+        self.save = save or submit
         self.timer = 0
         self.cancelled = Event()
         self.query = ""
@@ -129,7 +131,7 @@ class SearchView(Gtk.Box):
     def set_filters(self, filters: BrowseFilters) -> None:
         self.settings_changed = True
         self.filters = filters
-        self.submit(lambda: self.profile.set_setting(SEARCH_FILTERS, filters.dump()),
+        self.save(lambda: self.profile.set_setting(SEARCH_FILTERS, filters.dump()),
                     lambda _: None, lambda _: None)
         if self.query:
             self.start()
@@ -153,7 +155,7 @@ class SearchView(Gtk.Box):
         self.history_changed = True
         self.queries = queries
         self.render_history()
-        self.submit(lambda: self.profile.set_setting(HISTORY, queries), lambda _: None,
+        self.save(lambda: self.profile.set_setting(HISTORY, queries), lambda _: None,
                     lambda _: None)
 
     def render_history(self) -> None:

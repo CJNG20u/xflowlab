@@ -147,6 +147,7 @@ class HomeView(Gtk.Box):
         self.custom_generation = 0
         self.discover_rows: dict[str, Row] = {}
         self.trakt_generation = 0
+        self.review_tickets: dict[int, object] = {}
         if trakt_configured and discover is not None:
             for key, name in DISCOVER_NAMES.items():
                 row = self.make_row(name, self.body, key)
@@ -599,20 +600,72 @@ class HomeView(Gtk.Box):
         row.append(card)
         self.focus_ready()
 
+    def review_row(self, addons: list[Addon], row: Row, entries: list[tuple[Json, object]],
+                   render: Callable[[list[tuple[Json, object]], bool], None]) -> None:
+        """Apply rating rules before displaying metadata sourced from watch state or trackers."""
+        lock = parental.current
+        key = id(row)
+        ticket = self.review_tickets[key] = object()
+        if not lock.kids or not entries:
+            render(entries, False)
+            return
+
+        reviewed: list[tuple[Json, object]] = []
+
+        def load(offset: int) -> None:
+            batch = entries[offset:offset + 6]
+
+            def job() -> list[tuple[Json, object]]:
+                result = []
+                for meta, extra in batch:
+                    try:
+                        found = find_meta(self.client, addons, meta["type"], meta["id"])
+                    except AddonError:
+                        found = {}
+                    merged = {**meta, **found}
+                    if not parental.rating(found) and parental.rating(meta):
+                        merged["certification"] = parental.rating(meta)
+                    if parental.allowed(merged, lock):
+                        result.append((merged, extra))
+                return result
+
+            def done(result: list[tuple[Json, object]]) -> None:
+                if self.review_tickets.get(key) is not ticket or parental.current != lock:
+                    return
+                reviewed.extend(result)
+                if result or offset == 0:
+                    render(reviewed, True)
+                if offset + len(batch) < len(entries):
+                    load(offset + len(batch))
+
+            self.submit(job, done, lambda _error: done([]))
+
+        load(0)
+
     def update_continue(self, addons: list[Addon], progress: list[Progress]) -> None:
         row = self.continue_row
-        row.clear()
-        items = continue_items(progress)
-        row.message("")
-        # An empty Continue Watching row is hidden rather than showing a placeholder.
-        row.box.set_visible(bool(items) and self.layout.visible(CONTINUE))
-        for item in items:
-            card = WideCard({"id": item.meta_id, "type": item.type}, self.images, row.scroll,
-                            progress=item)
-            card.connect("clicked", self.open_details)
-            row.append(card)
-            self.hydrate_poster(addons, row, card, "")
-        self.focus_ready()
+        entries = [({"id": item.meta_id, "type": item.type}, item)
+                   for item in continue_items(progress)] if self.layout.visible(CONTINUE) else []
+
+        def render(items: list[tuple[Json, object]], reviewed: bool) -> None:
+            selected = next(((card.meta["type"], card.meta["id"]) for card in row.buttons
+                             if isinstance(card, PosterCard) and card.has_focus()), None)
+            row.clear()
+            row.message("")
+            row.box.set_visible(bool(items) and self.layout.visible(CONTINUE))
+            for meta, item in items:
+                if not isinstance(item, Progress):
+                    continue
+                card = WideCard(meta, self.images, row.scroll, progress=item)
+                card.connect("clicked", self.open_details)
+                row.append(card)
+                if not reviewed:
+                    self.hydrate_poster(addons, row, card, "")
+                if (item.type, item.meta_id) == selected:
+                    card.grab_focus()
+            self.focus_ready()
+
+        self.review_row(addons, row, entries, render)
 
     def update_up_next(self, addons: list[Addon], progress: list[Progress]) -> None:
         """Next unwatched episode of series you finished an episode of; hidden when empty."""
@@ -649,11 +702,13 @@ class HomeView(Gtk.Box):
             row.clear()
             row.message("")
             for meta, video in found:
+                if not parental.visible(meta):
+                    continue
                 card = WideCard(meta, self.images, row.scroll, progress=Progress(
                     "series", meta["id"], video["id"], 0, 0, False, ""))
                 card.connect("clicked", self.open_details)
                 row.append(card)
-            row.box.set_visible(bool(found))
+            row.box.set_visible(bool(row.buttons))
             self.focus_ready()
 
         self.submit(job, done, lambda _: None)
@@ -688,49 +743,62 @@ class HomeView(Gtk.Box):
             row.clear()
             row.message("")
             for date, meta, video in found:
+                if not parental.visible(meta):
+                    continue
                 card = WideCard(meta, self.images, row.scroll, progress=Progress(
                     "series", meta["id"], video["id"], 0, 0, False, ""),
                     note=air_label(date, today))
                 card.connect("clicked", self.open_details)
                 row.append(card)
-            row.box.set_visible(bool(found))
+            row.box.set_visible(bool(row.buttons))
             self.focus_ready()
 
         self.submit(job, done, lambda _: None)
 
     def update_recent(self, addons: list[Addon], progress: list[Progress]) -> None:
-        """Titles finished most recently (local and Trakt history); hidden when empty."""
         row = self.recent_row
-        keys = recently_watched(progress)
+        keys = recently_watched(progress) if self.layout.visible(RECENT) else []
         if [(card.meta["type"], card.meta["id"]) for card in row.buttons
                 if isinstance(card, PosterCard)] == keys:
             return
-        row.clear()
-        row.message("")
-        row.box.set_visible(bool(keys) and self.layout.visible(RECENT))
-        for type_, meta_id in keys:
-            card = self.poster(row, {"id": meta_id, "type": type_})
-            self.hydrate_poster(addons, row, card, "")
+        entries = [({"id": meta_id, "type": type_}, None) for type_, meta_id in keys]
+
+        def render(items: list[tuple[Json, object]], reviewed: bool) -> None:
+            row.clear()
+            row.message("")
+            row.box.set_visible(bool(items) and self.layout.visible(RECENT))
+            for meta, _ in items:
+                card = self.poster(row, meta)
+                if not reviewed:
+                    self.hydrate_poster(addons, row, card, "")
+            self.focus_ready()
+
+        self.review_row(addons, row, entries, render)
 
     def update_watchlist(self, addons: list[Addon], watchlist: list[Json]) -> None:
         row = self.watchlist_row
         if self.watchlist == watchlist:
             return
         self.watchlist = watchlist
-        selected = next((button.meta["id"] for button in row.buttons
-                         if isinstance(button, PosterCard) and button.has_focus()), None)
-        row.clear()
-        for meta in watchlist:
-            if not parental.visible(meta):
-                continue
-            card = self.poster(row, meta)
-            self.hydrate_poster(addons, row, card, "")
-            if meta["id"] == selected:
-                card.grab_focus()
-        if self.watchlist_retry is not None:
-            row.append(self.watchlist_retry)
-        self.render_watchlist_status()
-        self.focus_ready()
+
+        def render(items: list[tuple[Json, object]], reviewed: bool) -> None:
+            selected = next((button.meta["id"] for button in row.buttons
+                             if isinstance(button, PosterCard) and button.has_focus()), None)
+            row.clear()
+            for meta, _ in items:
+                if not parental.visible(meta):
+                    continue
+                card = self.poster(row, meta)
+                if not reviewed:
+                    self.hydrate_poster(addons, row, card, "")
+                if meta["id"] == selected:
+                    card.grab_focus()
+            if self.watchlist_retry is not None:
+                row.append(self.watchlist_retry)
+            self.render_watchlist_status()
+            self.focus_ready()
+
+        self.review_row(addons, row, [(meta, None) for meta in watchlist], render)
 
     def set_watchlist_status(self, message: str, retry: Callable[[], None] | None = None) -> None:
         row = self.watchlist_row

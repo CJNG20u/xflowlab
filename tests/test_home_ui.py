@@ -318,3 +318,31 @@ def test_discover_keeps_paging_after_locally_filtered_page():
     job, loaded, _ = jobs.pop(0)
     loaded(job())
     assert not view.more.get_visible()
+
+
+def test_restricted_progress_rows_wait_for_ratings_and_discard_obsolete_results(monkeypatch):
+    from types import SimpleNamespace
+
+    from src import parental
+
+    home = gtk_module("views.home")
+    monkeypatch.setattr(parental, "current", parental.Lock(limit="12", unrated="Block"))
+    ratings = {"tt1": {"certification": "PG"}, "tt2": {"certification": "R"}, "tt3": {}}
+    monkeypatch.setattr(home, "find_meta", lambda _client, _addons, _type, id_: ratings[id_])
+    queued = []
+    rendered = []
+    view = SimpleNamespace(review_tickets={}, client=None,
+                           submit=lambda job, done, fail: queued.append((job, done)))
+    row = object()
+    entries = [({"id": id_, "type": "movie"}, None) for id_ in ratings]
+    def render(found, reviewed):
+        rendered.append((found, reviewed))
+
+    home.HomeView.review_row(view, [], row, entries, render)
+    home.HomeView.review_row(view, [], row, entries, render)
+    stale, fresh = queued
+    assert not rendered
+    stale[1](stale[0]())
+    assert not rendered
+    fresh[1](fresh[0]())
+    assert rendered == [([({"id": "tt1", "type": "movie", "certification": "PG"}, None)], True)]

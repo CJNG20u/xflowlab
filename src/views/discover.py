@@ -86,10 +86,11 @@ class DiscoverView(Gtk.Box):
     def __init__(self, profile: ProfileData, client: AddonClient, images: ImageLoader,
                  submit: Job, open_details: Callable[[PosterCard], None],
                  focus_ready: Callable[[], None],
-                 edit_filters: Callable[[Gtk.Button, DiscoverView], None]) -> None:
+                 edit_filters: Callable[[Gtk.Button, DiscoverView], None], *, save: Job | None = None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.profile, self.client, self.images = profile, client, images
         self.submit, self.open_details, self.focus_ready = submit, open_details, focus_ready
+        self.save = save or submit
         self.sources: list[Source] = []
         self.type = ""
         self.source: Source | None = None
@@ -292,7 +293,7 @@ class DiscoverView(Gtk.Box):
         view = {"type": self.type, "genre": self.genre, "sort": self.provider_sort,
                 "filters": self.filters.dump(),
                 "catalog": [source.addon.url, source.type, source.catalog["id"]]}
-        self.submit(lambda: self.profile.set_setting(VIEW_SETTING, view), lambda _: None,
+        self.save(lambda: self.profile.set_setting(VIEW_SETTING, view), lambda _: None,
                     lambda _: None)
 
     def set_genre(self, genre: str) -> None:

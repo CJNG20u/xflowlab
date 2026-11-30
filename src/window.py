@@ -651,16 +651,29 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         def submit_discover(job: Callable, done: Callable, failed: Callable) -> None:
             self.submit_browse(profile, lambda: self.discover is discover, job, done, failed)
 
+        def save_browse(job: Callable, done: Callable, failed: Callable) -> None:
+            def finish(future: Future) -> bool:
+                if self.closed or self.active_profile is not profile:
+                    return GLib.SOURCE_REMOVE
+                try:
+                    done(future.result())
+                except Exception:
+                    log.exception("Could not save browse settings")
+                    self.notify("Could not save browse settings.")
+                return GLib.SOURCE_REMOVE
+
+            self.worker.submit(job).add_done_callback(lambda future: GLib.idle_add(finish, future))
+
         search = SearchView(profile, self.addon_client, self.images, submit_search,
                             self.open_details, lambda: self.content_ready("Search"),
-                            self.edit_browse_filters, self.confirm_search_history_clear)
+                            self.edit_browse_filters, self.confirm_search_history_clear, save=save_browse)
         library = LibraryView(profile, self.images, submit_library, self.open_details,
                               lambda: self.content_ready("Library"), self.choose_library_list,
                               self.manage_library_collection,
                               lambda: self.refresh_collection_views(library=False))
         discover = DiscoverView(profile, self.addon_client, self.images, submit_discover,
                                 self.open_details, lambda: self.content_ready("Discover"),
-                                self.edit_browse_filters)
+                                self.edit_browse_filters, save=save_browse)
         self.search, self.library, self.discover = search, library, discover
         search.load_settings()
         self.pages["Search"].set_child(search)

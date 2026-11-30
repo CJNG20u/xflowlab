@@ -445,6 +445,16 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.53.0 — Restricted rows and browse-state ordering
+
+- The Home regression checks that restricted rows wait for ratings, filter unsuitable
+  titles and ignore an obsolete review.
+- [ ] Import watched progress and a watchlist, then apply an age limit with unrated content
+  blocked. Check Continue Watching, Up Next, Upcoming, Recently Watched, Library and
+  collections, including the first frame during loading. Change the unrated setting and repeat.
+- [ ] Change Discover filters and search history quickly, exit, and restart. Check that the
+  newest values persist. Refresh Continue Watching while focused on a remaining title.
+
 ### 1.52.0 — Trakt and Simkl history and watchlist
 
 - Mocked tests cover immediate history acknowledgements, an older queued edit versus a
