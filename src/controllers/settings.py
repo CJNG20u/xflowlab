@@ -39,6 +39,9 @@ from ..views.tv import (  # noqa: E402
 )
 from ..library_logic import RECENT, UP_NEXT, UPCOMING  # noqa: E402
 from ..trakt import DISCOVER_NAMES, TraktError  # noqa: E402
+from ..mdblist import (  # noqa: E402
+    SETTING as RATINGS_SETTING, RatingsPrefs, valid_key as valid_ratings_key,
+)
 from ..simkl import SETTING as SIMKL_SETTING, Account as SimklAccount  # noqa: E402
 from ..external_subtitles import (  # noqa: E402
     SETTING as SUBS_SETTING, HI_MODES, NAMES as LANGUAGE_NAMES, SubtitlePrefs, language_name,
@@ -333,6 +336,7 @@ class SettingsController:
                 "diagnostics": self.system_facts(len(addons)),
                 "ambient": AmbientPrefs.load(profile.get_setting(AMBIENT_SETTING)),
                 "metadata": MetadataPrefs.load(profile.get_setting(METADATA_SETTING)),
+                "ratings": RatingsPrefs.load(profile.get_setting(RATINGS_SETTING)),
                 "simkl": SimklAccount.load(profile.get_setting(SIMKL_SETTING)),
                 "startup": self.startup_mode(),
                 "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
@@ -992,7 +996,53 @@ class SettingsController:
                            action=lambda _: store(replace(prefs, artwork=cycle(
                                ARTWORK, prefs.artwork)))),
             ]
+        rows.extend(self.rating_settings(values))
         return SettingGroup("Metadata", rows)
+
+    def rating_settings(self, values: dict[str, object]) -> list[SettingRow]:
+        stored = values.get("ratings")
+        prefs = stored if isinstance(stored, RatingsPrefs) else RatingsPrefs()
+
+        def store(updated: RatingsPrefs) -> None:
+            profile = self.active_profile
+            if profile is None:
+                return
+
+            def saved(_: None) -> None:
+                if self.active_profile is not profile:
+                    return
+                self.mdblist_prefs = updated
+                if self.home is not None and self.home.profile is profile:
+                    self.home.hero.refresh_ratings()
+                self.load_settings_values()
+
+            self.run_db(lambda: profile.set_setting(RATINGS_SETTING, updated.dump()), saved)
+
+        def edit(button: Gtk.Button) -> None:
+            def save(text: str) -> None:
+                if not valid_ratings_key(text):
+                    self.notify("Enter a valid MDBList API key.")
+                    return
+                self.close_popover()
+                store(replace(prefs, api_key=text.strip()))
+
+            body, focus = name_editor("", save, placeholder="MDBList API key", symbols="-_",
+                                      max_length=128, masked=True)
+            self.show_popover(button, body, focus, title="MDBList key",
+                              message="Get your API key from mdblist.com → Preferences → API.")
+
+        rows = [SettingRow("MDBList", "Optional ratings from Rotten Tomatoes, Metacritic and Letterboxd",
+                           prefs.masked, icon="dialog-password-symbolic", action=edit)]
+        if prefs.api_key:
+            rows.extend([
+                SettingRow("MDBList ratings in Home hero", "", switch=prefs.hero,
+                           action=lambda _: store(replace(prefs, hero=not prefs.hero))),
+                SettingRow("MDBList ratings in Details", "", switch=prefs.details,
+                           action=lambda _: store(replace(prefs, details=not prefs.details))),
+                SettingRow("Remove MDBList key", "", action=lambda _: store(
+                    replace(prefs, api_key=""))),
+            ])
+        return rows
 
     def sync_local_addon(self, profile: ProfileData) -> None:
         """Keep the built-in addon installed with the current link and catalogs (worker)."""
@@ -1412,8 +1462,14 @@ class SettingsController:
 
     def clear_metadata_cache(self) -> None:
         self.close_popover()
-        self.run_db(self.addon_client.clear_disk_cache,
-                    lambda _: self.notify("Metadata cache cleared."))
+        profile = self.active_profile
+
+        def clear() -> None:
+            self.addon_client.clear_disk_cache()
+            if profile is not None:
+                self.mdblist.clear_cache(profile)
+
+        self.run_db(clear, lambda _: self.notify("Metadata cache cleared."))
 
     def remove_cached_images(self) -> None:
         self.close_popover()

@@ -77,6 +77,8 @@ class DetailsView(ScrollBody):
         self.shown_episodes: list[Json] = []
         self.hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.body.append(self.hero)
+        self.extra_ratings = label("", "secondary")
+        self.extra_ratings.set_visible(False)
         self.status = label("Loading details…")
         self.body.append(self.status)
         self.placeholder = skeleton()
@@ -114,6 +116,9 @@ class DetailsView(ScrollBody):
         self.retry_button = Gtk.Button(label="Retry")
         self.retry_button.set_visible(False)
         actions.append(self.retry_button)
+        self.ratings_retry = Gtk.Button(label="Retry ratings", visible=False)
+        actions.append(self.ratings_retry)
+        self.ratings_retry_handler: int | None = None
         self.season_box = Gtk.Box(spacing=10, margin_start=5, margin_top=5, margin_bottom=5)
         self.body.append(ScrollBody(self.season_box, horizontal=True))
         self.episode_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -128,7 +133,8 @@ class DetailsView(ScrollBody):
     def focus_rows(self) -> list[list[Gtk.Button]]:
         actions = [button for button in (self.play_button, self.library_button,
                                          self.mark_button, self.series_button,
-                                         self.trailer_button, self.retry_button)
+                                         self.trailer_button, self.retry_button,
+                                         self.ratings_retry)
                    if button.get_visible() and button.get_sensitive()]
         return [row for row in [actions, list(self.season_buttons.values()),
                                 *([button] for button in self.episode_buttons),
@@ -171,7 +177,23 @@ class DetailsView(ScrollBody):
             hydrate(scroll, card)
         self.focus_ready()
 
+    def show_ratings(self, text: str, retry: Callable[[], None] | None = None) -> None:
+        focused = self.ratings_retry.has_focus()
+        self.extra_ratings.set_label(text)
+        self.extra_ratings.set_visible(bool(text))
+        if self.ratings_retry_handler is not None:
+            self.ratings_retry.disconnect(self.ratings_retry_handler)
+            self.ratings_retry_handler = None
+        self.ratings_retry.set_visible(retry is not None)
+        if retry is not None:
+            self.ratings_retry_handler = self.ratings_retry.connect("clicked", lambda _: retry())
+        if focused and retry is None:
+            self.focus_ready()
+
     def render_hero(self) -> None:
+        parent = self.extra_ratings.get_parent()
+        if isinstance(parent, Gtk.Box):
+            parent.remove(self.extra_ratings)
         while child := self.hero.get_first_child():
             self.hero.remove(child)
         meta = self.meta
@@ -221,6 +243,7 @@ class DetailsView(ScrollBody):
         ]))
         if info:
             top.append(label(info))
+        top.append(self.extra_ratings)
         if description := string(meta.get("description")):
             self.hero.append(label(description))
         if cast := names(meta.get("cast") or meta.get("actors")):

@@ -75,13 +75,18 @@ def logo_size(aspect: float, max_width: int, max_height: int) -> tuple[int, int]
 class Hero(Gtk.Box):
     """Display-only: it follows focus. OK on the focused card opens Details."""
 
-    def __init__(self, images: ImageLoader, show_art: Callable[[str], None]) -> None:
+    def __init__(self, images: ImageLoader, show_art: Callable[[str], None], *,
+                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None
+                 ) -> None:
         size = layout.current
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14),
                          valign=Gtk.Align.START, halign=Gtk.Align.START,
                          margin_start=size.px(size.focus_pad))
         self.images = images
         self.show_art = show_art
+        self.fetch_ratings = fetch_ratings
+        self.rating_meta: Json = {}
+        self.rating_revision = 0
         self.add_css_class("home-hero")
         # A fixed box sized to the loaded logo's aspect ratio keeps it left-aligned and bounded.
         self.logo_box = Gtk.Box(halign=Gtk.Align.START)
@@ -104,6 +109,9 @@ class Hero(Gtk.Box):
         self.rating.add_css_class("imdb-score")
         details.append(self.rating)
         self.append(details)
+        self.extra_ratings = label("", "hero-meta")
+        self.extra_ratings.set_visible(False)
+        self.append(self.extra_ratings)
         self.synopsis = label("", "hero-synopsis")
         self.synopsis.set_lines(3)
         self.synopsis.set_ellipsize(Pango.EllipsizeMode.END)
@@ -146,11 +154,26 @@ class Hero(Gtk.Box):
         self.logo_frame.set_visible(loaded)
         self.name.set_visible(not loaded)
 
+    def refresh_ratings(self) -> None:
+        self.rating_revision += 1
+        revision = self.rating_revision
+        self.extra_ratings.set_visible(False)
+
+        def ready(text: str) -> None:
+            if revision == self.rating_revision:
+                self.extra_ratings.set_label(text)
+                self.extra_ratings.set_visible(bool(text))
+
+        if self.fetch_ratings is not None and self.rating_meta:
+            self.fetch_ratings(self.rating_meta, ready)
+
     def show(self, meta: Json) -> None:
         key = f"{meta.get('type')}:{meta.get('id')}"
         if key == self.current:
             return
         self.current = key
+        self.rating_meta = meta
+        self.refresh_ratings()
         logo = string(meta.get("logo"))
         self.logo_url = logo
         self.logo.set_paintable(None)

@@ -186,3 +186,26 @@ def test_trakt_list_row_retries_filters_and_ignores_stale_pages(monkeypatch):
     done(result)
     assert view.custom_rows == []
     assert row.box.get_parent() is None
+
+
+def test_hero_drops_late_mdblist_ratings():
+    from unittest.mock import Mock
+
+    gtk_module("window")
+    from gi.repository import Gdk
+
+    from src.views.hero import Hero
+
+    if Gdk.Display.get_default() is None:
+        pytest.skip("GTK integration requires a display")
+
+    replies = {}
+    hero = Hero(Mock(), Mock(), fetch_ratings=lambda meta, done: replies.update({meta["id"]: done}))
+    hero.show({"id": "tt1", "type": "movie"})
+    hero.show({"id": "tt2", "type": "movie", "imdbRating": "8.5"})
+    replies["tt1"]("Metacritic 73/100")
+    assert not hero.extra_ratings.get_visible()
+    replies["tt2"]("Letterboxd 4.1/5")
+    assert hero.extra_ratings.get_visible()
+    assert hero.extra_ratings.get_label() == "Letterboxd 4.1/5"
+    assert hero.rating.get_label() == "8.5"

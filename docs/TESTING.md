@@ -300,6 +300,17 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.36.0 — MDBList ratings
+
+- [ ] Enter a user API key in Settings → Content & Discovery → Metadata. The text editor
+  masks entry and the setting shows only the last four characters.
+- [ ] Open IMDb-linked movies and shows with ratings. Compare each displayed score to MDBList.
+  Move between posters quickly and confirm late scores never appear on the next title.
+- [ ] Toggle Hero and Details independently, restart and verify both settings persist.
+  Disconnect the network and open a cached title and a previously unseen title. The
+  usual addon metadata and Play stay available. Retry an uncached lookup after reconnecting.
+- [ ] Remove the key or switch to a profile without one and confirm the extra ratings disappear.
+
 ### 1.35.0 — Personal Trakt lists
 
 - [ ] Sign in to Trakt and open Settings → Content & Discovery → Home rows. Existing lists,

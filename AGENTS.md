@@ -173,6 +173,9 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - With a TMDB key (`metadata` setting; shown only as "•••• last4"), Details is enriched after
   the addon meta loads (`window.enrich_details`): TMDB fills empty fields, adds TMDB rating,
   certification, directors, studios, collection; artwork priority per profile.
+  Optional MDBList ratings (`src/mdblist.py`, `mdblist` profile setting) load off-thread
+  for the focused Home hero title and on Details. The surfaces have independent toggles.
+  Persist only the scores and timestamps in the bounded profile cache. Mask the key.
 - Local media and Jellyfin (`local_media` setting: folders + Jellyfin token, never a password)
   are served by `local_source.LocalSource` as an ordinary addon; `window.sync_local_addon`
   installs it in the profile and refreshes its link/manifest. Don't special-case local items

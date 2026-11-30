@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -29,6 +30,9 @@ from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
 from . import layout  # noqa: E402
 from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
+from .mdblist import (  # noqa: E402
+    MDBListClient, RatingsError, RatingsPrefs, SETTING as RATINGS_SETTING, rating_line,
+)
 from .trakt import TraktError, cached_snapshot, list_progress, merge_progress  # noqa: E402
 
 from .views.common import (  # noqa: E402
@@ -117,6 +121,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         self.images = ImageLoader()
         self.skip_provider = SkipProvider(self.images.directory.parent)
         self.subtitle_cache = SubtitleCache(self.images.directory.parent / "subtitles")
+        self.mdblist = MDBListClient()
+        self.mdblist_prefs = RatingsPrefs()
         self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
         # Local files and Jellyfin are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
@@ -449,12 +455,16 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         if self.search is not None:
             self.search.cancel()
         self.active_profile = self.database.for_profile(profile.id)
+        self.mdblist_prefs = RatingsPrefs()
         self.load_appearance(self.active_profile)
         self.stream_chip = "All"
         active = self.active_profile
 
-        def chip_loaded(values: tuple[object, object, object, object]) -> None:
-            name, timeout, ambient, metadata = values
+        def chip_loaded(values: tuple[object, object, object, object, object]) -> None:
+            name, timeout, ambient, metadata, ratings = values
+            self.mdblist_prefs = RatingsPrefs.load(ratings)
+            if self.home is not None and self.home.profile is active:
+                self.home.hero.refresh_ratings()
             self.ambient_prefs = AmbientPrefs.load(ambient)
             self.metadata_prefs = MetadataPrefs.load(metadata)
             self.stream_chip = name if isinstance(name, str) and name else "All"
@@ -464,7 +474,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                            lambda: (active.get_setting("stream_chip", "All"),
                                     active.get_setting(TIMEOUT_SETTING, TIMEOUT),
                                     active.get_setting(AMBIENT_SETTING),
-                                    active.get_setting(METADATA_SETTING)),
+                                    active.get_setting(METADATA_SETTING),
+                                    active.get_setting(RATINGS_SETTING)),
                            chip_loaded, lambda _: None)
         self.submit_browse(active, lambda: True,
                            lambda: updates.due(active.get_setting(updates.SETTING), time.time()),
@@ -560,7 +571,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                 return GLib.SOURCE_REMOVE
             try:
                 result = future.result()
-            except (AddonError, TraktError) as error:
+            except (AddonError, RatingsError, TraktError) as error:
                 failed(str(error))
             except Exception:
                 log.exception("Browsing operation failed")
@@ -582,12 +593,19 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         def submit(job: Callable, done: Callable, failed: Callable) -> None:
             self.submit_browse(profile, lambda: self.home is view, job, done, failed)
 
+        def fetch_ratings(meta: Json, done: Callable[[str], None]) -> None:
+            prefs = self.mdblist_prefs
+            if prefs.hero:
+                self.load_ratings(profile, prefs, meta, lambda: self.home is view,
+                                  done, lambda _: None)
+
         view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
                         lambda: self.content_ready("Home"),
                         trakt_configured=self.trakt.client.configured,
                         show_art=self.set_stage_art, see_all=self.see_all,
                         discover=lambda key: self.trakt.client.discover(profile, key),
-                        trakt_client=self.trakt.client if self.trakt.client.configured else None)
+                        trakt_client=self.trakt.client if self.trakt.client.configured else None,
+                        fetch_ratings=fetch_ratings)
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)
@@ -786,6 +804,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                     elif meta:
                         view.loaded(meta, progress, saved)
                         self.enrich_details(view)
+                        self.load_details_ratings(view, profile)
                         self.load_details_extras(view, profile)
                         if type_ == "series" and not view.seasons:
                             view.offer_retry("No episodes available.", retry)
@@ -1361,6 +1380,30 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             done(added)
 
         self.submit_browse(profile, lambda: True, change, changed, failed)
+
+    def load_ratings(self, profile: ProfileData, prefs: RatingsPrefs, meta: Json,
+                     current: Callable[[], bool], done: Callable[[str], None],
+                     failed: Callable[[str], None]) -> None:
+        type_, imdb = str(meta.get("type", "")), str(meta.get("id", ""))
+        if self.active_profile is not profile or not prefs.api_key \
+                or not re.fullmatch(r"tt[0-9]+", imdb):
+            return
+
+        def fetch() -> str:
+            return rating_line(self.mdblist.ratings(profile, prefs.api_key, type_, imdb))
+
+        self.submit_browse(profile, lambda: current() and self.mdblist_prefs == prefs,
+                           fetch, done, failed)
+
+    def load_details_ratings(self, view: DetailsView, profile: ProfileData) -> None:
+        prefs = self.mdblist_prefs
+        if not prefs.details or not prefs.api_key \
+                or not re.fullmatch(r"tt[0-9]+", str(view.meta.get("id", ""))):
+            return
+        view.show_ratings("Loading extra ratings…")
+        self.load_ratings(profile, prefs, view.meta, lambda: self.details is view,
+                          view.show_ratings, lambda error: view.show_ratings(
+                              error, lambda: self.load_details_ratings(view, profile)))
 
     def enrich_details(self, view: DetailsView) -> None:
         """Add TMDB extras (rating, certification, directors, logo…) when a key is set."""
@@ -1955,6 +1998,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         def close_clients() -> None:
             self.browse_worker.shutdown(wait=True)
             self.addon_client.close()
+            self.mdblist.close()
             self.images.finish_close()
 
         self.addon_worker.submit(close_clients)

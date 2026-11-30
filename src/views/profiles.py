@@ -52,9 +52,10 @@ def grid_index(index: int, direction: str, count: int) -> int:
 
 def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "Profile name",
                 comma: bool = False, symbols: str = "",
-                max_length: int = 40) -> tuple[Gtk.Box, Gtk.Button]:
+                max_length: int = 40, masked: bool = False) -> tuple[Gtk.Box, Gtk.Button]:
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-    entry = Gtk.Entry(text=name, placeholder_text=placeholder, max_length=max_length)
+    entry = Gtk.Entry(text=name, placeholder_text=placeholder, max_length=max_length,
+                      visibility=not masked)
     body.append(entry)
     keys, first = entry_keys(entry, ("," if comma else "") + symbols)
     body.append(keys)

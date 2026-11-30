@@ -87,7 +87,9 @@ class HomeView(Gtk.Box):
                  show_art: Callable[[str], None] = lambda _url: None,
                  see_all: Callable[[Addon, Json], None] | None = None,
                  discover: Callable[[str], list[Json]] | None = None,
-                 trakt_client: TraktClient | None = None) -> None:
+                 trakt_client: TraktClient | None = None,
+                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None
+                 ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.see_all = see_all
         self.profile = profile
@@ -104,7 +106,7 @@ class HomeView(Gtk.Box):
         # The hero region is a fixed-height box (upper half of the screen) holding the text;
         # the rows scroll underneath it. The artwork itself is drawn by the window stage.
         self.hero_region = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=False)
-        self.hero = Hero(images, show_art)
+        self.hero = Hero(images, show_art, fetch_ratings=fetch_ratings)
         self.hero_region.append(self.hero)
         self.append(self.hero_region)
         size = layout.current
