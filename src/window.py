@@ -138,6 +138,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         # Local files and Jellyfin are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
         self.local: local_source.LocalSource | None = None
+        self.jellyfin_items: dict[str, str] = {}  # video id -> Jellyfin item id
         try:
             secret, device = local_source.identity(self.database.path.with_name("local-addon.json"))
             self.local = local_source.LocalSource(lambda: self.local_config, secret, VERSION,
@@ -1065,7 +1066,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                 view = PlaybackView(request, save, fail,
                                     advance if next_enabled and next_id else None,
                                     self.show_popover,
-                                    lambda event, item: self.trakt.event(profile, event, item),
+                                    lambda event, item: (self.trakt.event(profile, event,
+                                                                          item),
+                                                         self.report_jellyfin(event, item)),
                                     heading=heading, subheading=subheading,
                                     episodes=episodes if request.type == "series" else None,
                                     play_episode=play_episode, switch_stream=self.stop_playback,
@@ -2179,6 +2182,21 @@ class CinemaWindow(Adw.ApplicationWindow):
         else:
             profile.update_addon_manifest(installed, json.dumps(info))
         GLib.idle_add(self.local_changed)
+
+    def report_jellyfin(self, event: str, item: Progress) -> None:
+        """Mirror start/pause/stop to Jellyfin for its own items (off the main thread)."""
+        local = self.local
+        if local is None or not item.video_id.startswith(local_source.PREFIX_JELLYFIN):
+            return
+        cache = self.jellyfin_items
+
+        def job() -> None:
+            known = cache.get(item.video_id, "")
+            resolved = local.report(event, item.type, item.video_id, item.position_s, known)
+            if resolved:
+                cache[item.video_id] = resolved
+
+        self.browse_worker.submit(job)
 
     def local_changed(self) -> bool:
         self.home_dirty = True

@@ -42,6 +42,7 @@ SETTING = "local_media"  # {"folders": [...], "jellyfin": {"server","user","user
 PATH = "manifest.json"
 PREFIX_LOCAL = "xcllocal:"
 PREFIX_JELLYFIN = "xcljf:"
+TICKS_PER_SECOND = 10_000_000  # Jellyfin positions are .NET ticks (100 ns)
 VIDEO = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts", ".wmv", ".mpg")
 SUBS = (".srt", ".ass", ".ssa", ".vtt")
 MAX_FILES = 5000
@@ -322,6 +323,45 @@ class LocalSource:
         if not response.ok:
             raise JellyfinError(f"Jellyfin answered HTTP {response.status_code}.")
         return response.json()
+
+    def jellyfin_item(self, type_: str, video_id: str) -> str:
+        """The Jellyfin item id behind a movie or episode id ("" when it can't be found)."""
+        raw = video_id.removeprefix(PREFIX_JELLYFIN)
+        if type_ != "series":
+            return raw
+        series = raw.partition(":")[0]
+        meta = self.jf_meta_full("series", PREFIX_JELLYFIN + series) or {}
+        return next((str(video.get("jellyfin_id")) for video in meta.get("videos") or []
+                     if video["id"] == video_id), "")
+
+    def report(self, event: str, type_: str, video_id: str, position_s: float,
+               item_id: str = "") -> str:
+        """Tell Jellyfin playback started, paused or stopped (blocking; call on a worker).
+
+        Jellyfin keeps resume points and marks an item played on Stopped near the end, so its
+        own apps continue where xCinemaLab stopped. Returns the resolved item id for reuse."""
+        config = self.config().jellyfin
+        if not config or not video_id.startswith(PREFIX_JELLYFIN):
+            return ""
+        item_id = item_id or self.jellyfin_item(type_, video_id)
+        if not item_id:
+            return ""
+        path = {"start": "/Sessions/Playing", "pause": "/Sessions/Playing/Progress",
+                "stop": "/Sessions/Playing/Stopped"}.get(event)
+        if path is None:
+            return item_id
+        body: dict[str, Any] = {"ItemId": item_id,
+                                "PositionTicks": int(max(position_s, 0) * TICKS_PER_SECOND)}
+        if event != "stop":
+            body.update(PlayMethod="DirectPlay", CanSeek=True, IsPaused=event == "pause")
+        try:
+            response = self.session.post(f"{config['server']}{path}", json=body, timeout=10,
+                                         headers={"Authorization": self.jf_auth()})
+            if not response.ok:
+                log.info("Jellyfin playback report answered HTTP %s", response.status_code)
+        except requests.RequestException as error:
+            log.info("Jellyfin playback report failed (%s)", type(error).__name__)
+        return item_id
 
     def jf_auth(self) -> str:
         return jellyfin_header(self.device_id, self.version, self.config().jellyfin["token"])

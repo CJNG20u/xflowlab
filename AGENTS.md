@@ -167,7 +167,8 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - Local media and Jellyfin (`local_media` setting: folders + Jellyfin token, never a password)
   are served by `local_source.LocalSource` as an ordinary addon; `window.sync_local_addon`
   installs it in the profile and refreshes its link/manifest. Don't special-case local items
-  elsewhere — ids are `xcllocal:` / `xcljf:` and go through the addon protocol.
+  elsewhere — ids are `xcllocal:` / `xcljf:` and go through the addon protocol. Playback
+  events for `xcljf:` ids are mirrored to Jellyfin by `window.report_jellyfin` (browse worker).
 - Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.

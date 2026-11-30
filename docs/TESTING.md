@@ -300,6 +300,11 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.27.0 — Jellyfin playback reporting
+
+- [ ] Play a Jellyfin movie for a few minutes and stop: the Jellyfin web dashboard showed it playing on "xCinemaLab"; its resume point in Jellyfin matches.
+- [ ] Watch an episode to the end: Jellyfin marks it played.
+
 ### 1.26.0 — Local media and Jellyfin (Milestone 12)
 
 - [ ] Settings → Content & Discovery → Media folders → Add ~/Videos (or type a mounted share path). Home gains "Local Movies"/"Local Series" rows.

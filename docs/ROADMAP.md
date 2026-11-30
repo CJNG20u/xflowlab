@@ -27,7 +27,7 @@ Release tags are created by the owner only.
 | 9 | Profiles and parental controls | Partial (1.23.0) | 5 (more ratings) |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
-| 12 | Jellyfin and local media | **Done (1.26.0)** — HW check pending; progress sync to Jellyfin not yet | — |
+| 12 | Jellyfin and local media | **Done (1.27.0)** — HW check pending | — |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | Partial (grows with each milestone) | all |
 | 15 | Ambient mode / OLED protection | **Done (1.22.0)** — HW check pending | — |
@@ -254,7 +254,9 @@ subtitles and local progress.
   play with the token in a request header, never in a URL.
 - The link carries a random per-install secret (0600, `local-addon.json`); the addon is
   installed/updated per profile automatically when configured, link refreshed if the port moves.
-- Not yet: reporting played progress back to Jellyfin, Jellyfin transcoding, artwork for local
+- 1.27.0: start/pause/stop are reported to Jellyfin (`/Sessions/Playing`, `/Progress`,
+  `/Stopped` with .NET ticks), so Jellyfin's own resume points and played state follow.
+- Not yet: Jellyfin transcoding, artwork for local
   files (no scraping; TMDB enrichment can add it later).
 
 ## 13 — Advanced addon management — Done (1.16.0)

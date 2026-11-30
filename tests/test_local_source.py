@@ -80,6 +80,9 @@ class Session:
     def __init__(self, status, data):
         self.status, self.data, self.calls = status, data, []
 
+    def close(self):
+        pass
+
     def post(self, url, timeout=None, json=None, headers=None):
         self.calls.append((url, json, headers))
         session = self
@@ -105,3 +108,21 @@ def test_jellyfin_sign_in():
     from src.local_source import JellyfinError
     with pytest.raises(JellyfinError, match="didn't accept"):
         jellyfin_sign_in(Session(401, {}), "http://jf", "me", "bad", "dev", "1")
+
+
+def test_jellyfin_playback_report():
+    session = Session(204, {})
+    config = Config([], {"server": "http://jf", "user": "me", "user_id": "u1", "token": "tok"})
+    source = LocalSource(lambda: config, "s", "1.0", "dev", session=session)
+    try:
+        assert source.report("start", "movie", "xcljf:abc", 12.5) == "abc"
+        assert source.report("stop", "movie", "xcljf:abc", 60, "abc") == "abc"
+        assert source.report("stop", "movie", "tt0133093", 60) == ""  # not a Jellyfin item
+    finally:
+        source.close()
+    (start_url, start, start_headers), (stop_url, stop, _) = session.calls
+    assert start_url == "http://jf/Sessions/Playing" and start["ItemId"] == "abc"
+    assert start["PositionTicks"] == 125_000_000 and start["IsPaused"] is False
+    assert stop_url == "http://jf/Sessions/Playing/Stopped" and stop == {
+        "ItemId": "abc", "PositionTicks": 600_000_000}
+    assert 'Token="tok"' in start_headers["Authorization"]

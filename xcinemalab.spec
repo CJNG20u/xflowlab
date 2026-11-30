@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.26.0
+Version:        1.27.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.27.0-1
+- Report Jellyfin playback start, pause and stop so resume points and played state sync
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.26.0-1
 - Local media folders and Jellyfin as a built-in local addon (Milestone 12)
 
