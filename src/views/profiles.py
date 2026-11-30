@@ -3,22 +3,32 @@ from collections.abc import Callable
 
 from gi.repository import Gtk
 
+from .. import layout
 from ..db import Profile
+from ..profile_avatars import avatar_texture
 from ..theme import avatar_class
 
 COLUMNS = 4
 
 
-def avatar(profile: Profile, *, active: bool = False) -> Gtk.Button:
+def avatar(profile: Profile, *, active: bool = False,
+           assets: dict[str, bytes] | None = None, label: str | None = None) -> Gtk.Button:
     button = Gtk.Button()
-    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    initial = Gtk.Label(label=profile.name[:1].upper(), halign=Gtk.Align.CENTER)
-    initial.add_css_class("profile-avatar")
+    size = layout.current
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(8))
+    initial = Gtk.Label(label=profile.name[:1].upper())
+    art = Gtk.Overlay(child=initial, halign=Gtk.Align.CENTER, overflow=Gtk.Overflow.HIDDEN)
+    width = size.px(size.profile_avatar)
+    art.set_size_request(width, width)
+    art.add_css_class("profile-avatar")
     if color := avatar_class(profile.color):
-        initial.add_css_class(color)
-    body.append(initial)
-    label = Gtk.Label(label=profile.name, wrap=True, max_width_chars=16)
-    body.append(label)
+        art.add_css_class(color)
+    if image := avatar_texture(profile.avatar, assets or {}):
+        picture = Gtk.Picture(paintable=image, can_shrink=True, content_fit=Gtk.ContentFit.COVER)
+        art.add_overlay(picture)
+        initial.set_visible(False)
+    body.append(art)
+    body.append(Gtk.Label(label=label or profile.name, wrap=True, max_width_chars=16))
     if active:
         body.append(Gtk.Label(label="Active"))
     button.set_child(body)

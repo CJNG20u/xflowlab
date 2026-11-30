@@ -30,6 +30,7 @@ class Layout:
     rail_expanded: int = 280
     rail_icon: int = 30
     rail_spacing: int = 26
+    profile_avatar: int = 68
     content_start: int = 136       # left edge of hero text and rows (just right of the rail)
     hero_fraction: float = 0.50    # hero region = upper half of the screen
     hero_top: float = 0.13         # hero text starts this far down the screen

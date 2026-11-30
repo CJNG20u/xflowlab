@@ -300,6 +300,18 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.40.0 — Profile avatars
+
+- [ ] For an existing profile, open Settings → Profiles → Manage profiles → Avatar….
+  Select an illustration, close settings and restart into the profile chooser. Verify the
+  profile art and focus, then switch to Initial to recover the same stored profile color.
+- [ ] Import a JPEG, PNG and WebP with the remote from Pictures or Downloads. Try Enter file
+  path for a mounted directory. Verify center crop and that the image survives moving the
+  original and restoring a Settings backup.
+- [ ] Try a missing or corrupt picture, and one over 8 MB. The current picture stays in place.
+  Attempt to change another profile's avatar when it has a PIN. Check that the PIN is required
+  and that settings, watched progress and the other profile's avatar remain isolated.
+
 ### 1.39.0 — Discover and Search filters
 
 - [ ] Set the same earliest and latest year for an exact match, then select a range and

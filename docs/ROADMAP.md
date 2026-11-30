@@ -14,21 +14,20 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M40 are on main and passed Fedora pytest, Ruff and RPM installation checks.
-  M40 (1.38.0, `e57561154b15d3a557be264cabc88ad170ed90e8`) added Favorites and custom
-  collections without changing Library membership or watched progress.
-- M41 candidate (1.39.0) adds remembered local year, IMDb and genre filters, provider
-  sort in Discover when declared, Search history, and independent addon search pagination.
-  Search suggestions use only the current profile's local history.
-- Relevant files: `src/browse_filters.py`, `src/addons.py`, `src/views/discover.py`,
-  `src/views/search.py`, `src/controllers/browse.py`, `tests/test_browse_filters.py`,
-  and `tests/test_home_ui.py`.
-- Pending: M41 Fedora CI and physical checks in `docs/TESTING.md`. Real provider,
-  physical remote and HTPC verification remains open. Direct TheTVDB support requires
-  project authorization and a licensing model. The project license is an owner decision.
-- Next: M42 illustrated profile avatars and local pictures. M43–M49 remain queued:
-  Jellyfin/local media, tracking sync, controller refactoring, Linux home theater,
-  performance, security/reliability and production readiness.
+- M37–M41 added personal Trakt rows, MDBList ratings, artwork providers, Favorites and
+  collections, and Discover/Search filters and history. M41 is version 1.39.0.
+- M42 candidate (1.40.0) adds four illustrated avatars and a local photo picker with
+  bounded, resized copies stored with the profile. Existing color, PIN and parental
+  settings persist. Custom photos are imported on the TV.
+- Relevant files: `src/profile_avatars.py`, `src/avatar_art/`, `src/controllers/avatars.py`,
+  `src/views/profiles.py`, `src/db.py` and `tests/test_profile_avatars.py`.
+- Pending: M42 Fedora CI and physical checks in `docs/TESTING.md`. Local application
+  verification still needs a Fedora or HTPC session with working image decoder access.
+  Direct TheTVDB support requires project authorization and a licensing model.
+  The project license remains an owner decision.
+- Next: M43 Jellyfin negotiation and local media. M44–M49 remain queued: tracking sync,
+  controller refactoring, Linux home theater, performance, security/reliability and production
+  readiness.
 
 ## Milestone order and dependencies
 

@@ -318,7 +318,9 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 
 ## Data model (SQLite, `src/db.py`)
 
-- `profiles(id, name, color, created_at)`
+- `profiles(id, name, color, created_at, avatar)`. Avatar is empty for the colored initial,
+  a built-in illustration ID, or a resized local PNG. Use `profile_avatars` on the worker
+  for local imports and reuse the avatar widget in the picker and Profile settings.
 - `addons(id, profile_id, url, manifest_json, position, enabled)`
 - `progress(profile_id, type, meta_id, video_id, position_s, duration_s, watched, updated_at)`
 - `library(profile_id, type, meta_id, meta_json, added_at)`

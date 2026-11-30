@@ -30,6 +30,7 @@ from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
 from . import layout  # noqa: E402
 from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
+from .profile_avatars import read_builtins  # noqa: E402
 from .fanart import FanartClient  # noqa: E402
 from .mdblist import (  # noqa: E402
     MDBListClient, RatingsError, RatingsPrefs, SETTING as RATINGS_SETTING, rating_line,
@@ -90,6 +91,7 @@ from .stream_selector import (  # noqa: E402
 )
 from .views.trakt import TraktSettings  # noqa: E402
 from .controllers.settings import SettingsController  # noqa: E402
+from .controllers.avatars import AvatarController  # noqa: E402
 from .controllers.browse import BrowseController  # noqa: E402
 from .controllers.collections import CollectionsController  # noqa: E402
 from .controllers.addons import AddonsController  # noqa: E402
@@ -110,13 +112,14 @@ GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
 
 
 class CinemaWindow(SettingsController, AddonsController, SimklController, CollectionsController,
-                   BrowseController, Adw.ApplicationWindow):
+                   BrowseController, AvatarController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
                  database: Database | None = None) -> None:
         super().__init__(application=application, title="xCinemaLab")
         self.set_default_size(1280, 720)
         self.fullscreen()
         self.database = database if database is not None else Database()
+        self.avatar_assets: dict[str, bytes] = {}
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.busy = False
         self.addon_client = AddonClient()
@@ -387,7 +390,11 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.worker.submit(job).add_done_callback(lambda future: GLib.idle_add(finish, future))
 
     def load_profiles(self) -> None:
-        self.run_db(self.database.initialize, self.choose_initial_profile)
+        def ready(result: tuple[list[Profile], dict[str, bytes]]) -> None:
+            profiles, self.avatar_assets = result
+            self.choose_initial_profile(profiles)
+
+        self.run_db(lambda: (self.database.initialize(), read_builtins()), ready)
 
     def startup_file(self) -> Path:
         return self.database.path.with_name("startup.json")
@@ -410,7 +417,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             if self.search is not None:
                 self.search.cancel()
             self.apply_appearance(Appearance())
-            buttons = [avatar(profile) for profile in profiles]
+            buttons = [avatar(profile, assets=self.avatar_assets) for profile in profiles]
             for button, profile in zip(buttons, profiles):
                 button.connect("clicked", lambda _, profile=profile: self.switch_profile(profile))
             self.build_page("Choose a profile", buttons, grid=True)
@@ -1500,7 +1507,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             self.last_focus.clear()
         buttons = [self.button("Add profile", self.add_profile)]
         for profile in profiles:
-            button = avatar(profile, active=profile.id == active_id)
+            button = avatar(profile, active=profile.id == active_id, assets=self.avatar_assets)
             button.connect("clicked", self.profile_actions, profile)
             buttons.append(button)
         self.build_page("Profiles", buttons, grid=True)
@@ -1547,6 +1554,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             anchor, profile.name, lambda name: self.database.rename_profile(profile.id, name)
         ), menu=True), dialog_button("Color", lambda: self.pick_profile_color(anchor, profile),
                                      menu=True)]
+        items.append(dialog_button("Avatar…", lambda: self.choose_avatar(anchor, profile),
+                                   menu=True))
         if len(self.profiles) > 1:
             items.append(dialog_button("Delete", lambda: self.confirm(
                 anchor, f"Delete {profile.name}?", "Delete",

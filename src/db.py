@@ -73,6 +73,8 @@ MIGRATIONS = ((
     )""",
     """CREATE INDEX media_collection_items_title
        ON media_collection_items(profile_id, type, meta_id)""",
+), (
+    "ALTER TABLE profiles ADD COLUMN avatar TEXT NOT NULL DEFAULT ''",
 ))
 
 
@@ -82,6 +84,7 @@ class Profile:
     name: str
     color: str
     created_at: str
+    avatar: str = ""
 
 
 @dataclass(frozen=True)
@@ -178,7 +181,7 @@ class Database:
     @staticmethod
     def _profiles(conn: sqlite3.Connection) -> list[Profile]:
         return [Profile(*row) for row in conn.execute(
-            "SELECT id, name, color, created_at FROM profiles ORDER BY id"
+            "SELECT id, name, color, created_at, avatar FROM profiles ORDER BY id"
         )]
 
     def list_profiles(self) -> list[Profile]:
@@ -213,6 +216,12 @@ class Database:
         with self._transaction() as conn:
             if not conn.execute("UPDATE profiles SET color = ? WHERE id = ?",
                                 (color, profile_id)).rowcount:
+                raise ValueError("Profile no longer exists.")
+
+    def set_profile_avatar(self, profile_id: int, value: str) -> None:
+        with self._transaction() as conn:
+            if not conn.execute("UPDATE profiles SET avatar = ? WHERE id = ?",
+                                (value, profile_id)).rowcount:
                 raise ValueError("Profile no longer exists.")
 
     def rename_profile(self, profile_id: int, name: str) -> None:
