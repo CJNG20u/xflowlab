@@ -119,8 +119,9 @@ def test_sync_uses_activities_and_merges_into_snapshot(profile):
     assert client.sync(profile) is False  # unchanged activities: no all-items call
     assert session.request.call_count == 3
     assert len(cached_progress(profile)) == 3
-    remote, watchlist = cached_snapshot(profile)  # Trakt signed out: Simkl history still shows
-    assert len(remote) == 3 and watchlist == []
+    remote, watchlist = cached_snapshot(profile)  # Trakt signed out: Simkl supplies both.
+    assert len(remote) == 3
+    assert watchlist == [{"id": "tt0000001", "type": "movie", "name": "tt0000001"}]
     profile.set_setting(SETTING, Account(CLIENT).dump())  # signed out
     assert cached_progress(profile) == [] and profile.get_setting(CACHE)
 
