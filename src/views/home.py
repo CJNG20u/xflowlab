@@ -13,7 +13,7 @@ from ..images import ImageLoader
 from ..library_logic import (
     RECENT, UP_NEXT, next_episode, recently_watched, up_next_candidates,
 )
-from ..trakt import cached_snapshot, merge_progress
+from ..trakt import DISCOVER_NAMES, cached_snapshot, merge_progress
 from .. import layout, parental
 from .common import (
     Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, scroll_to, string,
@@ -83,7 +83,8 @@ class HomeView(Gtk.Box):
                  submit: Job, open_details: Callable[[PosterCard], None],
                  focus_ready: Callable[[], None], *, trakt_configured: bool = False,
                  show_art: Callable[[str], None] = lambda _url: None,
-                 see_all: Callable[[Addon, Json], None] | None = None) -> None:
+                 see_all: Callable[[Addon, Json], None] | None = None,
+                 discover: Callable[[str], list[Json]] | None = None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.see_all = see_all
         self.profile = profile
@@ -118,6 +119,14 @@ class HomeView(Gtk.Box):
         self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
                               if trakt_configured else None)
         self.watchlist: list[Json] | None = None
+        # Opt-in Trakt rows (trending, recommendations), filled on first show.
+        self.discover = discover
+        self.discover_rows: dict[str, Row] = {}
+        if trakt_configured and discover is not None:
+            for key, name in DISCOVER_NAMES.items():
+                row = self.make_row(name, self.body, key)
+                row.box.set_visible(False)
+                self.discover_rows[key] = row
         self.watchlist_retry: Gtk.Button | None = None
         self.watchlist_status = ""
         self.window_height = 0
@@ -206,13 +215,17 @@ class HomeView(Gtk.Box):
         fixed = {CONTINUE: self.continue_row, UP_NEXT: self.upnext_row, RECENT: self.recent_row}
         if self.watchlist_row is not None:
             fixed[WATCHLIST] = self.watchlist_row
+        fixed.update(self.discover_rows)
         previous: Gtk.Widget | None = None
         for key in layout.arrange([*fixed, *catalogs]):
             if key in fixed:
                 box = fixed[key].box
                 box.set_visible(layout.visible(key)
-                                and (key not in (CONTINUE, UP_NEXT, RECENT)
+                                and (key not in (CONTINUE, UP_NEXT, RECENT,
+                                                 *self.discover_rows)
                                      or bool(fixed[key].buttons)))
+                if key in self.discover_rows and layout.visible(key):
+                    self.load_discover(addons, key)
                 self.body.reorder_child_after(box, previous)
                 previous = box
             elif layout.visible(key):
@@ -223,6 +236,23 @@ class HomeView(Gtk.Box):
                 row = self.make_row("Addon catalogs", self.body)
                 self.load_manifest(addon, row)
         self.focus_ready()
+
+    def load_discover(self, addons: list[Addon], key: str) -> None:
+        row, discover = self.discover_rows[key], self.discover
+        if row.buttons or discover is None:
+            return
+
+        def done(metas: list[Json]) -> None:
+            if row.buttons:
+                return
+            row.message("")
+            visible = [meta for meta in metas if parental.visible(meta)]
+            for meta in visible:
+                self.hydrate_poster(addons, row, self.poster(row, meta), "")
+            row.box.set_visible(bool(visible))
+            self.focus_ready()
+
+        self.submit(lambda: discover(key), done, lambda _error: row.box.set_visible(False))
 
     @staticmethod
     def addon_name(addon: Addon) -> str:

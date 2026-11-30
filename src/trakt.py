@@ -22,6 +22,21 @@ except ImportError:
 API = "https://api.trakt.tv"
 SYNC_INTERVAL = 15 * 60
 CACHE = "trakt_snapshot"
+DISCOVER_CACHE = "trakt_discover"  # {row key: {"at": unix time, "items": [metas]}}
+DISCOVER_TTL = 6 * 3600
+# Home row key -> (Trakt path, Stremio type, needs sign-in)
+DISCOVER_ROWS = {
+    "trakt-trending-movies": ("/movies/trending", "movie", False),
+    "trakt-trending-series": ("/shows/trending", "series", False),
+    "trakt-recommended-movies": ("/recommendations/movies", "movie", True),
+    "trakt-recommended-series": ("/recommendations/shows", "series", True),
+}
+DISCOVER_NAMES = {
+    "trakt-trending-movies": "Trending Movies · Trakt",
+    "trakt-trending-series": "Trending Series · Trakt",
+    "trakt-recommended-movies": "Recommended Movies · Trakt",
+    "trakt-recommended-series": "Recommended Series · Trakt",
+}
 IMDB = re.compile(r"tt[0-9]+")
 
 
@@ -207,6 +222,30 @@ class TraktClient:
                 return rows
             page += 1
 
+    def discover(self, profile: ProfileData, key: str, *, now: float | None = None
+                 ) -> list[dict[str, Any]]:
+        """Metas for a Trakt Home row (trending is public, recommendations need sign-in).
+
+        Cached per profile for six hours; blocking, call on a worker."""
+        path, type_, private = DISCOVER_ROWS[key]
+        now = time() if now is None else now
+        stored = profile.get_setting(DISCOVER_CACHE)
+        cache = stored if isinstance(stored, dict) else {}
+        entry = cache.get(key)
+        if isinstance(entry, dict) and isinstance(entry.get("items"), list) \
+                and 0 <= now - float(entry.get("at") or 0) < DISCOVER_TTL:
+            return entry["items"]
+        if private:
+            if profile.get_trakt_auth() is None:
+                return []
+            response = self.authenticated(profile, "GET", path, params={"limit": 30})
+        else:
+            response = self.request("GET", path, params={"limit": 30})
+        data = self.data(response)
+        items = discover_metas(data if isinstance(data, list) else [], type_)
+        profile.set_setting(DISCOVER_CACHE, {**cache, key: {"at": now, "items": items}})
+        return items
+
     def sync(self, profile: ProfileData) -> bool:
         if not self.configured or profile.get_trakt_auth() is None:
             return False
@@ -342,4 +381,19 @@ def watchlist_metas(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             type_ = "movie" if row.get("movie") else "series"
             metas.setdefault((type_, item_id), {"id": item_id, "type": type_,
                                                 "name": media.get("title") or item_id})
+    return list(metas.values())
+
+
+def discover_metas(rows: list[Any], type_: str) -> list[dict[str, Any]]:
+    """Trending rows are {"watchers", "movie"/"show"}; recommendations are the objects."""
+    field = "movie" if type_ == "movie" else "show"
+    metas: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        media = row.get(field) if isinstance(row.get(field), dict) else row
+        item_id = imdb(media)
+        if item_id:
+            metas.setdefault(item_id, {"id": item_id, "type": type_,
+                                       "name": media.get("title") or item_id})
     return list(metas.values())

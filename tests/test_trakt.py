@@ -133,6 +133,30 @@ class TraktTests(unittest.TestCase):
         self.assertEqual(cached_snapshot(self.profile), ([], []))
         self.assertEqual(len(list_progress(self.profile)), 2)
 
+    def test_discover_rows_cache_and_sign_in(self) -> None:
+        self.session.request.side_effect = [
+            response(200, [{"watchers": 9, "movie": MOVIE}, {"watchers": 3, "movie": MOVIE},
+                           {"watchers": 1, "movie": {"title": "No id", "ids": {}}}]),
+        ]
+        items = self.client.discover(self.profile, "trakt-trending-movies", now=1000)
+        self.assertEqual(items, [{"id": "tt01", "type": "movie", "name": "Movie"}])
+        call = self.session.request.call_args
+        self.assertEqual(call.args[1], API + "/movies/trending")
+        self.assertNotIn("Authorization", call.kwargs["headers"])  # trending is public
+        # Cached for six hours, then fetched again.
+        self.assertEqual(self.client.discover(self.profile, "trakt-trending-movies",
+                                              now=1000 + 3600), items)
+        self.assertEqual(self.session.request.call_count, 1)
+        # Recommendations need sign-in; without it nothing is requested.
+        self.assertEqual(self.client.discover(self.profile, "trakt-recommended-series"), [])
+        self.assertEqual(self.session.request.call_count, 1)
+        self.authorize()
+        self.session.request.side_effect = [response(200, [SHOW])]
+        self.assertEqual(self.client.discover(self.profile, "trakt-recommended-series"),
+                         [{"id": "tt02", "type": "series", "name": "Show"}])
+        self.assertEqual(self.session.request.call_args.kwargs["headers"]["Authorization"],
+                         "Bearer access")
+
     def test_failed_pull_keeps_previous_snapshot(self) -> None:
         self.authorize()
         self.profile.set_setting("trakt_snapshot", {"watchlist": [{"id": "tt01"}]})

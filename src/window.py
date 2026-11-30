@@ -576,7 +576,8 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
                         lambda: self.content_ready("Home"),
                         trakt_configured=self.trakt.client.configured,
-                        show_art=self.set_stage_art, see_all=self.see_all)
+                        show_art=self.set_stage_art, see_all=self.see_all,
+                        discover=lambda key: self.trakt.client.discover(profile, key))
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)

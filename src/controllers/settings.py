@@ -38,6 +38,7 @@ from ..views.tv import (  # noqa: E402
     action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
 )
 from ..library_logic import RECENT, UP_NEXT  # noqa: E402
+from ..trakt import DISCOVER_NAMES  # noqa: E402
 from ..external_subtitles import (  # noqa: E402
     SETTING as SUBS_SETTING, HI_MODES, NAMES as LANGUAGE_NAMES, SubtitlePrefs, language_name,
 )
@@ -144,6 +145,7 @@ class SettingsController:
                      (RECENT, "Recently Watched")]
             if configured:
                 names.append((WATCHLIST, "Trakt Watchlist"))
+                names.extend(DISCOVER_NAMES.items())
             names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))
             return names, RowLayout.load(profile.get_setting(SETTING))
 

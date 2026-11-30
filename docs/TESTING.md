@@ -300,6 +300,12 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.31.0 — Trakt trending and recommendations rows
+
+- [ ] Settings → Content & Discovery → Home rows: switch on "Trending Movies · Trakt" (works without signing in). Home shows a row of currently trending films with posters.
+- [ ] Signed in to Trakt: switch on "Recommended Series · Trakt"; it fills with your recommendations. Signed out, the row stays hidden.
+- [ ] Kids profile: titles above its age limit are left out of these rows.
+
 ### 1.30.0 — Profile colors
 
 - [ ] Existing profiles now show their own avatar colours (blue, purple, green… as stored since the first release) instead of the accent.

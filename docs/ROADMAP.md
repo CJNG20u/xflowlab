@@ -154,7 +154,8 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Recently Watched row | Done | Opt-in in Home rows (new rows never appear by surprise) |
 | Popular movies/series | Done (existing) | Cinemeta "Popular" catalog rows |
 | Up Next | Done (1.29.0) | Opt-in Home row: next released, unwatched episode after the last finished one (series meta via addons, off the main thread) |
-| Trending / new / upcoming / recommendations / Trakt lists | Missing | Needs Trakt public endpoints or TMDB (Milestones 5, 7) |
+| Trending / recommendations | Done (1.31.0) | Opt-in Trakt rows: Trending Movies/Series (public), Recommended (signed in) |
+| New / upcoming / Trakt lists | Missing | |
 | Custom collections, favorites | Missing | Library is the favorites list today |
 | Library filters (type, unwatched, watched, in progress) | Done | |
 | Sorts (title, added, last watched, year, rating) | Done | Unknown year/rating last |
@@ -175,7 +176,8 @@ Code: `src/sync_queue.py`, `TraktClient.flush` / `push_watched(remove=)`,
 | Watched season/episode sync | Done | Bulk marks push per episode; unwatched removes from history |
 | Offline queue + retry | Done | `trakt_queue`, newest change per item, 10 attempts |
 | Sync now + last status + clear errors | Done | `trakt_status`; refresh failures say to sign in again |
-| Trakt custom lists, recommendations rows | Missing | `/users/me/lists`, `/recommendations` (OAuth) — next |
+| Trakt recommendations rows | Done (1.31.0) | Opt-in Home rows from `/recommendations/movies|shows` (sign-in), 6 h cache |
+| Trakt custom lists | Missing | `/users/me/lists` |
 | Simkl | **Blocked** | Needs a Simkl app client id registered by the owner |
 | Duplicate history across providers | N/A | Only Trakt exists |
 
@@ -195,7 +197,7 @@ Code: `src/phone_setup.py` (stdlib `http.server`), `window.start_phone_setup` /
 | No secrets in logs | Done | Request logging disabled |
 | Stops when done | Done | On dialog close, after a submission, after 10 min, on exit |
 | Transport limitation communicated | Done | "Plain HTTP… network you trust" |
-| Configurable from phone | Partial | Addons, languages, preferred resolution; metadata keys arrive with Milestone 5 |
+| Configurable from phone | Done (1.26.0) | Addons, languages, resolution, TMDB key, media folders, Jellyfin sign-in |
 
 ## 9 — Profiles and parental controls — Partial (1.23.0)
 
@@ -322,4 +324,7 @@ playback start/stop → `controllers/playback.py`; addons page → `views/addons
 
 ## Resume here
 
-Next: Milestone 13 (addon management) then 11 (diagnostics), 10, 16, 6, 7, 15, 9, 8, 5, 12.
+Done this run (1.26.0–1.31.0): Jellyfin + local media and playback reporting (12), Settings/Addons
+split into controllers (17), trailers (5), Up Next (6), profile colours (9), Trakt trending and
+recommendations rows (6/7). Next candidates: Trakt custom lists, upcoming-episodes calendar,
+actor pages, picture avatars, `controllers/playback.py`. Blocked: Simkl client id, licence.
