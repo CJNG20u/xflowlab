@@ -20,7 +20,6 @@ import requests
 
 from .http_client import ResourceSession
 from .db import Addon
-from .jellyfin_playback import PREFIX_JELLYFIN
 
 Json = dict[str, Any]
 Resource = Literal["catalog", "meta", "stream", "subtitles"]
@@ -288,7 +287,7 @@ class AddonClient:
             path += "/" + urlencode(sorted(extras.items()), quote_via=quote)
         url = f"{base}/{path}.json"
         local = urlsplit(base).hostname == "127.0.0.1" and (
-            item_id.startswith((PREFIX_JELLYFIN, "xcllocal:")) or
+            item_id.startswith("xcllocal:") or
             item_id in ("local-movies", "local-series", "jf-movies", "jf-series"))
         with self._lock:
             cached = self._cache.get(url)

@@ -14,19 +14,19 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M49 (1.47.0) completes the continuation. Home row settings recover from failed reads;
-  Library applies filters after loading and keeps the same title focused when it reorders.
-  The remote GTK test exercises a Home row retry and a cancelled PIN verification.
-- M37–M48 delivered Trakt lists, MDBList, artwork, collections, Browse/Search, illustrated
-  avatars, Jellyfin/local media, tracking, controllers, home theater, performance and security.
-- Relevant entry points are `src/window.py`, `src/controllers/`, `src/views/` and
-  `tests/test_navigation.py`. The complete physical verification checklist is in
-  [Testing](TESTING.md#physical-htpc-release-checklist).
-- Still open: physical Intel i3 playback, controller and HDMI checks, live optional provider
-  accounts, secure transport for the local phone setup, and the owner's license selection.
-  TVDB remains deferred. GTK4/libmpv uses an SDR render target with HDR-to-SDR tone mapping.
-- Next: verify the Fedora CI result for main and the release tag, then use the owner-only tag
-  workflow. Run the physical checklist on the installed RPM and record actual device results.
+- M50 (1.48.0) removes Jellyfin authentication, network clients, settings, phone fields and
+  playback reporting. Migration scrubs the retired account from live databases and restored
+  backups. Local media, mounted shares, artwork, subtitles and historical progress remain.
+- M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
+  `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
+  checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
+- Next is M51, auditing reproducible regressions in M37–M49. M52 replaces the existing shared
+  Trakt build mechanism with user-owned credentials and verifies provider setup. M53–M57
+  cover playback, tracking, browse and Library, home theater, and security. M58–M62 are scoped
+  to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
+  changes. M63 is the final performance and production audit.
+- Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone
+  transport, and the owner's license selection. TVDB remains deferred.
 
 ## Milestone order and dependencies
 
@@ -43,7 +43,7 @@ Release tags are created by the owner only.
 | 9 | Profiles and parental controls | **Done (M42, 1.40.0)** | Optional metadata improves certification coverage |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
-| 12 | Jellyfin and local media | **Done (1.27.0)** — HW check pending | — |
+| 12 | Local media | **Done (M50, 1.48.0)** — HW check pending | — |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | **Done** | all |
 | 15 | Ambient mode / OLED protection | **Done (1.22.0)** — HW check pending | — |
@@ -216,7 +216,7 @@ Code: `src/phone_setup.py` (stdlib `http.server`), `window.start_phone_setup` /
 | No secrets in logs | Done | Request logging disabled |
 | Stops when done | Done | On dialog close, after a submission, after 10 min, on exit |
 | Transport limitation communicated | Done | "Plain HTTP… network you trust" |
-| Configurable from phone | Done (1.26.0) | Addons, languages, resolution, TMDB key, media folders, Jellyfin sign-in |
+| Configurable from phone | Done (1.26.0) | Addons, languages, resolution, TMDB key, media folders |
 
 ## 9 — Profiles and parental controls — Done (M42, 1.40.0)
 
@@ -264,21 +264,13 @@ Diagnostics + Export. Tests: `tests/test_diagnostics.py`.
 | Settings: OS, app, GTK, libmpv, renderer, display server, HW accel, DB and cache sizes, addon count | Done | VA-API via `vainfo` when installed |
 | Sanitized export | Done | URLs → host, secrets and long tokens masked |
 
-## 12 — Jellyfin and local media — Done (1.26.0)
+## 12 — Local media
 
-Implemented as a built-in Stremio addon served on 127.0.0.1 (`src/local_source.py`) so every
-existing screen works unchanged: Home rows, Discover, Details, the stream picker, Smart Playback,
-subtitles and local progress.
-- Local folders (also mounted SMB/NFS shares): `Show.S01E02` names become episodes, other files
-  movies; files served with HTTP Range; same-name `.srt/.ass/.vtt` offered as subtitles.
-- Jellyfin: sign in once (TV keyboard or phone page), only the access token is stored; direct
-  play with the token in a request header, never in a URL.
-- The link carries a random per-install secret (0600, `local-addon.json`); the addon is
-  installed/updated per profile automatically when configured, link refreshed if the port moves.
-- 1.27.0: start/pause/stop are reported to Jellyfin (`/Sessions/Playing`, `/Progress`,
-  `/Stopped` with .NET ticks), so Jellyfin's own resume points and played state follow.
-- Not yet: Jellyfin transcoding, artwork for local
-  files (no scraping; TMDB enrichment can add it later).
+The built-in Stremio addon on 127.0.0.1 supports video folders and mounted SMB/NFS shares.
+Episode filenames, Kodi-style NFO and artwork, HTTP Range seeking and same-name text
+subtitles work through the established Home, Details and player paths. The private addon
+link stays enabled or disabled per profile as previously configured. M50 retires Jellyfin
+and migrates its account data while preserving historical progress.
 
 ## 13 — Advanced addon management — Done (1.16.0)
 

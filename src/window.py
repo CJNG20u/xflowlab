@@ -21,7 +21,6 @@ from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from .addons import (  # noqa: E402
     TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, Json,
 )
-from .app_info import VERSION  # noqa: E402
 from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
 from .images import ImageLoader  # noqa: E402
 from .navigation import BackPolicy  # noqa: E402
@@ -106,7 +105,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.mdblist_prefs = RatingsPrefs()
         self.fanart = FanartClient()
         self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
-        # Local files and Jellyfin are served as a built-in addon on 127.0.0.1.
+        # Local files are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
         self.local: local_source.LocalSource | None = None
         self.simkl = SimklClient()
@@ -358,10 +357,9 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             profiles = self.database.initialize()
             if self.local is None:
                 try:
-                    secret, device = local_source.identity(
+                    secret = local_source.identity(
                         self.database.path.with_name("local-addon.json"))
-                    self.local = local_source.LocalSource(lambda: self.local_config, secret,
-                                                          VERSION, device)
+                    self.local = local_source.LocalSource(lambda: self.local_config, secret)
                 except OSError:
                     log.warning("Local media addon unavailable", exc_info=True)
             return profiles, read_builtins(), self.read_startup()
@@ -779,13 +777,12 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                     view.offer_retry(error, retry)
 
                 def metadata_ready(meta: Json) -> None:
-                    merged = merge_progress(progress, local_source.jellyfin_progress(meta))
                     if meta and not parental.visible({**view.meta, **meta}):
-                        view.loaded(meta, merged, saved)
+                        view.loaded(meta, progress, saved)
                         view.play_button.set_sensitive(False)
                         view.message("This title is above this profile's age limit.")
                     elif meta:
-                        view.loaded(meta, merged, saved)
+                        view.loaded(meta, progress, saved)
                         self.enrich_details(view)
                         self.load_details_ratings(view, profile)
                         self.load_details_extras(view, profile)

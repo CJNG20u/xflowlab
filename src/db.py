@@ -77,6 +77,28 @@ MIGRATIONS = ((
     "ALTER TABLE profiles ADD COLUMN avatar TEXT NOT NULL DEFAULT ''",
 ), (
     "CREATE INDEX progress_recent ON progress(profile_id, updated_at DESC, type, meta_id, video_id)",
+), (
+    # Remove obsolete account data when opening a live database or restoring an old backup.
+    "PRAGMA secure_delete = ON",
+    """UPDATE settings SET value = json_remove(value, '$.jellyfin')
+       WHERE key = 'local_media' AND json_valid(value)
+         AND json_type(value, '$.jellyfin') IS NOT NULL""",
+    """DELETE FROM addons
+       WHERE CASE WHEN json_valid(manifest_json)
+                  THEN json_extract(manifest_json, '$.id') END = 'io.github.cjng20u.xcinemalab.local'
+         AND NOT EXISTS (
+           SELECT 1 FROM settings WHERE settings.profile_id = addons.profile_id
+             AND key = 'local_media' AND json_valid(value)
+             AND json_array_length(value, '$.folders') > 0
+         )""",
+    """UPDATE addons SET manifest_json = json_set(
+           manifest_json, '$.name', 'Local media', '$.description', 'Your own video files',
+           '$.idPrefixes', json_array('xcllocal:'), '$.catalogs',
+           json((SELECT json_group_array(json(value))
+                 FROM json_each(manifest_json, '$.catalogs')
+                 WHERE json_extract(value, '$.id') IN ('local-movies', 'local-series'))))
+       WHERE CASE WHEN json_valid(manifest_json)
+                  THEN json_extract(manifest_json, '$.id') END = 'io.github.cjng20u.xcinemalab.local'""",
 ))
 
 

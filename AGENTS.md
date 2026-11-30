@@ -79,7 +79,7 @@ src/
   parental.py           Profile PIN (scrypt), age limits, unrated policy; `parental.visible`
   phone_setup.py        Temporary LAN setup page (one-time token, CSRF, rate limit)
   metadata.py           Optional TMDB enrichment (key per profile, masked, 7-day cache)
-  local_source.py       Local folders + Jellyfin as a built-in addon on 127.0.0.1 (secret link)
+  local_source.py       Local folders as a built-in addon on 127.0.0.1 (secret link)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   simkl.py              Simkl (user-supplied client ID): device sign-in, history pull/push
@@ -196,13 +196,9 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   Fanart.tv uses a project key and IMDb IDs, with localized artwork and a bounded profile cache.
   TMDB respects the same language choice. Addon art is available while optional providers load.
   Apply phone artwork settings only after TV confirmation and mask submitted keys.
-- Local media and Jellyfin (`local_media` setting: folders + Jellyfin token, never a password)
-  are served by `local_source.LocalSource` as an ordinary addon; `window.sync_local_addon`
-  installs it in the profile and refreshes its link/manifest. Don't special-case local items
-  elsewhere. IDs are `xcllocal:` / `xcljf:` and use the addon protocol. Jellyfin
-  negotiation uses `jellyfin_playback.py`, and playback reports run in order against the
-  captured account with session IDs. Keep API tokens in headers. Local NFO and artwork
-  sidecars must stay within the configured media roots.
+- Local media folders (`local_media` setting) are served by `local_source.LocalSource` as a
+  loopback addon. `sync_local_addon` refreshes its link and manifest per profile. Keep
+  `xcllocal:` IDs stable, and restrict files and artwork sidecars to configured media roots.
 - Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.

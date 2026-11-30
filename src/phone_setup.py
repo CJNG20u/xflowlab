@@ -53,9 +53,6 @@ class Changes:
     resolution: str = ""
     tmdb_key: str = ""
     folders: tuple[str, ...] = ()
-    jellyfin_server: str = ""
-    jellyfin_user: str = ""
-    jellyfin_password: str = ""
     simkl_client_id: str = ""
     fanart_key: str = ""
     artwork_priority: str = ""
@@ -65,7 +62,7 @@ class Changes:
     def empty(self) -> bool:
         return not (self.addons or self.audio_languages or self.subtitle_languages
                     or self.resolution or self.tmdb_key or self.folders
-                    or self.jellyfin_server or self.simkl_client_id or self.fanart_key
+                    or self.simkl_client_id or self.fanart_key
                     or self.artwork_priority or self.artwork_language)
 
     def summary(self) -> list[str]:
@@ -87,9 +84,6 @@ class Changes:
         lines += [f"Add media folder: {folder}" for folder in self.folders]
         if self.simkl_client_id:
             lines.append(f"Simkl client ID ending in {self.simkl_client_id[-4:]}")
-        if self.jellyfin_server:
-            lines.append(f"Sign in to Jellyfin at {self.jellyfin_server} as "
-                         f"{self.jellyfin_user}")
         return lines
 
     def addon_hosts(self) -> list[str]:
@@ -144,19 +138,9 @@ def parse_form(body: str) -> tuple[str, Changes]:
     simkl = one("simkl", 200).strip() if "simkl" in form else ""
     if simkl and not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", simkl):
         raise ValueError("That doesn't look like a Simkl client ID.")
-    server = one("jf_server", 300) if "jf_server" in form else ""
-    user = one("jf_user", 200) if "jf_user" in form else ""
-    password = one("jf_password", 500) if "jf_password" in form else ""
-    if server:
-        parts = urlsplit(server if "://" in server else "http://" + server)
-        if parts.scheme not in ("http", "https") or not parts.hostname or not user:
-            raise ValueError("Jellyfin needs a server address like http://192.168.1.10:8096 "
-                             "and a user name.")
-        server = parts.geturl()
     return one("csrf", 100), Changes(
         addons=tuple(addons[:20]), audio_languages=languages[0], subtitle_languages=languages[1],
-        resolution=resolution, tmdb_key=tmdb, folders=folders, jellyfin_server=server,
-        jellyfin_user=user, jellyfin_password=password, simkl_client_id=simkl,
+        resolution=resolution, tmdb_key=tmdb, folders=folders, simkl_client_id=simkl,
         fanart_key=fanart, artwork_priority=priority, artwork_language=art_language,
     )
 
@@ -208,13 +192,7 @@ name="resolution">{resolutions}</select></section>
 Developer, type "TV, devices &amp; command line")</label>
 <input id="simkl" name="simkl" autocomplete="off"></section>
 <section><label for="folders">Media folders on the PC — one path per line</label>
-<textarea id="folders" name="folders" rows="2" placeholder="/home/you/Videos"></textarea>
-<label for="jf_server">Jellyfin server (optional)</label>
-<input id="jf_server" name="jf_server" placeholder="http://192.168.1.10:8096" autocomplete="off">
-<label for="jf_user">Jellyfin user</label><input id="jf_user" name="jf_user" autocomplete="off">
-<label for="jf_password">Jellyfin password</label>
-<input id="jf_password" name="jf_password" type="password" autocomplete="off">
-<p>The password is used once to sign in and never stored.</p></section>
+<textarea id="folders" name="folders" rows="2" placeholder="/home/you/Videos"></textarea></section>
 <button type="submit">Send to the TV</button></form></main></body></html>"""
 
 

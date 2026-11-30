@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from src.local_source import (
-    Config, LocalSource, identity, jellyfin_header, jellyfin_sign_in, manifest, parse_name,
+    Config, LocalSource, identity, manifest, parse_name,
 )
 
 
@@ -39,7 +39,7 @@ def source(tmp_path):
     (media / "Show" / "Show.S01E01.mkv").write_bytes(b"episode")
     (tmp_path / "secret.txt").write_text("not media")
     config = Config([str(media)])
-    server = LocalSource(lambda: config, "s3cret", "1.0", "device")
+    server = LocalSource(lambda: config, "s3cret")
     yield server
     server.close()
 
@@ -68,62 +68,10 @@ def test_addon_protocol_and_files(source):
 
 
 def test_identity_and_config(tmp_path):
+    path = tmp_path / "legacy-local.json"
+    path.write_text(json.dumps({"secret": "existing-secret", "device": "legacy-id"}))
+    assert identity(path) == "existing-secret"
     first = identity(tmp_path / "local.json")
     assert identity(tmp_path / "local.json") == first
     assert (tmp_path / "local.json").stat().st_mode & 0o077 == 0
-    assert Config.load({"jellyfin": {"server": "x"}}).jellyfin == {}  # incomplete
     assert manifest(Config()).get("catalogs") == []
-    assert 'Token="abc"' in jellyfin_header("d", "1", "abc")
-
-
-class Session:
-    def __init__(self, status, data):
-        self.status, self.data, self.calls = status, data, []
-
-    def close(self):
-        pass
-
-    def post(self, url, timeout=None, json=None, headers=None, allow_redirects=True):
-        assert not allow_redirects
-        self.calls.append((url, json, headers))
-        session = self
-
-        class Response:
-            status_code = session.status
-            ok = session.status < 400
-
-            def json(self):
-                return session.data
-
-        return Response()
-
-
-def test_jellyfin_sign_in():
-    session = Session(200, {"AccessToken": "tok", "User": {"Id": "u1"}})
-    result = jellyfin_sign_in(session, "http://jf:8096/", "me", "pw", "dev", "1.0")
-    assert result == {"server": "http://jf:8096", "user": "me", "user_id": "u1", "token": "tok"}
-    url, body, headers = session.calls[0]
-    assert url == "http://jf:8096/Users/AuthenticateByName" and body == {"Username": "me",
-                                                                         "Pw": "pw"}
-    assert headers["Authorization"].startswith("MediaBrowser Client=")
-    from src.local_source import JellyfinError
-    with pytest.raises(JellyfinError, match="didn't accept"):
-        jellyfin_sign_in(Session(401, {}), "http://jf", "me", "bad", "dev", "1")
-
-
-def test_jellyfin_playback_report():
-    session = Session(204, {})
-    config = Config([], {"server": "http://jf", "user": "me", "user_id": "u1", "token": "tok"})
-    source = LocalSource(lambda: config, "s", "1.0", "dev", session=session)
-    try:
-        assert source.report("start", "movie", "xcljf:abc", 12.5) == "abc"
-        assert source.report("stop", "movie", "xcljf:abc", 60, "abc") == "abc"
-        assert source.report("stop", "movie", "tt0133093", 60) == ""  # not a Jellyfin item
-    finally:
-        source.close()
-    (start_url, start, start_headers), (stop_url, stop, _) = session.calls
-    assert start_url == "http://jf/Sessions/Playing" and start["ItemId"] == "abc"
-    assert start["PositionTicks"] == 125_000_000 and start["IsPaused"] is False
-    assert stop_url == "http://jf/Sessions/Playing/Stopped" and stop == {
-        "ItemId": "abc", "PositionTicks": 600_000_000}
-    assert 'Token="tok"' in start_headers["Authorization"]

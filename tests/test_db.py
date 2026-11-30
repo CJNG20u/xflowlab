@@ -149,3 +149,50 @@ def test_replace_and_delete_all_addons(db: Database) -> None:
     assert [addon.url for addon in profile.list_addons()] == [CINEMETA, "https://b.test/manifest.json"]
     profile.delete_all_addons()
     assert profile.list_addons() == []
+
+
+def test_remove_obsolete_media_account_during_upgrade_and_restore(db, tmp_path):
+    import json
+
+    profile = db.list_profiles()[0]
+    other = db.add_profile("Remote-only")
+    local = db.for_profile(profile.id)
+    remote = db.for_profile(other.id)
+    token = "obsolete-token-from-version-1-47"
+    data = {"folders": ["/mnt/video"], "jellyfin": {"server": "https://media.example",
+                                                  "token": token, "user_id": "u"}}
+    local.set_setting("local_media", data)
+    remote.set_setting("local_media", {**data, "folders": []})
+    remote.set_setting("metadata", {"tmdb_key": "user-owned-key"})
+    progress = Progress("movie", "xcljf:old", "", 20, 100, False, "2026-11-29")
+    local.put_progress(progress)
+    addon = "http://127.0.0.1:47231/previous/manifest.json"
+    manifest = {"id": "io.github.cjng20u.xcinemalab.local",
+                "idPrefixes": ["xcllocal:", "xcljf:"], "name": "Local & Jellyfin",
+                "catalogs": [{"id": "jf-movies"}, {"id": "local-movies"}]}
+    local.install_addon(addon, json.dumps(manifest))
+    local.toggle_addon(next(item.id for item in local.list_addons() if item.url == addon))
+    remote.install_addon(addon, json.dumps(manifest))
+
+    with closing(sqlite3.connect(db.path)) as conn, conn:
+        conn.execute(f"PRAGMA user_version = {len(MIGRATIONS) - 1}")
+    backup = db.backup(tmp_path / "legacy.sqlite3")
+
+    def check():
+        local = db.for_profile(profile.id)
+        remote = db.for_profile(other.id)
+        assert local.get_setting("local_media") == {"folders": ["/mnt/video"]}
+        assert remote.get_setting("local_media") == {"folders": []}
+        assert remote.get_setting("metadata") == {"tmdb_key": "user-owned-key"}
+        assert local.list_progress() == [progress]
+        addons = local.list_addons()
+        assert [item.url for item in addons] == [CINEMETA, addon]
+        assert not addons[1].enabled
+        assert json.loads(addons[1].manifest_json)["catalogs"] == [{"id": "local-movies"}]
+        assert [item.url for item in remote.list_addons()] == [CINEMETA]
+
+    db.initialize()
+    check()
+    assert token.encode() not in db.path.read_bytes()
+    db.restore(backup)
+    check()

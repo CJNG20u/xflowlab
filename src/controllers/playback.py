@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable
 from concurrent.futures import Future
 
 from gi.repository import Adw, GLib, Gtk
 
-from .. import local_source, parental
+from .. import parental
 from ..addons import AddonResult
 from ..av_settings import HWDEC_SETTING, SETTING as AV_SETTING, AVPrefs, hwdec_mode, mpv_options
 from ..db import ProfileData, Progress
@@ -26,7 +25,7 @@ from ..skip_segments import (
 )
 from ..stream_selector import MEMORY_SETTING, SETTING as SMART_SETTING, StreamPrefs, recall, remember
 from ..subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle
-from ..trakt import list_progress, merge_progress
+from ..trakt import list_progress
 from ..views.auto_pick import AutoPick, candidate
 from ..views.common import title
 from ..views.details import Playback, episode_number
@@ -158,34 +157,10 @@ class PlaybackController:
         ticket = self.pending_playback = object()
         origin.failure.set_visible(False)
 
-        local = self.local
-        account = self.local_config.jellyfin.copy()
-        jellyfin_id = request.video_id if request.type == "series" else request.meta_id
-        reporting = (local is not None and bool(account)
-                     and jellyfin_id.startswith(local_source.PREFIX_JELLYFIN)
-                     and f"Authorization: {local.jf_auth(account)}" in stream.headers)
-        remote_progress = (local_source.jellyfin_progress(self.details.meta)
-                           if reporting and self.details is not None else [])
-        session_started = False
-        last_report = 0.0
-
-        def report(event: str, item: Progress) -> None:
-            nonlocal session_started, last_report
-            if not reporting or local is None:
-                return
-            if event == "progress" and (not session_started or time.monotonic() - last_report < 15):
-                return
-            if event == "start":
-                event = "resume" if session_started else "start"
-                session_started = True
-            last_report = time.monotonic()
-            local.report_ordered(event, item.type, jellyfin_id, item.position_s, account,
-                                 stream.jellyfin)
-
         def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
                                PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
                                SubtitlePrefs, str, AVPrefs]:
-            items = [item for item in merge_progress(list_progress(profile), remote_progress)
+            items = [item for item in list_progress(profile)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
             item = next(iter(items), None)
@@ -223,7 +198,6 @@ class PlaybackController:
             if self.details is not None:
                 self.details.record_progress(progress)
             self.worker.submit(store)
-            report("progress", progress)
 
         def fail(reason: str) -> None:
             self.stop_playback()
@@ -326,7 +300,6 @@ class PlaybackController:
                                     self.show_popover,
                                     lambda event, item: (self.trakt.event(profile, event,
                                                                           item),
-                                                         report(event, item),
                                                          self.simkl_event(profile, event, item)),
                                     heading=heading, subheading=subheading,
                                     episodes=episodes if request.type == "series" else None,

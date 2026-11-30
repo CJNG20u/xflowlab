@@ -9,7 +9,6 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import asdict, replace
 from pathlib import Path
-from urllib.parse import urlsplit
 from typing import TypeVar
 
 import gi
@@ -1143,19 +1142,14 @@ class SettingsController:
     def local_group(self, values: dict[str, object]) -> SettingGroup:
         config = self.local_config
         if self.local is None:
-            return SettingGroup("Local media and Jellyfin", [])
-        jellyfin = config.jellyfin
+            return SettingGroup("Local media", [])
         rows = [
             SettingRow("Media folders", "Your own video files, including mounted SMB/NFS shares",
                        f"{len(config.folders)} folder{'s' if len(config.folders) != 1 else ''}"
                        if config.folders else "None", icon="folder-videos-symbolic",
                        action=self.edit_folders, chevron=True),
-            SettingRow("Jellyfin", "Browse and play your Jellyfin libraries",
-                       f"{jellyfin.get('user', 'Signed in')} on {urlsplit(jellyfin['server']).hostname}"
-                       if jellyfin else "Not connected", icon="network-server-symbolic",
-                       action=self.edit_jellyfin, chevron=True),
         ]
-        return SettingGroup("Local media and Jellyfin", rows)
+        return SettingGroup("Local media", rows)
 
     def edit_folders(self, anchor: Gtk.Widget) -> None:
         config = self.local_config
@@ -1163,14 +1157,14 @@ class SettingsController:
         for folder in config.folders:
             items.append(dialog_button(f"Remove {folder}", lambda folder=folder: (
                 self.close_popover(), self.save_local(local_source.Config(
-                    [item for item in config.folders if item != folder], config.jellyfin),
+                    [item for item in config.folders if item != folder]),
                     "Folder removed."))[-1], menu=True))
         home = Path.home()
         for folder in (home / "Videos", Path("/media"), Path("/mnt")):
             if folder.is_dir() and str(folder) not in config.folders:
                 items.append(dialog_button(f"Add {folder}", lambda folder=folder: (
                     self.close_popover(), self.save_local(local_source.Config(
-                        [*config.folders, str(folder)], config.jellyfin),
+                        [*config.folders, str(folder)]),
                         "Folder added."))[-1], menu=True))
 
         def typed(text: str) -> None:
@@ -1179,7 +1173,7 @@ class SettingsController:
                 self.notify("That folder doesn't exist.")
                 return
             self.close_popover()
-            self.save_local(local_source.Config([*config.folders, path], config.jellyfin),
+            self.save_local(local_source.Config([*config.folders, path]),
                             "Folder added.")
 
         def other() -> None:
@@ -1191,72 +1185,6 @@ class SettingsController:
         self.show_popover(anchor, menu_list(items), items[0], title="Media folders",
                           message="Files named like Show.S01E02 become series; others "
                                   "movies. Subtitles next to a file are found too.")
-
-    def edit_jellyfin(self, anchor: Gtk.Widget) -> None:
-        config = self.local_config
-        if config.jellyfin:
-            cancel = dialog_button("Cancel", self.close_popover)
-            self.show_popover(anchor, action_row([cancel, dialog_button(
-                "Sign out", lambda: (self.close_popover(), self.save_local(local_source.Config(
-                    config.folders, {}), "Signed out of Jellyfin."))[-1], destructive=True)]),
-                cancel, title="Jellyfin", message=f"Signed in as {config.jellyfin.get('user', 'your user')}.")
-            return
-        answers: dict[str, str] = {}
-
-        def ask(field: str, title: str, placeholder: str, symbols: str) -> None:
-            def save(text: str) -> None:
-                answers[field] = text.strip()
-                self.close_popover()
-                step()
-
-            body, focus = name_editor("", save, placeholder=placeholder, symbols=symbols,
-                                      max_length=200)
-            self.show_popover(anchor, body, focus, title=title,
-                              message="Easier from your phone: Set up from phone.")
-
-        def step() -> None:
-            if "server" not in answers:
-                ask("server", "Jellyfin server", "http://192.168.1.10:8096", ":/.-_")
-            elif "user" not in answers:
-                ask("user", "Jellyfin user name", "User", ".-_@")
-            elif "password" not in answers:
-                ask("password", "Jellyfin password", "Password", ".-_@!#$%&*+=?")
-            else:
-                self.jellyfin_sign_in(answers["server"], answers["user"], answers["password"])
-
-        step()
-
-    def jellyfin_sign_in(self, server: str, user: str, password: str) -> None:
-        local, profile = self.local, self.active_profile
-        if local is None or profile is None:
-            return
-        server = server if "://" in server else "http://" + server
-
-        def job() -> local_source.Config:
-            account = local_source.jellyfin_sign_in(local.session, server, user, password,
-                                                    local.device_id, VERSION)
-            current = local_source.Config.load(profile.get_setting(local_source.SETTING))
-            config = local_source.Config(current.folders, account)
-            profile.set_setting(local_source.SETTING, config.dump())
-            self.sync_local_addon(profile, config)
-            return config
-
-        def finished(future: Future) -> bool:
-            if self.closed or self.active_profile is not profile or future.cancelled():
-                return GLib.SOURCE_REMOVE
-            error = future.exception()
-            if isinstance(error, local_source.JellyfinError):
-                self.notify(str(error))
-            elif error is not None:
-                self.notify("Couldn't sign in to Jellyfin.")
-            else:
-                self.local_config = future.result()
-                self.notify("Connected to Jellyfin. Its rows appear on Home.")
-                self.load_settings_values()
-            return GLib.SOURCE_REMOVE
-
-        self.browse_worker.submit(job).add_done_callback(
-            lambda future: GLib.idle_add(finished, future))
 
     def start_phone_setup(self, anchor: Gtk.Widget) -> None:
         self.stop_phone_setup()
@@ -1346,16 +1274,8 @@ class SettingsController:
                         problems.append(f"{folder} isn't a folder on this PC")
                     elif path not in config.folders:
                         config = local_source.Config(
-                            [*config.folders, path], config.jellyfin)
-                if changes.jellyfin_server and self.local is not None:
-                    try:
-                        account = local_source.jellyfin_sign_in(
-                            self.local.session, changes.jellyfin_server, changes.jellyfin_user,
-                            changes.jellyfin_password, self.local.device_id, VERSION)
-                        config = local_source.Config(config.folders, account)
-                    except local_source.JellyfinError as error:
-                        problems.append(str(error))
-                if changes.folders or changes.jellyfin_server:
+                            [*config.folders, path])
+                if changes.folders:
                     profile.set_setting(local_source.SETTING, config.dump())
                     self.sync_local_addon(profile, config)
                 if changes.simkl_client_id:

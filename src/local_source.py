@@ -1,20 +1,4 @@
-"""Local files and Jellyfin, served as a built-in Stremio addon on 127.0.0.1.
-
-Everything downstream (Home rows, Discover, Details, the stream picker, Smart Playback,
-subtitles, progress) already speaks the Stremio addon protocol, so local media and Jellyfin
-are offered the same way instead of being special-cased across the app:
-
-``http://127.0.0.1:{port}/{secret}/manifest.json`` (``secret`` is random per install, stored
-0600 next to the database, so other local users can't browse your files through it).
-
-- **Local files:** video files under the profile's folders (also mounted SMB/NFS shares).
-  ``Show.S01E02…`` names become series episodes, other files movies (title and year from the
-  name). Files are served with HTTP Range so mpv can seek; same-name ``.srt/.ass/.vtt`` files
-  are offered through the ``subtitles`` resource.
-- **Jellyfin:** signed in with ``POST /Users/AuthenticateByName``; requests carry the
-  ``Authorization: MediaBrowser …, Token="…"`` header. Playback is negotiated with
-  ``PlaybackInfo``. The local addon proxies artwork and text subtitles through header auth.
-"""
+"""Local video folders served by the built-in loopback Stremio addon."""
 from __future__ import annotations
 
 import hashlib
@@ -26,28 +10,19 @@ import re
 import secrets
 import threading
 import time
-import uuid
 from collections import OrderedDict
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-import requests
-
-from .db import Progress
-from .jellyfin_playback import (
-    DEVICE_PROFILE, PREFIX_JELLYFIN, TICKS_PER_SECOND, SessionInfo, streams, valid_id,
-)
-
 from . import local_metadata
 
 log = logging.getLogger(__name__)
 
-SETTING = "local_media"  # {"folders": [...], "jellyfin": {"server","user","user_id","token"}}
+SETTING = "local_media"
 PATH = "manifest.json"
 PREFIX_LOCAL = "xcllocal:"
 VIDEO = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts", ".wmv", ".mpg")
@@ -109,98 +84,22 @@ def scan(folders: list[str], limit: int = MAX_FILES) -> list[LocalFile]:
     return found
 
 
-def jellyfin_header(device_id: str, version: str, token: str = "") -> str:
-    parts = ['Client="xCinemaLab"', 'Device="HTPC"', f'DeviceId="{device_id}"',
-             f'Version="{version}"']
-    if token:
-        parts.append(f'Token="{token}"')
-    return "MediaBrowser " + ", ".join(parts)
-
-
-class JellyfinError(Exception):
-    pass
-
-
-def jellyfin_sign_in(session: requests.Session, server: str, user: str, password: str,
-                     device_id: str, version: str) -> dict[str, str]:
-    """Trade a username and password for a token. The password is never stored."""
-    server = server.rstrip("/")
-    try:
-        address = urlsplit(server)
-        if (address.scheme not in ("http", "https") or not address.hostname or address.username
-                or address.password or address.query or address.fragment):
-            raise ValueError()
-        _ = address.port
-    except ValueError:
-        raise JellyfinError("Enter a Jellyfin server address without credentials or a query.") from None
-    try:
-        response = session.post(f"{server}/Users/AuthenticateByName", timeout=10, json={
-            "Username": user, "Pw": password},
-            headers={"Authorization": jellyfin_header(device_id, version)}, allow_redirects=False)
-    except requests.RequestException:
-        raise JellyfinError("Couldn't reach the Jellyfin server.") from None
-    if response.status_code in (401, 403):
-        raise JellyfinError("Jellyfin didn't accept that username or password.")
-    if not 200 <= response.status_code < 300:
-        raise JellyfinError(f"Jellyfin answered HTTP {response.status_code}.")
-    try:
-        data = response.json()
-        if not data["AccessToken"] or not data["User"]["Id"]:
-            raise ValueError()
-        return {"server": server, "user": user, "user_id": str(data["User"]["Id"]),
-                "token": str(data["AccessToken"])}
-    except (KeyError, TypeError, ValueError):
-        raise JellyfinError("Jellyfin sent an unexpected answer.") from None
-
-
-def jf_resume_data(item: dict[str, Any]) -> dict[str, Any]:
-    data = item.get("UserData")
-    if not isinstance(data, dict):
-        return {}
-    return {"position": data.get("PlaybackPositionTicks"), "duration": item.get("RunTimeTicks"),
-            "watched": data.get("Played"), "updated": data.get("LastPlayedDate")}
-
-
-def jellyfin_progress(meta: dict[str, Any]) -> list[Progress]:
-    item_id = meta.get("id")
-    if not isinstance(item_id, str) or not item_id.startswith(PREFIX_JELLYFIN):
-        return []
-    items = meta.get("videos") if meta.get("type") == "series" else [meta]
-    result = []
-    for item in items if isinstance(items, list) else []:
-        if not isinstance(item, dict) or not isinstance(data := item.get("jellyfinProgress"), dict):
-            continue
-        position, duration = data.get("position"), data.get("duration")
-        position = position / TICKS_PER_SECOND if type(position) is int and position > 0 else 0
-        duration = duration / TICKS_PER_SECOND if type(duration) is int and duration > 0 else 0
-        updated = data.get("updated")
-        if (position or data.get("watched") is True) and isinstance(updated, str):
-            result.append(Progress(meta["type"], item_id, item.get("id", "") if item is not meta
-                                   else "", position, duration, data.get("watched") is True, updated))
-    return result
-
-
 @dataclass
 class Config:
     folders: list[str] = field(default_factory=list)
-    jellyfin: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, stored: object) -> Config:
         data = stored if isinstance(stored, dict) else {}
         folders = [str(item) for item in data.get("folders") or [] if isinstance(item, str)]
-        jellyfin = data.get("jellyfin")
-        jellyfin = {key: str(jellyfin.get(key) or "") for key in
-                    ("server", "user", "user_id", "token")} if isinstance(jellyfin, dict) and all(
-                        jellyfin.get(key) for key in ("server", "user_id", "token")) else {}
-        return cls(folders[:20], jellyfin)
+        return cls(folders[:20])
 
     def dump(self) -> dict[str, Any]:
-        return {"folders": self.folders, "jellyfin": self.jellyfin}
+        return {"folders": self.folders}
 
     @property
     def active(self) -> bool:
-        return bool(self.folders or self.jellyfin)
+        return bool(self.folders)
 
 
 def manifest(config: Config) -> dict[str, Any]:
@@ -210,28 +109,19 @@ def manifest(config: Config) -> dict[str, Any]:
                       "extra": [{"name": "skip"}]},
                      {"type": "series", "id": "local-series", "name": "Local series",
                       "extra": [{"name": "skip"}]}]
-    if config.jellyfin:
-        catalogs += [{"type": "movie", "id": "jf-movies", "name": "Jellyfin movies",
-                      "extra": [{"name": "skip"}]},
-                     {"type": "series", "id": "jf-series", "name": "Jellyfin series",
-                      "extra": [{"name": "skip"}]}]
     return {"id": "io.github.cjng20u.xcinemalab.local", "version": "1.0.0",
-            "name": "Local & Jellyfin", "types": ["movie", "series"],
-            "idPrefixes": [PREFIX_LOCAL, PREFIX_JELLYFIN],
+            "name": "Local media", "types": ["movie", "series"],
+            "idPrefixes": [PREFIX_LOCAL],
             "resources": ["catalog", "meta", "stream", "subtitles"], "catalogs": catalogs,
-            "description": "Your own files and Jellyfin server"}
+            "description": "Your own video files"}
 
 
 class LocalSource:
     """The built-in addon server. ``config()`` returns the active profile's settings."""
 
-    def __init__(self, config: Callable[[], Config], secret: str, version: str,
-                 device_id: str, session: requests.Session | None = None) -> None:
+    def __init__(self, config: Callable[[], Config], secret: str) -> None:
         self.config = config
         self.secret = secret
-        self.version = version
-        self.device_id = device_id
-        self.session = session or requests.Session()
         self.lock = threading.Lock()
         self.files: list[LocalFile] = []
         self.artwork_paths: OrderedDict[str, str] = OrderedDict()
@@ -246,7 +136,6 @@ class LocalSource:
                 continue
         if self.server is None:
             raise OSError("No free port for the local media addon")
-        self.reports = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jellyfin-report")
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True,
                          name="local-source").start()
@@ -263,8 +152,6 @@ class LocalSource:
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()
-        self.reports.shutdown(wait=True, cancel_futures=False)
-        self.session.close()
 
     # -- local files ----------------------------------------------------- #
 
@@ -392,256 +279,11 @@ class LocalSource:
                         return str(path)
         return None
 
-    # -- Jellyfin ---------------------------------------------------------- #
-
-    def jf(self, path: str, params: dict[str, Any] | None = None, *,
-           account: dict[str, str] | None = None) -> Any:
-        config = self.config().jellyfin if account is None else account
-        if not config:
-            return None
-        try:
-            response = self.session.get(f"{config['server']}{path}", params=params, timeout=10,
-                                        headers={"Authorization": self.jf_auth(config)},
-                                        allow_redirects=False)
-        except requests.RequestException:
-            raise JellyfinError("Couldn't reach the Jellyfin server.") from None
-        if response.status_code in (401, 403):
-            raise JellyfinError("Jellyfin sign-in expired. Sign in again in Settings.")
-        if not 200 <= response.status_code < 300:
-            raise JellyfinError(f"Jellyfin answered HTTP {response.status_code}.")
-        try:
-            return response.json()
-        except ValueError:
-            raise JellyfinError("Jellyfin sent an unexpected answer.") from None
-
-    def jellyfin_item(self, type_: str, video_id: str,
-                      account: dict[str, str] | None = None) -> str:
-        """The Jellyfin item id behind a movie or episode id ("" when it can't be found)."""
-        raw = video_id.removeprefix(PREFIX_JELLYFIN)
-        if type_ != "series":
-            return raw
-        series = raw.partition(":")[0]
-        meta = self.jf_meta_full("series", PREFIX_JELLYFIN + series, account=account) or {}
-        return next((str(video.get("jellyfin_id")) for video in meta.get("videos") or []
-                     if video["id"] == video_id), "")
-
-    def report(self, event: str, type_: str, video_id: str, position_s: float,
-               item_id: str = "", *, session: SessionInfo | None = None,
-               account: dict[str, str] | None = None) -> str:
-        """Tell Jellyfin playback started, paused or stopped (blocking; call on a worker).
-
-        Jellyfin keeps resume points and marks an item played on Stopped near the end, so its
-        own apps continue where xCinemaLab stopped. Returns the resolved item id for reuse."""
-        config = self.config().jellyfin if account is None else account
-        if not config or not video_id.startswith(PREFIX_JELLYFIN):
-            return ""
-        item_id = session.item if session else item_id or self.jellyfin_item(type_, video_id, config)
-        if not item_id:
-            return ""
-        path = {"start": "/Sessions/Playing", "pause": "/Sessions/Playing/Progress",
-                "progress": "/Sessions/Playing/Progress", "resume": "/Sessions/Playing/Progress",
-                "stop": "/Sessions/Playing/Stopped"}.get(event)
-        if path is None:
-            return item_id
-        body: dict[str, Any] = {"ItemId": item_id,
-                                "PositionTicks": int(max(position_s, 0) * TICKS_PER_SECOND)}
-        if event != "stop":
-            body.update(PlayMethod=session.method if session else "DirectPlay",
-                        CanSeek=True, IsPaused=event == "pause")
-        if session is not None:
-            body.update(MediaSourceId=session.source, PlaySessionId=session.session)
-        try:
-            response = self.session.post(f"{config['server']}{path}", json=body, timeout=10,
-                                         headers={"Authorization": self.jf_auth(config)},
-                                         allow_redirects=False)
-            if not response.ok:
-                log.info("Jellyfin playback report answered HTTP %s", response.status_code)
-        except requests.RequestException as error:
-            log.info("Jellyfin playback report failed (%s)", type(error).__name__)
-        return item_id
-
-    def report_ordered(self, event: str, type_: str, video_id: str, position: float,
-                       account: dict[str, str], session: SessionInfo | None) -> None:
-        def report() -> None:
-            try:
-                self.report(event, type_, video_id, position, session=session, account=account)
-            except JellyfinError as error:
-                log.info("Jellyfin playback report: %s", error)
-
-        self.reports.submit(report)
-
-    def jf_auth(self, account: dict[str, str] | None = None) -> str:
-        config = self.config().jellyfin if account is None else account
-        return jellyfin_header(self.device_id, self.version, config["token"])
-
-    def jf_meta(self, item: dict[str, Any], type_: str,
-                account: dict[str, str]) -> dict[str, Any]:
-        item_id = str(item.get("Id"))
-        base = f"{self.base()}/jf-image/{self.account_key(account)}/{quote(item_id, safe='')}"
-        meta = {"id": PREFIX_JELLYFIN + item_id, "type": type_, "name": item.get("Name") or "",
-                "description": item.get("Overview") or "",
-                "releaseInfo": str(item.get("ProductionYear") or ""),
-                "poster": f"{base}/primary", "background": f"{base}/backdrop"}
-        rating = item.get("OfficialRating")
-        if rating:
-            meta["certification"] = rating
-        imdb = (item.get("ProviderIds") or {}).get("Imdb")
-        if imdb:
-            meta["imdb_id"] = imdb
-        if type_ == "movie":
-            meta["jellyfinProgress"] = jf_resume_data(item)
-        return meta
-
-    def jf_catalog(self, type_: str, skip: int) -> list[dict[str, Any]]:
-        config = self.config().jellyfin
-        user = config["user_id"]
-        data = self.jf(f"/Users/{quote(user)}/Items", {
-            "IncludeItemTypes": "Movie" if type_ == "movie" else "Series", "Recursive": "true",
-            "SortBy": "DateCreated", "SortOrder": "Descending", "StartIndex": skip,
-            "Limit": 50, "Fields": "Overview,ProductionYear,ProviderIds,OfficialRating"},
-            account=config)
-        return [self.jf_meta(item, type_, config) for item in (data or {}).get("Items") or []
-                if isinstance(item, dict) and item.get("Id")]
-
-    def jf_meta_full(self, type_: str, item_id: str, *,
-                     account: dict[str, str] | None = None) -> dict[str, Any] | None:
-        config = self.config().jellyfin if account is None else account
-        if not config:
-            return None
-        user = config["user_id"]
-        raw = item_id.removeprefix(PREFIX_JELLYFIN)
-        if not valid_id(raw):
-            return None
-        item = self.jf(f"/Users/{quote(user)}/Items/{quote(raw)}", account=config)
-        if not isinstance(item, dict):
-            return None
-        meta = self.jf_meta(item, type_, config)
-        if type_ == "series":
-            episodes = self.jf(f"/Shows/{quote(raw)}/Episodes",
-                               {"UserId": user, "Fields": "Overview"}, account=config)
-            meta["videos"] = [
-                {"id": f"{item_id}:{ep.get('ParentIndexNumber')}:{ep.get('IndexNumber')}",
-                 "season": ep.get("ParentIndexNumber"), "episode": ep.get("IndexNumber"),
-                 "title": ep.get("Name") or "", "overview": ep.get("Overview") or "",
-                 "jellyfin_id": ep.get("Id"), "jellyfinProgress": jf_resume_data(ep)}
-                for ep in (episodes or {}).get("Items") or []
-                if isinstance(ep, dict) and isinstance(ep.get("ParentIndexNumber"), int)
-                and isinstance(ep.get("IndexNumber"), int)]
-        return meta
-
-    @staticmethod
-    def account_key(account: dict[str, str]) -> str:
-        return key_of(account["server"] + ":" + account["user_id"])
-
-    def jf_subtitles(self, type_: str, video_id: str) -> list[dict[str, Any]]:
-        account = self.config().jellyfin
-        if not account:
-            return []
-        item = self.jellyfin_item(type_, video_id, account)
-        if not valid_id(item):
-            return []
-        media = self.jf(f"/Users/{quote(account['user_id'])}/Items/{item}",
-                        {"Fields": "MediaSources"}, account=account)
-        if not isinstance(media, dict):
-            return []
-        offerings = []
-        for source in media.get("MediaSources") or []:
-            if not isinstance(source, dict) or not valid_id(source.get("Id")):
-                continue
-            for track in source.get("MediaStreams") or []:
-                if not isinstance(track, dict) or track.get("Type") != "Subtitle":
-                    continue
-                index, codec = track.get("Index"), track.get("Codec")
-                if type(index) is not int or index < 0 or codec not in ("srt", "subrip", "ssa",
-                                                                      "ass", "webvtt"):
-                    continue
-                fmt = {"subrip": "srt", "webvtt": "vtt"}.get(codec, codec)
-                suffix = f"{self.account_key(account)}/{item}/{source['Id']}/{index}.{fmt}"
-                offerings.append({"id": suffix, "url": f"{self.base()}/jf-sub/{suffix}",
-                                  "lang": track.get("Language") or "",
-                                  "name": track.get("DisplayTitle") or "",
-                                  "forced": track.get("IsForced") is True})
-        return offerings[:64]
-
-    def jf_binary(self, path: str, account: dict[str, str], limit: int
-                  ) -> tuple[bytes, str] | None:
-        try:
-            with self.session.get(f"{account['server']}{path}", timeout=7, stream=True,
-                                  headers={"Authorization": self.jf_auth(account)},
-                                  allow_redirects=False) as response:
-                if response.status_code != 200:
-                    return None
-                data = bytearray()
-                for block in response.iter_content(65536):
-                    data.extend(block)
-                    if len(data) > limit:
-                        return None
-                return bytes(data), response.headers.get("Content-Type", "")
-        except requests.RequestException:
-            return None
-
-    def jf_playback_info(self, account: dict[str, str], item_id: str, *,
-                         compatibility: bool = False) -> dict[str, Any] | None:
-        direct = not compatibility
-        try:
-            response = self.session.post(f"{account['server']}/Items/{item_id}/PlaybackInfo",
-                                         timeout=7, allow_redirects=False,
-                                         headers={"Authorization": self.jf_auth(account)},
-                                         json={"UserId": account["user_id"],
-                                               "DeviceProfile": DEVICE_PROFILE,
-                                               "EnableDirectPlay": direct,
-                                               "EnableDirectStream": direct,
-                                               "EnableTranscoding": True,
-                                               "AllowVideoStreamCopy": direct,
-                                               "AllowAudioStreamCopy": direct})
-        except requests.RequestException:
-            raise JellyfinError("Couldn't negotiate playback with Jellyfin.") from None
-        if response.status_code in (404, 405, 501):
-            return None  # Older servers can still use the static stream endpoint.
-        if response.status_code in (401, 403):
-            raise JellyfinError("Jellyfin sign-in expired or playback is restricted.")
-        if response.status_code != 200:
-            raise JellyfinError(f"Jellyfin playback info returned HTTP {response.status_code}.")
-        try:
-            result = response.json()
-        except ValueError:
-            raise JellyfinError("Jellyfin sent invalid playback info.") from None
-        if not isinstance(result, dict) or not isinstance(result.get("MediaSources"), list):
-            raise JellyfinError("Jellyfin sent invalid playback info.")
-        return result
-
-    def jf_streams(self, type_: str, item_id: str) -> list[dict[str, Any]]:
-        account = self.config().jellyfin.copy()
-        if not account:
-            return []
-        target = self.jellyfin_item(type_, item_id, account)
-        if not valid_id(target):
-            return []
-        server, auth = account["server"], self.jf_auth(account)
-        info = self.jf_playback_info(account, target)
-        if info is None:
-            return [{"name": "Jellyfin", "title": "Direct play",
-                     "url": f"{server}/Videos/{quote(target)}/stream?static=true",
-                     "behaviorHints": {"notWebReady": True, "proxyHeaders": {
-                         "request": {"Authorization": auth}}}}]
-        chosen = streams(info, server, target, auth)
-        can_transcode = any(isinstance(entry, dict) and entry.get("SupportsTranscoding") is True
-                            for entry in info["MediaSources"])
-        if can_transcode and chosen and all(
-                item["behaviorHints"]["xcinemaJellyfin"]["method"] != "Transcode" for item in chosen):
-            try:
-                alternative = self.jf_playback_info(account, target, compatibility=True)
-                if alternative is not None:
-                    chosen.extend(streams(alternative, server, target, auth, compatibility=True))
-            except JellyfinError as error:
-                log.info("Jellyfin compatible playback: %s", error)
-        return chosen
-
     # -- HTTP ------------------------------------------------------------------ #
 
     def answer(self, resource: str, type_: str, item_id: str, extra: str) -> Any:
         config = self.config()
-        local, jellyfin = item_id.startswith(PREFIX_LOCAL), item_id.startswith(PREFIX_JELLYFIN)
+        local = item_id.startswith(PREFIX_LOCAL)
         if resource == "catalog":
             skip = 0
             match = re.search(r"skip=(\d+)", extra)
@@ -649,19 +291,13 @@ class LocalSource:
                 skip = int(match.group(1))
             if item_id.startswith("local-") and config.folders:
                 return {"metas": self.local_catalog(type_, skip)}
-            if item_id.startswith("jf-") and config.jellyfin:
-                return {"metas": self.jf_catalog(type_, skip)}
             return {"metas": []}
         if resource == "meta":
-            meta = (self.local_meta(type_, item_id) if local else
-                    self.jf_meta_full(type_, item_id) if jellyfin and config.jellyfin else None)
-            return {"meta": meta}
+            return {"meta": self.local_meta(type_, item_id) if local else None}
         if resource == "stream":
-            return {"streams": self.local_streams(item_id) if local else
-                    self.jf_streams(type_, item_id) if jellyfin and config.jellyfin else []}
+            return {"streams": self.local_streams(item_id) if local else []}
         if resource == "subtitles":
-            return {"subtitles": self.local_subtitles(item_id) if local else
-                    self.jf_subtitles(type_, item_id) if jellyfin else []}
+            return {"subtitles": self.local_subtitles(item_id) if local else []}
         return None
 
     def handler(self) -> type[BaseHTTPRequestHandler]:
@@ -692,8 +328,6 @@ class LocalSource:
                         self.json(200, manifest(source.config()))
                     elif len(parts) == 2 and parts[0] in ("file", "subfile", "artwork"):
                         self.send_file(parts[0], parts[1])
-                    elif parts and parts[0] in ("jf-sub", "jf-image"):
-                        self.send_jellyfin(parts)
                     elif len(parts) >= 3 and parts[-1].endswith(".json"):
                         extra = parts[3].removesuffix(".json") if len(parts) == 4 else ""
                         item = parts[2].removesuffix(".json")
@@ -701,45 +335,9 @@ class LocalSource:
                         self.json(200 if data is not None else 404, data or {})
                     else:
                         self.json(404, {"error": "not found"})
-                except JellyfinError as error:
-                    self.json(502, {"error": str(error)})
                 except (OSError, ValueError):
                     log.exception("Local media request failed")
                     self.json(500, {"error": "failed"})
-
-            def send_jellyfin(self, parts: list[str]) -> None:
-                account = source.config().jellyfin
-                if (len(parts) < 4 or not account or parts[1] != source.account_key(account)
-                        or not valid_id(parts[2])):
-                    self.json(404, {"error": "not found"})
-                    return
-                result = None
-                if parts[0] == "jf-image" and len(parts) == 4 and parts[3] in ("primary", "backdrop"):
-                    image = parts[3].capitalize()
-                    bounds = "maxHeight=600" if image == "Primary" else "maxWidth=1920"
-                    result = source.jf_binary(f"/Items/{parts[2]}/Images/{image}?{bounds}",
-                                              account, 8 * 1024 * 1024)
-                    if result is not None and not result[1].startswith("image/"):
-                        result = None
-                elif parts[0] == "jf-sub" and len(parts) == 5 and valid_id(parts[3]):
-                    index, _, fmt = parts[4].partition(".")
-                    if (len(index) <= 5 and index.isascii() and index.isdigit()
-                            and fmt in ("srt", "ass", "ssa", "vtt")):
-                        result = source.jf_binary(
-                            f"/Videos/{parts[2]}/{parts[3]}/Subtitles/{index}/Stream.{fmt}",
-                            account, 2 * 1024 * 1024,
-                        )
-                        if result is not None:
-                            result = result[0], "text/plain; charset=utf-8"
-                if result is None:
-                    self.json(404, {"error": "not found"})
-                    return
-                data, content_type = result
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
 
             def send_file(self, resource: str, key: str) -> None:
                 if resource == "artwork":
@@ -796,19 +394,19 @@ def glob_escape(text: str) -> str:
     return re.sub(r"([\[\]*?])", r"[\1]", text)
 
 
-def identity(path: Path) -> tuple[str, str]:
-    """(secret, device id) for this install, created once and kept 0600."""
+def identity(path: Path) -> str:
+    """Loopback addon secret for this install, kept in a private file."""
     try:
         data = json.loads(path.read_text())
-        if isinstance(data, dict) and data.get("secret") and data.get("device"):
-            return str(data["secret"]), str(data["device"])
+        if isinstance(data, dict) and data.get("secret"):
+            return str(data["secret"])
     except (OSError, ValueError):
         pass
-    data = {"secret": secrets.token_urlsafe(18), "device": str(uuid.uuid4())}
+    data = {"secret": secrets.token_urlsafe(18)}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data))
         path.chmod(0o600)
     except OSError:
         log.warning("Could not save the local addon identity")
-    return data["secret"], data["device"]
+    return data["secret"]

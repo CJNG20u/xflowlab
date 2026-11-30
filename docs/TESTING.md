@@ -45,9 +45,7 @@ after installing the candidate RPM published by the owner.
   rows including a large list, Trakt and Simkl sign-in, watchlist/history/resume, an offline
   change followed by retry, duplicate suppression and sign-out.
 - [ ] Play local files with Kodi-style metadata from a mounted SMB or NFS directory.
-  Disconnect the mount and Jellyfin server separately and exercise recovery. On Jellyfin,
-  verify direct play, direct stream and a compatible transcode, track changes and resume
-  on another client. Repeat with HTTPS if the server provides it.
+  Disconnect and reconnect the mount and exercise recovery. Verify local subtitles and seek.
 
 ### Playback, HDMI and endurance
 
@@ -433,7 +431,7 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
 - [ ] Open and dismiss every player dialog with the remote. Confirm Back exits the dialog,
   then the HUD, then playback, preserving the original navigation flow.
 - [ ] Add and remove titles from Library, long-press posters, and mark watched and unwatched.
-  Verify progress, tracking reports, and Jellyfin session reports continue to update.
+  Verify progress and tracking reports continue to update.
 
 ### 1.42.0 — Tracking synchronization
 
@@ -447,17 +445,11 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
-### 1.41.0 — Jellyfin and local media
+### 1.48.0 — Local media after upgrade
 
-- [ ] Play a compatible H.264 title directly, a server-negotiated remux, and a compatible
-  transcode. Check the Jellyfin dashboard and confirm the source labels, session lifecycle,
-  seek behavior, and server-side transcoder permissions.
-- [ ] Stop a movie on another Jellyfin client. Reopen Details here and check Resume.
-  Verify start, pause, resume, periodic position and stop events on the server. Repeat
-  with an episode and with two profiles connected to different accounts.
-- [ ] On a title with audio and text subtitle tracks, test the player controls. Switch a
-  text subtitle supplied by Jellyfin. Confirm reverse-proxy subpaths work and outgoing
-  stream links contain no authentication parameters.
+- [ ] Upgrade from 1.47.0 and confirm local folders, addons, settings, collections and watch
+  history remain while Jellyfin controls and rows are gone. Restore a disposable 1.47.0
+  backup and repeat. Old backup files still contain the data they originally captured.
 - [ ] Mount a media folder containing movie.nfo or tvshow.nfo and poster/fanart sidecars.
   Verify title, poster, backdrop, and episode details. Browse past the first 50 local titles.
   Unmount and remount, then retry. Confirm the usual Library and watch states survive.
@@ -579,18 +571,10 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
 - [ ] Open The Matrix: Details shows "Trailer"; it plays full screen (needs `yt-dlp`), Back returns to Details, and Continue Watching is unchanged.
 - [ ] A title without trailer data shows no Trailer button. A kids profile can't play a trailer of a title above its age limit.
 
-### 1.27.0 — Jellyfin playback reporting
+### 1.26.0 — Local media
 
-- [ ] Play a Jellyfin movie for a few minutes and stop: the Jellyfin web dashboard showed it playing on "xCinemaLab"; its resume point in Jellyfin matches.
-- [ ] Watch an episode to the end: Jellyfin marks it played.
-
-### 1.26.0 — Local media and Jellyfin (Milestone 12)
-
-- [ ] Settings → Content & Discovery → Media folders → Add ~/Videos (or type a mounted share path). Home gains "Local Movies"/"Local Series" rows.
-- [ ] A file named `Show.S01E02.mkv` appears as an episode of "Show"; a same-name `.srt` is offered in Subtitles; seeking works.
-- [ ] Jellyfin → enter server, user, password (or send them from Set up from phone). Jellyfin rows appear; a movie plays direct; the row shows "user on host".
-- [ ] Wrong password: "Jellyfin didn't accept that username or password." The password never shows in the log.
-- [ ] Sign out removes the Jellyfin rows. Restart: the local rows come back (the addon link is refreshed even if the port changed).
+- [ ] Add a folder via Settings → Content & Discovery → Media folders. Check Home rows,
+  episode recognition, seeking and playback of a matching sidecar subtitle.
 
 ### 1.25.0 — TMDB metadata (Milestone 5, part 1)
 

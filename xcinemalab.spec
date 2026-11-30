@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.47.0
+Version:        1.48.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.48.0-1
+- Remove Jellyfin account and playback integration while preserving local media files and history
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.47.0-1
 - Recover Home row settings, preserve Library focus and document the release checklist
 
