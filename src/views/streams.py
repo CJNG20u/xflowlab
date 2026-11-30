@@ -8,6 +8,7 @@ from urllib.parse import quote, urlsplit
 
 from gi.repository import Gtk, Pango
 
+from ..jellyfin_playback import SessionInfo
 from ..addons import AddonResult, Json
 from ..images import ImageLoader
 from ..stream_badges import Badges, parse_badges, sort_key
@@ -22,6 +23,7 @@ class Stream:
     headers: tuple[str, ...]
     lines: tuple[str, ...]
     unavailable: str = ""
+    jellyfin: SessionInfo | None = None
 
     @classmethod
     def parse(cls, data: Json) -> Stream:
@@ -54,7 +56,8 @@ class Stream:
             if isinstance(data.get(field), (str, int, float))
             for line in str(data[field]).splitlines() if line.strip()
         ))
-        return cls(url, ytdl, headers, lines or ("Stream",), unavailable)
+        session = SessionInfo.parse(hints.get("xcinemaJellyfin")) if isinstance(hints, dict) else None
+        return cls(url, ytdl, headers, lines or ("Stream",), unavailable, session)
 
 
 @dataclass(frozen=True)

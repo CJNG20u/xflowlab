@@ -300,6 +300,21 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.41.0 — Jellyfin and local media
+
+- [ ] Play a compatible H.264 title directly, a server-negotiated remux, and a compatible
+  transcode. Check the Jellyfin dashboard and confirm the source labels, session lifecycle,
+  seek behavior, and server-side transcoder permissions.
+- [ ] Stop a movie on another Jellyfin client. Reopen Details here and check Resume.
+  Verify start, pause, resume, periodic position and stop events on the server. Repeat
+  with an episode and with two profiles connected to different accounts.
+- [ ] On a title with audio and text subtitle tracks, test the player controls. Switch a
+  text subtitle supplied by Jellyfin. Confirm reverse-proxy subpaths work and outgoing
+  stream links contain no authentication parameters.
+- [ ] Mount a media folder containing movie.nfo or tvshow.nfo and poster/fanart sidecars.
+  Verify title, poster, backdrop, and episode details. Browse past the first 50 local titles.
+  Unmount and remount, then retry. Confirm the usual Library and watch states survive.
+
 ### 1.40.0 — Profile avatars
 
 - [ ] For an existing profile, open Settings → Profiles → Manage profiles → Avatar….

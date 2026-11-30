@@ -135,7 +135,7 @@ def parse_addon(source: str, items: Any) -> list[ExternalSubtitle]:
         text = " ".join(str(item.get(key) or "") for key in ("id", "name", "title"))
         found.append(ExternalSubtitle(url, language(item.get("lang")), source,
                                       str(item.get("name") or ""), bool(HI.search(text)),
-                                      bool(FORCED.search(text))))
+                                      item.get("forced") is True or bool(FORCED.search(text))))
     return list(dict.fromkeys(found))
 
 

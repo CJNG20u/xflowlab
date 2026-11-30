@@ -14,20 +14,21 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M41 added personal Trakt rows, MDBList ratings, artwork providers, Favorites and
-  collections, and Discover/Search filters and history. M41 is version 1.39.0.
-- M42 candidate (1.40.0) adds four illustrated avatars and a local photo picker with
-  bounded, resized copies stored with the profile. Existing color, PIN and parental
-  settings persist. Custom photos are imported on the TV.
-- Relevant files: `src/profile_avatars.py`, `src/avatar_art/`, `src/controllers/avatars.py`,
-  `src/views/profiles.py`, `src/db.py` and `tests/test_profile_avatars.py`.
-- Pending: M42 Fedora CI and physical checks in `docs/TESTING.md`. Local application
-  verification still needs a Fedora or HTPC session with working image decoder access.
-  Direct TheTVDB support requires project authorization and a licensing model.
-  The project license remains an owner decision.
-- Next: M43 Jellyfin negotiation and local media. M44–M49 remain queued: tracking sync,
-  controller refactoring, Linux home theater, performance, security/reliability and production
-  readiness.
+- M37–M42 passed Fedora pytest, Ruff and RPM installation checks and are on main.
+  M42 (1.40.0, `a0aab04fca828c36e3a757287f6781f291781969`) added profile avatars and
+  local pictures with a backward-compatible profile migration.
+- M43 candidate (1.41.0) negotiates Jellyfin Direct Play, Direct Stream and compatible
+  transcode as offered by the server. It adds ordered session reporting, timestamp-aware
+  resume on Details and playback, artwork/text subtitle proxying, paged local catalogs and
+  Kodi-style sidecars. External audio selection follows the tracks made available by the
+  negotiated stream. The app retains local playback progress and its existing recovery controls.
+- Relevant files: `src/local_source.py`, `src/jellyfin_playback.py`, `src/local_metadata.py`,
+  `src/window.py`, `tests/test_jellyfin_playback.py`, `tests/test_local_source.py`.
+- Pending: M43 Fedora CI and live Jellyfin/HTPC checks. Live transcoder behavior and remote
+  audio/subtitle switching depend on the server configuration and available media tracks.
+  Direct TheTVDB uses a project licensing model. The project license is an owner decision.
+- Next: M44 Trakt/Simkl sync audit. M45–M49 remain queued: controller refactoring,
+  Linux home theater, performance, security/reliability and production readiness.
 
 ## Milestone order and dependencies
 

@@ -83,7 +83,8 @@ class Session:
     def close(self):
         pass
 
-    def post(self, url, timeout=None, json=None, headers=None):
+    def post(self, url, timeout=None, json=None, headers=None, allow_redirects=True):
+        assert not allow_redirects
         self.calls.append((url, json, headers))
         session = self
 

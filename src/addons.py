@@ -19,6 +19,7 @@ from pathlib import Path
 import requests
 
 from .db import Addon
+from .jellyfin_playback import PREFIX_JELLYFIN
 
 Json = dict[str, Any]
 Resource = Literal["catalog", "meta", "stream", "subtitles"]
@@ -285,15 +286,18 @@ class AddonClient:
         if extras:
             path += "/" + urlencode(sorted(extras.items()), quote_via=quote)
         url = f"{base}/{path}.json"
+        local = urlsplit(base).hostname == "127.0.0.1" and (
+            item_id.startswith((PREFIX_JELLYFIN, "xcllocal:")) or
+            item_id in ("local-movies", "local-series", "jf-movies", "jf-series"))
         with self._lock:
             cached = self._cache.get(url)
-            if not refresh and cached is not None and self._clock() < cached[0]:
+            if not refresh and not local and cached is not None and self._clock() < cached[0]:
                 self._cache.move_to_end(url)
                 return deepcopy(cached[1])
             self._cache.pop(url, None)
         key = {"catalog": "metas", "meta": "meta", "stream": "streams",
                "subtitles": "subtitles"}[resource]
-        if resource == "meta" and not refresh:
+        if resource == "meta" and not refresh and not local:
             stored = self._disk_read(url)
             if stored is not None:
                 return stored
@@ -305,8 +309,10 @@ class AddonClient:
             valid = isinstance(data, list) and all(isinstance(item, dict) for item in data)
         if not valid:
             raise AddonError(f"The addon returned an invalid {resource} response.")
-        if resource == "meta" and data is not None:
+        if resource == "meta" and data is not None and not local:
             self._disk_write(url, data)
+        if local:
+            return data
         with self._lock:
             self._cache[url] = (self._clock() + TTL[resource], deepcopy(data))
             self._cache.move_to_end(url)

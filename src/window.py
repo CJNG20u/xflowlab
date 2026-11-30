@@ -134,7 +134,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         # Local files and Jellyfin are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
         self.local: local_source.LocalSource | None = None
-        self.jellyfin_items: dict[str, str] = {}  # video id -> Jellyfin item id
         self.simkl = SimklClient()
         self.simkl_timer = 0
         try:
@@ -619,7 +618,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                 return
             if prefs.preferred_artwork == "Addon first" and all(meta.get(field) for field in ART_FIELDS):
                 return
-            if not re.fullmatch(r"tt[0-9]+", str(meta.get("id", ""))):
+            if not re.fullmatch(r"tt[0-9]+", str(meta.get("imdb_id") or meta.get("id", ""))):
                 return
             self.submit_browse(profile, lambda: self.home is view and prefs == self.metadata_prefs,
                                lambda: self.enrich_metadata(profile, prefs, meta), done,
@@ -829,12 +828,13 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                     view.offer_retry(error, retry)
 
                 def metadata_ready(meta: Json) -> None:
+                    merged = merge_progress(progress, local_source.jellyfin_progress(meta))
                     if meta and not parental.visible({**view.meta, **meta}):
-                        view.loaded(meta, progress, saved)
+                        view.loaded(meta, merged, saved)
                         view.play_button.set_sensitive(False)
                         view.message("This title is above this profile's age limit.")
                     elif meta:
-                        view.loaded(meta, progress, saved)
+                        view.loaded(meta, merged, saved)
                         self.enrich_details(view)
                         self.load_details_ratings(view, profile)
                         self.load_details_extras(view, profile)
@@ -1041,10 +1041,34 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         ticket = self.pending_playback = object()
         origin.failure.set_visible(False)
 
+        local = self.local
+        account = self.local_config.jellyfin.copy()
+        jellyfin_id = request.video_id if request.type == "series" else request.meta_id
+        reporting = (local is not None and bool(account)
+                     and jellyfin_id.startswith(local_source.PREFIX_JELLYFIN)
+                     and f"Authorization: {local.jf_auth(account)}" in stream.headers)
+        remote_progress = (local_source.jellyfin_progress(self.details.meta)
+                           if reporting and self.details is not None else [])
+        session_started = False
+        last_report = 0.0
+
+        def report(event: str, item: Progress) -> None:
+            nonlocal session_started, last_report
+            if not reporting or local is None:
+                return
+            if event == "progress" and (not session_started or time.monotonic() - last_report < 15):
+                return
+            if event == "start":
+                event = "resume" if session_started else "start"
+                session_started = True
+            last_report = time.monotonic()
+            local.report_ordered(event, item.type, jellyfin_id, item.position_s, account,
+                                 stream.jellyfin)
+
         def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
                                PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
                                SubtitlePrefs, str, AVPrefs]:
-            items = [item for item in list_progress(profile)
+            items = [item for item in merge_progress(list_progress(profile), remote_progress)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
             item = next(iter(items), None)
@@ -1082,6 +1106,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             if self.details is not None:
                 self.details.record_progress(progress)
             self.worker.submit(store)
+            report("progress", progress)
 
         def fail(reason: str) -> None:
             self.stop_playback()
@@ -1184,7 +1209,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                                     self.show_popover,
                                     lambda event, item: (self.trakt.event(profile, event,
                                                                           item),
-                                                         self.report_jellyfin(event, item),
+                                                         report(event, item),
                                                          event == "stop" and item.watched
                                                          and self.simkl_mark(profile, item)),
                                     heading=heading, subheading=subheading,
@@ -1416,7 +1441,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
     def load_ratings(self, profile: ProfileData, prefs: RatingsPrefs, meta: Json,
                      current: Callable[[], bool], done: Callable[[str], None],
                      failed: Callable[[str], None]) -> None:
-        type_, imdb = str(meta.get("type", "")), str(meta.get("id", ""))
+        type_, imdb = str(meta.get("type", "")), str(meta.get("imdb_id") or meta.get("id", ""))
         if self.active_profile is not profile or not prefs.api_key \
                 or not re.fullmatch(r"tt[0-9]+", imdb):
             return
@@ -1430,7 +1455,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
     def load_details_ratings(self, view: DetailsView, profile: ProfileData) -> None:
         prefs = self.mdblist_prefs
         if not prefs.details or not prefs.api_key \
-                or not re.fullmatch(r"tt[0-9]+", str(view.meta.get("id", ""))):
+                or not re.fullmatch(r"tt[0-9]+", str(view.meta.get("imdb_id") or view.meta.get("id", ""))):
             return
         view.show_ratings("Loading extra ratings…")
         self.load_ratings(profile, prefs, view.meta, lambda: self.details is view,
@@ -1438,7 +1463,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                               error, lambda: self.load_details_ratings(view, profile)))
 
     def enrich_metadata(self, profile: ProfileData, prefs: MetadataPrefs, meta: Json) -> Json:
-        type_, imdb = str(meta.get("type", "")), str(meta.get("id", ""))
+        type_, imdb = str(meta.get("type", "")), str(meta.get("imdb_id") or meta.get("id", ""))
         tmdb, fanart = {}, {}
         if prefs.tmdb_key:
             try:
@@ -1458,7 +1483,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         if profile is None or not (prefs.tmdb_key or prefs.fanart_key):
             return
         original = dict(view.meta) if original is None else original
-        type_, imdb = str(original.get("type", "")), str(original.get("id", ""))
+        type_, imdb = str(original.get("type", "")), str(original.get("imdb_id") or original.get("id", ""))
         if not re.fullmatch(r"tt[0-9]+", imdb):
             return
         jobs: dict[str, Callable[[], Json]] = {}
@@ -2051,13 +2076,13 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.skip_provider.close()
         if self.phone is not None:
             self.phone.stop()
-        if self.local is not None:
-            self.local.close()
         self.subtitle_cache.close()
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 
         def close_clients() -> None:
             self.browse_worker.shutdown(wait=True)
+            if self.local is not None:
+                self.local.close()
             self.addon_client.close()
             self.mdblist.close()
             self.fanart.close()
