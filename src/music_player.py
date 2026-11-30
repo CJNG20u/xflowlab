@@ -5,11 +5,12 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from math import isfinite
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gi.repository import GLib
 
-import mpv
+if TYPE_CHECKING:
+    import mpv
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ class MusicPlayer:
         GLib.idle_add(deliver)
 
     def create(self) -> mpv.MPV:
+        import mpv
+
         engine = mpv.MPV(vo="null", vid="no", audio_display="no", idle="yes", ytdl="no",
                          gapless_audio="yes", cache="yes", network_timeout=12,
                          demuxer_max_bytes="12MiB", input_default_bindings="no",
@@ -55,6 +58,8 @@ class MusicPlayer:
         self.post(name, value)
 
     def ended(self, event: mpv.MpvEvent) -> None:
+        import mpv
+
         reason = getattr(event.data, "reason", None)
         if reason == mpv.MpvEventEndFile.EOF:
             self.post("ended")
