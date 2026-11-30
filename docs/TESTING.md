@@ -255,3 +255,11 @@ the checks above.
 - [ ] Audio: Audio output lists your HDMI/receiver devices; Channels Stereo downmixes 5.1; Passthrough Dolby Digital / DTS sends the bitstream (the receiver's display shows DD/DTS) — only tick formats your receiver decodes; Volume normalization; Volume boost 120/150 %; Audio sync ±.
 - [ ] On a stream too heavy for the PC: one note suggests VA-API / Fast scaling / a lower resolution.
 - [ ] Settings → Advanced → Diagnostics → Refresh rates lists the rates of the current resolution (and HDR state if KDE reports it).
+
+### 1.19.0 — Updates, security, reliability (Milestone 16)
+
+- [ ] Settings → About → Check for updates: "Up to date" or "X available" with "What's new in X" (release notes) and "How to update" (the dnf command). Nothing is downloaded or installed by the app.
+- [ ] With Check automatically on, a notice appears once a day after a new release is tagged.
+- [ ] `ls -l ~/.local/share/xcinemalab/` shows -rw------- for the database and backups; after a Restore, `xcinemalab-before-restore.sqlite3` holds the replaced data.
+- [ ] Install an addon with a key in its link, play something, then open ~/.local/state/xcinemalab/xcinemalab.log: only `<host>` appears, never the full link or token.
+- [ ] About → Open-source components lists the licenses.

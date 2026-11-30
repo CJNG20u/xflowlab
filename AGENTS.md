@@ -62,6 +62,7 @@ src/
   external_subtitles.py Addon/local subtitles, ranking, download cache, subtitle preferences
   diagnostics.py        Playback info rows, system facts, sanitize() for logs/exports
   av_settings.py        Home-theater audio/video settings → mpv options (pure logic)
+  updates.py            GitHub Releases check (read-only; never installs)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -307,7 +308,9 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - Type hints everywhere; `ruff` clean; small modules; no new dependencies without a reason in the
   commit message (prefer what Fedora ships as RPMs).
 - Every network call shows loading, empty and error states with a focusable **Retry**.
-- Log to `$XDG_STATE_HOME/xcinemalab/xcinemalab.log`; `--debug` flag for verbose logs.
+- Log to `$XDG_STATE_HOME/xcinemalab/xcinemalab.log`; `--debug` flag for verbose logs. The
+  file handler runs `diagnostics.sanitize` (links → host, tokens masked); still never log
+  secrets on purpose. Data files are 0600.
 - Run `pytest` before committing. Commit and push straight to `main`; messages start with `M<n>:`.
 - Bump `Version:` in the spec and `pyproject.toml` together at the end of each milestone and add
   what to test on the HTPC to `docs/TESTING.md`.

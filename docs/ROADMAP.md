@@ -31,7 +31,7 @@ Release tags are created by the owner only.
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | Partial (grows with each milestone) | all |
 | 15 | Ambient mode / OLED protection | Missing | — |
-| 16 | Updates, security, reliability | Partial | — |
+| 16 | Updates, security, reliability | **Done (1.19.0)** — license Blocked | — |
 | 17 | Architecture refactoring | Partial | ongoing |
 
 ## 1 — Intelligent stream selection — Done (1.12.0)
@@ -220,13 +220,21 @@ About. Add Integrations only when a provider (5, 8) exists. Every new setting go
 Idle timer from `remote_input` activity, artwork slideshow from cached backdrops, dim/black
 modes, optional clock, off during playback, restore focus on dismissal.
 
-## 16 — Updates, security, reliability — Partial
+## 16 — Updates, security, reliability — Done (1.19.0), license Blocked
 
-Exists: migrations with `user_version`, backup/restore, host-only logging, TLS via requests
-defaults, image cache limit, worker shutdown on close. Missing: GitHub Releases update check
-(public API, no auto-install; show the dnf command), release notes view, backup validation
-before restore, secret storage review (Trakt tokens in SQLite), log sanitization audit.
-**Blocked:** project license — owner decision required (no LICENSE file yet).
+| Feature | Status | Notes |
+|---|---|---|
+| GitHub Releases check, version compare, notes, notifications | Done | `src/updates.py`; daily (switchable) + manual |
+| Safe upgrade instructions, no silent privilege escalation | Done | Shows the `sudo dnf install` command; the app never installs |
+| Migration safety | Done (existing) | `user_version`, transactional |
+| Backup/restore validation | Done | integrity, schema, profile checks (existing) + safety copy before restore |
+| Credential storage | Done | DB and backups chmod 600 (Trakt tokens); keys never in logs |
+| Trakt build-time credential exposure | Note | Client ID/secret are in the installed `build_config.py` (unavoidable for a desktop OAuth client; Trakt treats them as public for device flow) |
+| Addon URL / log sanitization | Done | `display_url` on screen; `SanitizingFilter` on the log file |
+| TLS verification | Done | requests defaults everywhere; no `verify=False` |
+| Image cache limits, worker cleanup, shutdown | Done (existing) | |
+| Crash recovery | Done | `sys.excepthook`/`threading.excepthook` log sanitized tracebacks |
+| Licensing review | **Blocked** | Components listed in About; project license is the owner's decision |
 
 ## 17 — Architecture — Partial
 

@@ -96,6 +96,7 @@ def test_window(tmp_path, monkeypatch):
             ] if type_ == "series" else [],
         }
 
+    monkeypatch.setattr("src.updates.latest", lambda *args, **kwargs: None)  # no GitHub in CI
     monkeypatch.setattr(AddonClient, "fetch_manifest", catalog_manifest)
     monkeypatch.setattr(AddonClient, "catalog", catalog)
     monkeypatch.setattr(AddonClient, "_resource", meta)
@@ -376,7 +377,14 @@ def test_window(tmp_path, monkeypatch):
 
     categories["About"].grab_focus()
     assert hub.stack.get_visible_child_name() == "About"
-    assert hub.rows["About"] == []  # information only, nothing to focus
+    assert hub.rows["About"] == [titled("About", name) for name in (
+        "Check for updates", "How to update", "Check automatically", "Open-source components")]
+    titled("About", "How to update").grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    assert window.popover is not None and "dnf install" in window.popover.body \
+        .get_first_child().get_child().get_child().get_label()
+    window.handle_action(Action.BACK)
+    assert window.popover is None
     wait_for(lambda: window.settings_values.get("commit"))
 
     window.images.directory = tmp_path / "images"

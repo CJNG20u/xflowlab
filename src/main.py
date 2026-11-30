@@ -15,9 +15,28 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio  # noqa: E402
 
 from .app_info import log_path  # noqa: E402
+from .diagnostics import sanitize  # noqa: E402
 from .window import CinemaWindow  # noqa: E402
 
 APP_ID = "io.github.cjng20u.xcinemalab"
+
+
+class SanitizingFilter(logging.Filter):
+    """Addon links can carry API keys or debrid tokens: the log only ever sees their host."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        record.msg, record.args = sanitize(message), None
+        return True
+
+
+def log_crash(kind: str, error: BaseException | None) -> None:
+    if error is not None:
+        logging.getLogger("crash").error("Unhandled %s", kind,
+                                         exc_info=(type(error), error, error.__traceback__))
 
 
 class CinemaApplication(Adw.Application):
@@ -42,6 +61,16 @@ def main() -> int:
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
     file_handler = logging.FileHandler(path)
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    file_handler.addFilter(SanitizingFilter())
+    try:
+        path.chmod(0o600) if path.exists() else path.touch(mode=0o600)
+    except OSError:
+        pass
+    # Anything that escapes a callback is logged (sanitized) instead of vanishing.
+    sys.excepthook = lambda kind, error, trace: log_crash("error in the main loop", error)
+    import threading
+
+    threading.excepthook = lambda args: log_crash(f"error in thread {args.thread}", args.exc_value)
     listener = QueueListener(messages, file_handler)
     listener.start()
     try:

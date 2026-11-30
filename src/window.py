@@ -58,7 +58,7 @@ from .external_subtitles import (  # noqa: E402
     HI_MODES, NAMES as LANGUAGE_NAMES, SubtitleCache, SubtitlePrefs, language_name, local_files,
     parse_addon,
 )
-from . import diagnostics  # noqa: E402
+from . import diagnostics, updates  # noqa: E402
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -189,6 +189,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.inhibit_cookie = 0
         self.afr = FrameRateMatcher()
         self.afr_switched = False
+        self.update_release: updates.Release | None = None
+        self.update_status = ""
         self.toast.set_child(stage)
         self.row_memory: dict[int, Gtk.Widget] = {}
         self.set_content(self.toast)
@@ -380,6 +382,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                            lambda: (active.get_setting("stream_chip", "All"),
                                     active.get_setting(TIMEOUT_SETTING, TIMEOUT)),
                            chip_loaded, lambda _: None)
+        self.submit_browse(active, lambda: True,
+                           lambda: updates.due(active.get_setting(updates.SETTING), time.time()),
+                           lambda due: self.check_updates() if due else None, lambda _: None)
         self.home_dirty = True
         self.last_focus.clear()
         self.prepare_home()
@@ -1322,6 +1327,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "subtitles": SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
                 "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
                 "diagnostics": self.system_facts(len(addons)),
+                "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
+                if isinstance(profile.get_setting(updates.SETTING), dict) else True,
                 "audio_devices": self.audio_devices(),
             }
 
@@ -1500,9 +1507,25 @@ class CinemaWindow(Adw.ApplicationWindow):
                     SettingRow("Version", value=VERSION),
                     SettingRow("Build", value=str(values.get("commit") or "…")),
                 ]),
+                SettingGroup("Updates", [
+                    SettingRow("Check for updates", "Looks at GitHub Releases; nothing is "
+                               "downloaded or installed", self.update_status or "Not checked",
+                               icon="software-update-available-symbolic",
+                               action=lambda _: self.check_updates(manual=True)),
+                    *([SettingRow(f"What's new in {self.update_release.version}",
+                                  "Release notes", action=self.show_release_notes,
+                                  chevron=True)] if self.update_release else []),
+                    SettingRow("How to update", "The command to run on the HTPC",
+                               action=self.show_update_help, chevron=True),
+                    SettingRow("Check automatically", "Once a day, with a notice when a new "
+                               "version is out", switch=bool(values.get("update_auto", True)),
+                               action=lambda _: self.save_setting(updates.SETTING, {
+                                   "auto": not values.get("update_auto", True)})),
+                ]),
                 SettingGroup("Project", [
                     SettingRow("Source code", "github.com/CJNG20u/xlab-cinema"),
-                    SettingRow("Updates", "Install the latest release on the HTPC with dnf"),
+                    SettingRow("Open-source components", "Licenses of the software it uses",
+                               action=self.show_licenses, chevron=True),
                 ]),
             ],
         }
@@ -1772,6 +1795,94 @@ class CinemaWindow(Adw.ApplicationWindow):
             except Exception:
                 log.info("Could not list audio devices", exc_info=True)
         return self.audio_device_list
+
+    def check_updates(self, manual: bool = False) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        if manual:
+            self.update_status = "Checking…"
+            self.render_settings()
+
+        def job() -> updates.Release | None:
+            release = updates.latest()
+            stored = profile.get_setting(updates.SETTING)
+            data = dict(stored) if isinstance(stored, dict) else {}
+            data["last"] = time.time()
+            profile.set_setting(updates.SETTING, data)
+            return release
+
+        def done(release: updates.Release | None) -> None:
+            newer = release is not None and updates.newer(release.version, VERSION)
+            self.update_release = release if newer else None
+            self.update_status = (f"{release.version} available" if newer
+                                  else "Up to date")
+            if newer:
+                self.notify(f"xCinemaLab {release.version} is available. "
+                            "See Settings → About.")
+            elif manual:
+                self.notify("xCinemaLab is up to date.")
+            if self.active_profile is not None:
+                self.render_settings()
+
+        def failed(_error: str) -> None:
+            self.update_status = "Couldn't reach GitHub"
+            if manual:
+                self.notify("Couldn't check for updates. Check the internet connection.")
+                self.render_settings()
+
+        def run() -> None:
+            future = self.browse_worker.submit(job)
+
+            def finish(_: Future) -> bool:
+                if future.exception() is not None:
+                    failed(str(future.exception()))
+                else:
+                    done(future.result())
+                return GLib.SOURCE_REMOVE
+
+            future.add_done_callback(lambda _: GLib.idle_add(finish, future))
+
+        run()
+
+    def text_dialog(self, anchor: Gtk.Widget, heading: str, text: str, message: str = "") -> None:
+        size = layout.current
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(16))
+        label = Gtk.Label(label=text, xalign=0, wrap=True, selectable=False,
+                          css_classes=["dialog-message"])
+        scroll = Gtk.ScrolledWindow(propagate_natural_height=True,
+                                    max_content_height=size.px(560),
+                                    min_content_width=size.px(760))
+        scroll.set_child(label)
+        body.append(scroll)
+        close = dialog_button("Done", self.close_popover)
+        body.append(action_row([close]))
+        self.show_popover(anchor, body, close, title=heading, message=message)
+
+    def show_release_notes(self, anchor: Gtk.Widget) -> None:
+        release = self.update_release
+        if release is not None:
+            self.text_dialog(anchor, f"xCinemaLab {release.version}",
+                             release.notes or "No release notes were published.")
+
+    def show_update_help(self, anchor: Gtk.Widget) -> None:
+        self.text_dialog(anchor, "How to update", updates.INSTALL_COMMAND,
+                         message="Run this on the HTPC in a terminal (it asks for your "
+                                 "password), then restart xCinemaLab. Your profiles, addons "
+                                 "and settings are kept.")
+
+    def show_licenses(self, anchor: Gtk.Widget) -> None:
+        self.text_dialog(anchor, "Open-source components", "\n".join([
+            "GTK 4, libadwaita, PyGObject — LGPL-2.1-or-later",
+            "libmpv (mpv) — GPL-2.0-or-later; LGPL-2.1-or-later when built that way",
+            "python-mpv — GPL-2.0-or-later or LGPL-2.1-or-later",
+            "Requests — Apache-2.0",
+            "libcec — GPL-2.0-or-later",
+            "qrencode — LGPL-2.1-or-later",
+            "IntroDB timestamps — ODbL",
+            "",
+            "xCinemaLab's own license hasn't been chosen by its owner yet.",
+        ]))
 
     def export_diagnostics(self) -> None:
         profile = self.active_profile

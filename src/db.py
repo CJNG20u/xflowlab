@@ -131,6 +131,10 @@ class Database:
     def initialize(self) -> list[Profile]:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path.touch(mode=0o600, exist_ok=True)
+        try:  # older installs created the file with the default 644; it holds Trakt tokens
+            self.path.chmod(0o600)
+        except OSError:
+            pass
         with self._transaction() as conn:
             migrate(conn)
             if not self._profiles(conn):
@@ -200,6 +204,7 @@ class Database:
                 with self._open() as source, closing(sqlite3.connect(staged)) as target:
                     self._snapshot(source, target)
                 staged.replace(destination)
+                destination.chmod(0o600)
             finally:
                 staged.unlink(missing_ok=True)
         return destination
@@ -229,6 +234,8 @@ class Database:
                 profiles = self._profiles(staged)
                 if not profiles:
                     raise ValueError("The backup contains no profiles.")
+            # Keep what we're about to replace, so a wrong restore can itself be undone.
+            self.backup(self.path.with_name("xcinemalab-before-restore.sqlite3"))
             with self._open() as live:
                 staged.backup(live)
             self._generation += 1

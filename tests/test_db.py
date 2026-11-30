@@ -103,6 +103,11 @@ def test_backup_restore_round_trip(db: Database) -> None:
     assert db.for_profile(second.id).get_setting("language") == "fr"
     with pytest.raises(ValueError, match="restored"):
         data.set_setting("language", "persistence")
+    # The state replaced by the restore was kept, privately.
+    safety = db.path.with_name("xcinemalab-before-restore.sqlite3")
+    assert safety.exists() and safety.stat().st_mode & 0o077 == 0
+    assert db.backup_path.stat().st_mode & 0o077 == 0
+    assert db.path.stat().st_mode & 0o077 == 0
 
 
 def test_rejected_restore_preserves_live_db(db: Database) -> None:
