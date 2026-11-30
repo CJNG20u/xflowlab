@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import secrets
 from collections import OrderedDict
@@ -20,8 +21,14 @@ class MusicProxy:
         self.config = MusicServer()
         self.profile = None
         self.salt = ""
+        self.key = secrets.token_bytes(32)
         self.grants: OrderedDict[str, tuple[str, str, int]] = OrderedDict()
         self.lock = Lock()
+
+    def use_install_secret(self, value: str) -> None:
+        with self.lock:
+            self.key = hashlib.sha256(value.encode()).digest()
+            self.grants.clear()
 
     def configure(self, profile: int | None, config: MusicServer) -> None:
         with self.lock:
@@ -37,7 +44,13 @@ class MusicProxy:
         with self.lock:
             if not self.config.server:
                 return ""
-            key = hashlib.sha256(f"{self.salt}:{endpoint}:{item_id}:{bitrate}".encode()).hexdigest()[:32]
+            if endpoint == "getCoverArt":
+                config = self.config
+                scope = (self.profile, config.server, config.user, config.api_key)
+            else:
+                scope = (self.salt,)
+            key = hmac.digest(self.key, repr((scope, endpoint, item_id, bitrate)).encode(),
+                              "sha256").hex()[:32]
             self.grants[key] = endpoint, item_id, bitrate
             self.grants.move_to_end(key)
             if len(self.grants) > 512:

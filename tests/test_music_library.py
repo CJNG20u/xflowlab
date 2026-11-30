@@ -68,3 +68,20 @@ class MusicLibraryTests(unittest.TestCase):
                 headers={"Accept-Encoding": "identity", "Range": "bytes=1-5"})
         handler.wfile.write.assert_called_once_with(b"audio")
         handler.send_response.assert_called_once_with(206)
+
+    def test_cover_cache_identity_is_stable_and_audio_grants_are_revoked(self):
+        proxy = MusicProxy()
+        proxy.use_install_secret("this-install")
+        config = MusicServer.from_input("https://music.example", "owner", "password")
+        base = "http://127.0.0.1/local"
+        proxy.configure(1, config)
+        cover = proxy.url(base, "getCoverArt", "front")
+        started = proxy.url(base, "stream", "song")
+        proxy.configure(2, config)
+        self.assertNotEqual(cover, proxy.url(base, "getCoverArt", "front"))
+        proxy.configure(1, config)
+        self.assertEqual(cover, proxy.url(base, "getCoverArt", "front"))
+        self.assertNotEqual(started, proxy.url(base, "stream", "song"))
+        handler = Mock()
+        proxy.serve(handler, started.rsplit("/", 1)[1])
+        handler.send_error.assert_called_once_with(404)

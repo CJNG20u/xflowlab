@@ -66,6 +66,28 @@ after installing the candidate RPM published by the owner.
   long playback session. Note CPU, RSS, GPU video-decode activity, cache size and frame drops.
   Check exit leaves the previous display mode and no lingering process.
 
+### Personal music and media transitions
+
+- [ ] On a clean profile with no optional keys or server, verify Stremio search and play.
+  Enable Music in Appearance, then connect and test Navidrome. Check a standard Subsonic
+  server and an OpenSubsonic key when available. For Cloudflare Tunnel, verify that the
+  configured proxy subpath offers the native REST API over HTTPS.
+- [ ] Browse recent, frequently played and random albums, artist and album details,
+  genres, favorites and playlists. Search, page through results, use held OK, and return
+  from nested pages to the original card.
+- [ ] Play MP3, AAC, FLAC, ALAC, Vorbis and Opus where available. Check the original format
+  and an optional bitrate cap. Seek a stream that supports Range, interrupt and recover,
+  and check real gapless behavior on consecutive tracks. Record codec, device and server.
+- [ ] Play music while browsing other sections. Use media keys and the remote to open
+  Now Playing, seek, change volume, use lyrics and test OLED ambient. Back returns to
+  browsing while audio continues. Stop explicitly, then try video and trailer transitions.
+- [ ] Edit queue order and ownership permissions, create and delete a playlist, star and
+  unstar a song, album and artist, and verify a completed listen is recorded once. Switch
+  profiles during playback and inspect permissions, cover caching and preserved queue.
+- [ ] Compare cold startup, memory and idle CPU before and after a long music-to-video
+  session. For repeated profile switches, inspect network requests and cache size, and
+  confirm diagnostics omit credentials and salts even in debug mode.
+
 ## Historical regression checks
 
 # xCinemaLab 1.10.0 Settings, Addons and motion
@@ -444,6 +466,14 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
 - [ ] Sign out of each service with pending changes, then connect different accounts.
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
+
+### 1.61.0 — Final automated verification
+
+- The installed RPM smoke runs audio-only libmpv with a generated PCM track and null
+  audio output, checking load and EOF. The GTK regression checks Now Playing → Back
+  keeps audio active and drops references to the popped page.
+- A synthetic two-profile run requested 20 stable covers apiece across 40 switches.
+  Unique disk cache keys dropped from 800 to 40. No physical device was measured.
 
 ### 1.60.0 — Playlists, favorites and listening history
 

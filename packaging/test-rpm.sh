@@ -21,7 +21,51 @@ dnf install -y desktop-file-utils xorg-x11-server-Xvfb xauth xdotool dbus-daemon
 dnf install -y "$rpm_path"
 rpm -V xcinemalab
 desktop-file-validate "$desktop"
-PYTHONPATH=/usr/share/xcinemalab/vendor python3 -B -c 'import mpv; assert mpv.MPV'
+# Verify the installed audio engine runs without opening a playback window or audio device.
+PYTHONPATH=/usr/share/xcinemalab:/usr/share/xcinemalab/vendor timeout 15s python3 -B - <<'AUDIO'
+import tempfile
+import time
+import wave
+from pathlib import Path
+
+from gi.repository import GLib
+
+import mpv
+
+from src import build_config
+from src.music_player import MusicPlayer
+
+assert {name for name in vars(build_config) if not name.startswith("_")} == {
+    "VERSION", "BUILD_COMMIT",
+}
+
+
+class NullAudio(mpv.MPV):
+    def __init__(self, **options):
+        super().__init__(ao="null", **options)
+
+
+mpv.MPV = NullAudio
+with tempfile.TemporaryDirectory() as directory:
+    fixture = Path(directory) / "silence.wav"
+    with wave.open(str(fixture), "wb") as output:
+        output.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        output.writeframes(bytes(16_000))
+    events = []
+    player = MusicPlayer(lambda epoch, key, _value: events.append((epoch, key)))
+    try:
+        player.load(1, str(fixture), 0, 100, False)
+        context = GLib.MainContext.default()
+        deadline = time.monotonic() + 7
+        while time.monotonic() < deadline and (1, "ended") not in events:
+            while context.pending():
+                context.iteration(False)
+            time.sleep(.01)
+        assert (1, "loaded") in events and (1, "ended") in events, events
+        print("Installed libmpv audio-only load and EOF passed.")
+    finally:
+        player.close()
+AUDIO
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

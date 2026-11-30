@@ -377,7 +377,9 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                 try:
                     secret = local_source.identity(
                         self.database.path.with_name("local-addon.json"))
-                    self.local = local_source.LocalSource(lambda: self.local_config, secret, self.music_proxy)
+                    self.music_proxy.use_install_secret(secret)
+                    self.local = local_source.LocalSource(lambda: self.local_config, secret,
+                                                          self.music_proxy)
                 except OSError:
                     log.warning("Local media addon unavailable", exc_info=True)
             return profiles, read_builtins(), self.read_startup()

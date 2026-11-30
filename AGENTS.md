@@ -357,7 +357,10 @@ disconnection scoped to the initiating profile.
 
 - Music uses the user's Subsonic/OpenSubsonic server credentials per profile. Keep all
   API calls off GTK. Route media through an opaque loopback link before passing it to libmpv
-  or the artwork loader. Require explicit consent before transmitting over HTTP.
+  or the artwork loader. Cover keys are per installation and profile. Audio grants expire on
+  profile switch. Require explicit consent before transmitting over HTTP. Use the audio-only
+  libmpv worker and acknowledge stop before video starts. Music history is separate and opt-in.
+  Keep installed-package smoke checks on GitHub Actions, including audio with null output.
   [Subsonic API](https://www.subsonic.org/pages/api.jsp) ·
   [OpenSubsonic key authentication](https://opensubsonic.github.io/docs/extensions/apikeyauth/)
 

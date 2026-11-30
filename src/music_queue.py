@@ -93,7 +93,13 @@ class MusicQueue:
                 track = MusicItem(**value)
             except TypeError:
                 continue
-            if track.kind == "song" and isinstance(track.id, str) and isinstance(track.title, str):
+            fields = (track.id, track.title, track.artist, track.album, track.artwork, track.genre,
+                      track.artist_id, track.album_id, track.owner)
+            lengths = (track.duration, track.track, track.year, track.songs)
+            if (track.kind == "song" and track.id and track.title
+                    and all(isinstance(field, str) and len(field) <= 300 for field in fields)
+                    and all(type(value) is int and value >= 0 for value in lengths)
+                    and type(track.starred) is bool):
                 tracks.append(track)
         index = raw.get("index")
         index = index if type(index) is int and 0 <= index < len(tracks) else 0

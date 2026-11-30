@@ -226,7 +226,9 @@ class MusicController:
             return self.music_proxy.url(self.local.base() if self.local else "", "getCoverArt", cover)
 
         view = kind(heading, self.images, submit, artwork, self.open_music_item,
-                         lambda: self.content_ready(tag))
+                    lambda: self.content_ready(tag))
+        view.current_song = lambda: self.music_queue.current.id if (
+            self.music_active and self.music_queue.current is not None) else ""
         return view
 
     def prepare_music_home(self) -> None:

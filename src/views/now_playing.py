@@ -84,12 +84,16 @@ class NowPlayingView(MusicView):
 
     def timing(self, position: float, duration: float, loading: bool) -> None:
         self.timeline.set_sensitive(duration > 0 and not loading)
-        self.timeline.set_range(0, max(1, duration))
+        if self.timeline.get_adjustment().get_upper() != max(1, duration):
+            self.timeline.set_range(0, max(1, duration))
         self.timeline.set_value(min(position, max(1, duration)))
-        self.times.set_label("Loading audio…" if loading else
-                             f"{format_time(position)} / {format_time(duration)}")
+        timing = "Loading audio…" if loading else f"{format_time(position)} / {format_time(duration)}"
+        if self.times.get_label() != timing:
+            self.times.set_label(timing)
         if self.lyrics.starts:
-            self.lyric_text.set_label(self.lyrics.current(position))
+            line = self.lyrics.current(position)
+            if self.lyric_text.get_label() != line:
+                self.lyric_text.set_label(line)
 
     def set_lyrics(self, lyrics: Lyrics) -> None:
         self.lyrics = lyrics

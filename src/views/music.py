@@ -27,6 +27,8 @@ class MusicView(ScrollBody):
         self.entries: dict[Gtk.Button, MusicItem] = {}
         self.playlist: MusicItem | None = None
         self.entry_positions: dict[Gtk.Button, int] = {}
+        self.current_song: Callable[[], str] = lambda: ""
+        self.playing: list[Gtk.Button] = []
 
     def focus_rows(self) -> list[list[Gtk.Widget]]:
         groups = (*self.control_rows, *(row.buttons for row in self.rows))
@@ -138,8 +140,20 @@ class MusicView(ScrollBody):
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{title} {subtitle}".strip()])
         button.connect("clicked", lambda _: self.opened(item))
         self.entries[button] = item
+        if item.kind == "song" and item.id == self.current_song():
+            button.add_css_class("suggested-action")
+            self.playing.append(button)
         row.append(button)
         return button
+
+    def mark_playing(self) -> None:
+        for button in self.playing:
+            button.remove_css_class("suggested-action")
+        song_id = self.current_song()
+        self.playing = [button for button, item in self.entries.items()
+                        if item.kind == "song" and item.id == song_id]
+        for button in self.playing:
+            button.add_css_class("suggested-action")
 
     def cover(self, cover_id: str) -> None:
         size = layout.current.px(layout.current.poster_width)

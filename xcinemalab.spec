@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.60.0
+Version:        1.61.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.61.0-1
+- Reuse profile-scoped music covers, discard stale playback events and verify installed audio
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.60.0-1
 - Edit music playlists, favorites and opt-in listening history
 

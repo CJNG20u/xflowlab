@@ -170,6 +170,7 @@ class NavigationController:
         if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams",
                            "Person"):
             self.set_tint(None)
+        self.prune_music_pages()
         self.update_music_bar()
         self.restore_focus()
 
@@ -252,6 +253,12 @@ class NavigationController:
             button = self.rail.buttons["Home" if section != "Addons" else "Settings"]
         return button
 
+    def remember_browse_row(self, row: list[Gtk.Widget], focus: Gtk.Widget) -> None:
+        self.row_memory.pop(id(row), None)
+        self.row_memory[id(row)] = focus
+        if len(self.row_memory) > 128:
+            self.row_memory.pop(next(iter(self.row_memory)))
+
     def move_browse_focus(self, section: str, focus: Gtk.Widget | None, direction: str) -> bool:
         """D-pad between rows of cards. Every row remembers its last focused card."""
         rail_button = self.rail_button(section) if self.rail.get_visible() else None
@@ -266,10 +273,10 @@ class NavigationController:
                     rail_button.grab_focus()
             elif direction in ("left", "right"):
                 target = row[next_index(index, direction, len(row))]
-                self.row_memory[id(row)] = target
+                self.remember_browse_row(row, target)
                 target.grab_focus()
             else:
-                self.row_memory[id(row)] = focus
+                self.remember_browse_row(row, focus)
                 target_row = rows[next_index(row_index, direction, len(rows))]
                 remembered = self.row_memory.get(id(target_row))
                 if remembered in target_row:

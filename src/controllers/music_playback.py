@@ -18,7 +18,9 @@ from ..music_player import MusicPlayer
 from ..music_lyrics import fetch_lyrics
 from ..subsonic import MusicError, SubsonicClient
 from ..music_queue import REPEAT, SETTING, MusicQueue
+from ..playback_prefs import premature_end
 from ..remote_input import Action
+from ..views.music import MusicView
 from ..views.now_playing import NowPlayingView
 from ..views.tv import dialog_button, menu_list
 
@@ -53,6 +55,7 @@ class MusicPlaybackController:
         self.music_queue_tag = ""
         self.music_queue_view = None
         self.music_queue_offset = 0
+        self.music_playing_key: tuple[Gtk.Widget, str] | None = None
 
     def music_scope(self) -> str:
         config = self.music_config
@@ -75,11 +78,30 @@ class MusicPlaybackController:
         box.append(self.music_bar_button)
         return box
 
+    def prune_music_pages(self) -> None:
+        stack = self.nav.get_navigation_stack()
+        tags = {stack.get_item(index).get_tag() for index in range(stack.get_n_items())}
+        for tag in tuple(self.last_focus):
+            if tag.startswith("Music · ") and tag not in tags:
+                self.last_focus.pop(tag, None)
+        if self.music_playback_tag and self.music_playback_tag not in tags:
+            self.music_playback_tag = ""
+            self.music_playback_view = self.music_favorite = None
+        if self.music_queue_tag and self.music_queue_tag not in tags:
+            self.music_queue_tag = ""
+            self.music_queue_view = None
+
     def update_music_bar(self) -> None:
         track = self.music_queue.current
         browsing = self.section() not in ("Playback", self.music_playback_tag)
         visible = self.music_active and track is not None and browsing
         self.music_bar.set_visible(visible)
+        current = self.nav.get_visible_page().get_child()
+        key = (current, track.id if self.music_active and track else "")
+        if key != self.music_playing_key:
+            self.music_playing_key = key
+            if isinstance(current, MusicView):
+                current.mark_playing()
         if track is not None:
             abbreviated = track.title if len(track.title) < 54 else track.title[:51] + "…"
             self.music_now_button.set_label(f"Now playing · {abbreviated}")
@@ -176,6 +198,9 @@ class MusicPlaybackController:
         elif key in ("audio-codec-name", "audio-bitrate", "audio-params"):
             self.music_audio[key] = value
         elif key == "ended":
+            if premature_end(self.music_queue.position, self.music_duration, network=True):
+                self.music_event(generation, "failed", None)
+                return
             self.complete_music_listen()
             if self.music_queue.advance(1, automatic=True):
                 self.play_music_queue()

@@ -609,6 +609,23 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.BACK)
     assert window.section() == "Music"
     assert window.get_focus().get_label() == "Connect Music Server"
+    from src.music_library import MusicItem
+    from src.views.now_playing import NowPlayingView
+    window.music_queue.replace([MusicItem("song", "demo", "Current song", duration=120)])
+    window.music_duration = 120
+    window.music_active = True
+    window.update_music_bar()
+    assert window.music_bar.get_visible()
+    window.handle_action(Action.INFO)
+    playing = window.nav.get_visible_page().get_child()
+    assert isinstance(playing, NowPlayingView)
+    assert playing.song.get_label() == "Current song"
+    assert not window.music_bar.get_visible()
+    window.handle_action(Action.BACK)
+    assert window.section() == "Music" and window.music_active
+    assert window.music_playback_view is None and window.music_bar.get_visible()
+    window.stop_music()
+    wait_for(lambda: not window.music_stopping)
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
 

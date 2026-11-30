@@ -14,6 +14,18 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M63 (1.61.0) completes the Phase 2 software pass. Music cover cache identities stay
+  stable across profile switches while audio grants expire. Libmpv callbacks match the
+  active playlist entry. Popped music pages release their focus references and hot audio
+  updates avoid redundant widget layout. A synthetic two-profile workload reduced distinct
+  cover cache keys from 800 to 40. This measures key reuse on the development system.
+- Key files: `src/music_proxy.py`, `src/music_player.py`, `src/controllers/music_playback.py`,
+  `tests/test_music_library.py`, `tests/test_navigation.py`, `packaging/test-rpm.sh`.
+- Next: review the final Fedora CI and verify the tag is available. After the owner tags
+  the release, run the [physical HTPC checklist](TESTING.md#physical-htpc-release-checklist)
+  on the installed package. Record actual outcomes for live providers and the Intel HDMI
+  setup. Project licensing, trustworthy zero-configuration LAN HTTPS, MPRIS and native
+  HDR output remain open.
 - M62 (1.60.0) adds server playlists and favorites mutations with permission checks.
   Music listening history is opt-in and goes to the music server. A completed listen
   is reported once across reconnects. Restricted profiles have no music navigation.
@@ -80,7 +92,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M63, the final performance and production audit. Earlier music milestones covered optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
+- Earlier music milestones covered optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone
   transport, and the owner's license selection. TVDB remains deferred.
