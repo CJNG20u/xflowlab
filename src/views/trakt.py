@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, TypeVar
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from ..db import ProfileData, Progress, TraktAuth
-from ..trakt import CACHE, SYNC_INTERVAL, DeviceCode, Pending, TraktClient, TraktError
+from ..trakt import CACHE, DISCOVER_CACHE, SYNC_INTERVAL, DeviceCode, Pending, TraktClient, TraktError
 from .common import skeleton
 
 if TYPE_CHECKING:
@@ -30,6 +30,7 @@ class TraktSettings:
         self.timer = 0
         self.poll_timer = 0
         self.attempt = 0
+        self.syncing: set[ProfileData] = set()
 
     def submit(self, profile: ProfileData, job: Callable[[], Result],
                done: Callable[[Result], None], failed: Callable[[str], None],
@@ -87,6 +88,18 @@ class TraktSettings:
 
     def sync(self, profile: ProfileData, *, show_status: bool = False,
              finished: Callable[[], None] | None = None) -> None:
+        if profile in self.syncing:
+            if finished is not None:
+                finished()
+            return
+        self.syncing.add(profile)
+
+        def job() -> bool:
+            try:
+                return self.client.sync(profile)
+            finally:
+                GLib.idle_add(self.syncing.discard, profile)
+
         def done(changed: bool) -> None:
             self.record(profile)
             if finished is not None:
@@ -115,7 +128,7 @@ class TraktSettings:
             self.window.home.set_watchlist_status("Syncing Trakt…")
         if show_status:
             self.render("Syncing Trakt…", loading=True)
-        self.submit(profile, lambda: self.client.sync(profile), done, failed)
+        self.submit(profile, job, done, failed)
 
     def report(self, profile: ProfileData, error: str,
                retry: Callable[[], None] | None = None) -> None:
@@ -127,29 +140,40 @@ class TraktSettings:
         self.window.toast.add_toast(toast)
 
     def event(self, profile: ProfileData, event: str, item: Progress) -> None:
-        if self.client.configured:
-            self.submit(profile, lambda: self.client.scrobble(profile, event, item),
-                        lambda _: None, lambda error: self.report(profile, error))
+        if not self.client.configured:
+            return
+
+        def scrobble() -> bool:
+            try:
+                self.client.scrobble(profile, event, item)
+            except TraktError:
+                if event != "stop" or not item.watched or profile.get_trakt_auth() is None:
+                    raise
+                queue = profile.get_setting(sync_queue.QUEUE_SETTING)
+                profile.set_setting(sync_queue.QUEUE_SETTING, sync_queue.add(queue, "watched", item))
+                return True
+            return False
+
+        def done(queued: bool) -> None:
+            if queued:
+                self.report(profile, "Trakt changes are waiting to be sent.")
+
+        self.submit(profile, scrobble, done, lambda error: self.report(profile, error))
 
     def mark(self, profile: ProfileData, item: Progress, *, watched: bool = True) -> None:
         """Send a watched (or unwatched) mark; if Trakt can't be reached it waits in a queue."""
         if not self.client.configured:
             return
 
-        def queue() -> None:
-            from .. import sync_queue
+        def done(result: tuple[int, int]) -> None:
+            sent, waiting = result
+            if waiting:
+                self.report(profile, "Trakt changes are waiting to be sent.")
+            if sent:
+                self.window.refresh_trakt()
 
-            profile.set_setting(sync_queue.QUEUE_SETTING, sync_queue.add(
-                profile.get_setting(sync_queue.QUEUE_SETTING),
-                "watched" if watched else "unwatched", item))
-
-        def failed(error: str) -> None:
-            self.worker.submit(queue)
-            self.report(profile, f"{error} The change will be sent to Trakt later.")
-
-        self.submit(profile, lambda: self.client.push_watched(profile, item,
-                                                              remove=not watched),
-                    lambda _: self.sync(profile), failed)
+        self.submit(profile, lambda: self.client.queue_history(profile, item, remove=not watched),
+                    done, lambda error: self.report(profile, error))
 
     def open(self) -> None:
         self.load()
@@ -255,14 +279,15 @@ class TraktSettings:
 
     def sign_out(self, profile: ProfileData) -> None:
         def remove() -> None:
-            profile.set_setting(CACHE, {})
-            profile.set_trakt_auth(None)
+            from ..sync_queue import QUEUE_SETTING, STATUS_SETTING
+
+            profile.clear_trakt((CACHE, DISCOVER_CACHE, QUEUE_SETTING, STATUS_SETTING))
             self.client.clear_custom_lists(profile)
 
         def done(_: None) -> None:
             self.window.home_dirty = True
             if self.window.home is not None:
-                self.window.home.clear_custom_lists()
+                self.window.home.clear_private_trakt_rows()
                 self.window.home.set_watchlist_status("")
             self.window.refresh_trakt()
             if self.window.section() == "Trakt":

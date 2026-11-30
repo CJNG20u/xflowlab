@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import Future
+from datetime import datetime, timezone
 from time import monotonic
 
 import gi
@@ -11,7 +12,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from ..db import ProfileData, Progress  # noqa: E402
-from ..simkl import SETTING, Account, Device, SimklError, valid_client_id  # noqa: E402
+from ..simkl import SETTING, STATUS, Account, Device, SimklError, save_account, valid_client_id  # noqa: E402
 from ..views.profiles import name_editor  # noqa: E402
 from ..views.settings_hub import SettingGroup, SettingRow  # noqa: E402
 from ..views.tv import action_row, dialog_button, qr_png, qr_picture  # noqa: E402
@@ -37,10 +38,13 @@ class SimklController:
                                    icon="avatar-default-symbolic",
                                    action=self.simkl_account, chevron=True))
         if account.signed_in:
-            rows.append(SettingRow("Sync Simkl now", "Fetch your Simkl history",
+            rows.append(SettingRow("Sync Simkl now", "Send waiting changes and fetch history",
+                                   str(values.get("simkl_status") or ""),
                                    icon="view-refresh-symbolic",
                                    action=lambda _: self.simkl_sync(self.active_profile,
                                                                     announce=True)))
+            rows.append(SettingRow("Waiting to send", "Simkl changes saved on this profile",
+                                   str(values.get("simkl_queue", 0))))
         return SettingGroup("Simkl", rows)
 
     def save_simkl(self, account: Account, note: str) -> None:
@@ -48,16 +52,21 @@ class SimklController:
         if profile is None:
             return
 
-        def job() -> None:
-            profile.set_setting(SETTING, account.dump())
-
-        def done(_: None) -> None:
+        def done(future: Future) -> bool:
+            if self.closed or self.active_profile is not profile:
+                return GLib.SOURCE_REMOVE
+            if future.exception() is not None:
+                self.notify("Could not save the Simkl account.")
+                return GLib.SOURCE_REMOVE
+            self.home_dirty = True
             self.notify(note)
             self.load_settings_values()
             self.simkl_start(profile)
             self.refresh_trakt()
+            return GLib.SOURCE_REMOVE
 
-        self.run_db(job, done)
+        self.simkl_worker.submit(save_account, profile, account).add_done_callback(
+            lambda future: GLib.idle_add(done, future))
 
     def edit_simkl_id(self, anchor: Gtk.Widget) -> None:
         current = self.settings_values.get("simkl")
@@ -176,11 +185,27 @@ class SimklController:
         self.simkl_timer = GLib.timeout_add_seconds(SYNC_SECONDS, tick)
 
     def simkl_sync(self, profile: ProfileData | None, *, announce: bool = False) -> None:
-        if profile is None:
+        if profile is None or profile in self.simkl_syncing:
             return
+        self.simkl_syncing.add(profile)
         client = self.simkl
 
+        def job() -> bool:
+            if not Account.load(profile.get_setting(SETTING)).signed_in:
+                return False
+            try:
+                changed = client.sync(profile, resume=True)
+            except SimklError as error:
+                status = profile.get_setting(STATUS)
+                last = status.get("last_ok") if isinstance(status, dict) else ""
+                profile.set_setting(STATUS, {"last_ok": last, "error": str(error)})
+                raise
+            profile.set_setting(STATUS, {
+                "last_ok": datetime.now(timezone.utc).isoformat(timespec="minutes")})
+            return changed
+
         def finished(future: Future) -> bool:
+            self.simkl_syncing.discard(profile)
             if self.closed or self.active_profile is not profile:
                 return GLib.SOURCE_REMOVE
             error = future.exception()
@@ -190,26 +215,44 @@ class SimklController:
                 if announce:
                     self.notify(str(error) if isinstance(error, SimklError)
                                 else "Simkl sync failed.")
-                return GLib.SOURCE_REMOVE
-            if future.result():
-                self.refresh_trakt()
-            if announce:
-                self.notify("Simkl is up to date.")
+            else:
+                if future.result():
+                    self.refresh_trakt()
+                if announce:
+                    self.notify("Simkl sync finished.")
+            if self.section() == "Settings":
+                self.load_settings_values()
             return GLib.SOURCE_REMOVE
 
-        self.browse_worker.submit(client.sync, profile).add_done_callback(
+        self.simkl_worker.submit(job).add_done_callback(
             lambda future: GLib.idle_add(finished, future))
 
     def simkl_mark(self, profile: ProfileData, item: Progress) -> None:
-        """Add a finished movie/episode to Simkl history (no-op when not signed in)."""
-        if not item.watched:
-            return
-        client = self.simkl
-
-        def job() -> None:
+        """Queue user edits and completed watches for this profile's account."""
+        def notify_waiting(future: Future) -> bool:
+            if self.closed or self.active_profile is not profile:
+                return GLib.SOURCE_REMOVE
             try:
-                client.push_watched(profile, item)
-            except SimklError as error:
-                log.info("Simkl history update failed (%s)", error)
+                _, waiting = future.result()
+            except Exception:
+                log.exception("Could not queue Simkl history")
+            else:
+                if waiting:
+                    self.notify("Simkl changes are waiting to be sent.")
+            return GLib.SOURCE_REMOVE
 
-        self.browse_worker.submit(job)
+        self.simkl_worker.submit(self.simkl.queue_history, profile, item).add_done_callback(
+            lambda future: GLib.idle_add(notify_waiting, future))
+
+    def simkl_event(self, profile: ProfileData, event: str, item: Progress) -> None:
+        if event == "stop" and item.watched:
+            self.simkl_mark(profile, item)
+            return
+
+        def scrobble() -> None:
+            try:
+                self.simkl.scrobble(profile, event, item)
+            except SimklError as error:
+                log.info("Simkl progress update: %s", error)
+
+        self.simkl_worker.submit(scrobble)

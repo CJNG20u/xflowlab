@@ -14,21 +14,20 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M42 passed Fedora pytest, Ruff and RPM installation checks and are on main.
-  M42 (1.40.0, `a0aab04fca828c36e3a757287f6781f291781969`) added profile avatars and
-  local pictures with a backward-compatible profile migration.
-- M43 candidate (1.41.0) negotiates Jellyfin Direct Play, Direct Stream and compatible
-  transcode as offered by the server. It adds ordered session reporting, timestamp-aware
-  resume on Details and playback, artwork/text subtitle proxying, paged local catalogs and
-  Kodi-style sidecars. External audio selection follows the tracks made available by the
-  negotiated stream. The app retains local playback progress and its existing recovery controls.
-- Relevant files: `src/local_source.py`, `src/jellyfin_playback.py`, `src/local_metadata.py`,
-  `src/window.py`, `tests/test_jellyfin_playback.py`, `tests/test_local_source.py`.
-- Pending: M43 Fedora CI and live Jellyfin/HTPC checks. Live transcoder behavior and remote
-  audio/subtitle switching depend on the server configuration and available media tracks.
-  Direct TheTVDB uses a project licensing model. The project license is an owner decision.
-- Next: M44 Trakt/Simkl sync audit. M45–M49 remain queued: controller refactoring,
-  Linux home theater, performance, security/reliability and production readiness.
+- M37–M43 passed Fedora pytest, Ruff and RPM installation checks and are on main.
+  M43 (1.41.0, `33ab78f16abd9d98838ffd8a19322f8dbe83800c`) added Jellyfin negotiation,
+  ordered reports and local artwork and metadata sidecars. Live Jellyfin checks remain.
+- M44 candidate (1.42.0) improves account-scoped history queues, retry backoff,
+  duplicate suppression, sign-out and refresh races. Simkl adds supported history
+  removals, resume sessions, Plan to Watch imports and a Tracking status.
+- Relevant files: `src/trakt.py`, `src/simkl.py`, `src/sync_queue.py`,
+  `src/views/trakt.py`, `src/controllers/simkl.py` and `tests/test_sync_reliability.py`.
+- Pending: M44 Fedora CI and live provider tests. Resume imports require a known runtime.
+  Watchlists are imported. The app sends playback and watched changes, while imported
+  changes remain local instead of being forwarded to the other service.
+- Next: M45 incremental controller extraction. M46–M49 remain queued: Linux home theater,
+  performance, security/reliability and production readiness. Direct TheTVDB integration
+  requires a project licensing model. The project license is an owner decision.
 
 ## Milestone order and dependencies
 

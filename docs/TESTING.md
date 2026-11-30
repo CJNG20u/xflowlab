@@ -300,6 +300,18 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.42.0 — Tracking synchronization
+
+- [ ] Sign in to Trakt and Simkl. Check the Watchlist includes each service's titles once.
+  Pause a known-duration movie on another device and sync. Check that Resume uses the latest
+  timestamp without sending the imported event to the other service.
+- [ ] While offline, mark a movie and an episode watched, then mark the episode unwatched.
+  Verify Waiting to send, reconnect, wait for the retry delay and sync. The most recent state
+  should reach both accounts. Repeating an already-watched manual mark should not add a play.
+- [ ] Sign out of each service with pending changes, then connect different accounts.
+  Verify the previous account's cache and pending changes do not follow the new account.
+  Repeat while switching between two profiles and while a refresh is in progress.
+
 ### 1.41.0 — Jellyfin and local media
 
 - [ ] Play a compatible H.264 title directly, a server-negotiated remux, and a compatible

@@ -43,7 +43,10 @@ from ..trakt import DISCOVER_NAMES, TraktError  # noqa: E402
 from ..mdblist import (  # noqa: E402
     SETTING as RATINGS_SETTING, RatingsPrefs, valid_key as valid_ratings_key,
 )
-from ..simkl import SETTING as SIMKL_SETTING, Account as SimklAccount  # noqa: E402
+from ..simkl import (  # noqa: E402
+    QUEUE as SIMKL_QUEUE, SETTING as SIMKL_SETTING, STATUS as SIMKL_STATUS,
+    Account as SimklAccount, save_account as save_simkl_account,
+)
 from ..external_subtitles import (  # noqa: E402
     SETTING as SUBS_SETTING, HI_MODES, NAMES as LANGUAGE_NAMES, SubtitlePrefs, language_name,
 )
@@ -151,8 +154,9 @@ class SettingsController:
                      (RECENT, "Recently Watched")]
             list_error = ""
             retry_lists = False
+            if configured or SimklAccount.load(profile.get_setting(SIMKL_SETTING)).signed_in:
+                names.append((WATCHLIST, "Watchlist"))
             if configured:
-                names.append((WATCHLIST, "Trakt Watchlist"))
                 names.extend(DISCOVER_NAMES.items())
                 if profile.get_trakt_auth() is not None:
                     try:
@@ -341,6 +345,8 @@ class SettingsController:
                 "metadata": MetadataPrefs.load(profile.get_setting(METADATA_SETTING)),
                 "ratings": RatingsPrefs.load(profile.get_setting(RATINGS_SETTING)),
                 "simkl": SimklAccount.load(profile.get_setting(SIMKL_SETTING)),
+                "simkl_status": sync_state(profile.get_setting(SIMKL_STATUS)),
+                "simkl_queue": len(sync_queue.load(profile.get_setting(SIMKL_QUEUE))),
                 "startup": self.startup_mode(),
                 "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
                 if isinstance(profile.get_setting(updates.SETTING), dict) else True,
@@ -1336,8 +1342,7 @@ class SettingsController:
                 if changes.simkl_client_id:
                     account = SimklAccount.load(profile.get_setting(SIMKL_SETTING))
                     if account.client_id != changes.simkl_client_id:
-                        profile.set_setting(SIMKL_SETTING,
-                                            SimklAccount(changes.simkl_client_id).dump())
+                        save_simkl_account(profile, SimklAccount(changes.simkl_client_id))
                 if (changes.tmdb_key or changes.fanart_key or changes.artwork_priority
                         or changes.artwork_language):
                     current = MetadataPrefs.load(profile.get_setting(METADATA_SETTING))

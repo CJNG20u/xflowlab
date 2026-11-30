@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.41.0
+Version:        1.42.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.42.0-1
+- Safer Trakt and Simkl sync, offline history queues and Simkl resume imports
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.41.0-1
 - Jellyfin capability negotiation and resume, plus local artwork and NFO metadata
 

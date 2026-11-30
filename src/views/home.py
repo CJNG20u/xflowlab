@@ -19,7 +19,8 @@ from ..library_logic import (
     load_view, next_episode, recently_watched, sort_items, up_next_candidates, upcoming_episodes,
     watch_states,
 )
-from ..trakt import DISCOVER_NAMES, TraktClient, cached_snapshot, list_progress, merge_progress
+from ..simkl import SETTING as SIMKL_SETTING, Account as SimklAccount
+from ..trakt import DISCOVER_NAMES, DISCOVER_ROWS, TraktClient, cached_snapshot, list_progress, merge_progress
 from .. import layout, parental
 from .common import (
     Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, scroll_to, string,
@@ -134,8 +135,9 @@ class HomeView(Gtk.Box):
         self.upcoming_row = self.make_row("Upcoming Episodes", self.body, UPCOMING)
         self.upcoming_row.box.set_visible(False)
         self.upcoming_key: list[str] | None = None
-        self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
-                              if trakt_configured else None)
+        self.trakt_configured = trakt_configured
+        self.watchlist_row = self.make_row("Watchlist", self.body, WATCHLIST)
+        self.watchlist_row.box.set_visible(trakt_configured)
         self.watchlist: list[Json] | None = None
         # Opt-in Trakt rows (trending, recommendations), filled on first show.
         self.discover = discover
@@ -143,6 +145,7 @@ class HomeView(Gtk.Box):
         self.custom_rows: list[Row] = []
         self.custom_generation = 0
         self.discover_rows: dict[str, Row] = {}
+        self.trakt_generation = 0
         if trakt_configured and discover is not None:
             for key, name in DISCOVER_NAMES.items():
                 row = self.make_row(name, self.body, key)
@@ -211,19 +214,20 @@ class HomeView(Gtk.Box):
     def load(self) -> None:
         self.continue_row.clear()
         self.continue_row.loading("Loading progress…")
-        if self.watchlist_row is not None:
-            self.render_watchlist_status()
+        self.render_watchlist_status()
 
-        def snapshot() -> tuple[list[Addon], list[Progress], list[Json], RowLayout]:
+        def snapshot() -> tuple[list[Addon], list[Progress], list[Json], RowLayout, bool]:
             remote, watchlist = cached_snapshot(self.profile)
             return (self.profile.list_addons(), merge_progress(self.profile.list_progress(), remote),
-                    watchlist, RowLayout.load(self.profile.get_setting(SETTING)))
+                    watchlist, RowLayout.load(self.profile.get_setting(SETTING)),
+                    self.trakt_configured or SimklAccount.load(
+                        self.profile.get_setting(SIMKL_SETTING)).signed_in)
 
         self.submit(snapshot, self.populate,
                     lambda error: self.retry(self.continue_row, error, self.load))
 
-    def populate(self, result: tuple[list[Addon], list[Progress], list[Json], RowLayout]) -> None:
-        addons, progress, watchlist, layout = result
+    def populate(self, result: tuple[list[Addon], list[Progress], list[Json], RowLayout, bool]) -> None:
+        addons, progress, watchlist, layout, has_watchlist = result
         self.layout = layout
         self.update_watchlist(addons, watchlist)
         self.update_continue(addons, progress)
@@ -236,8 +240,10 @@ class HomeView(Gtk.Box):
         catalogs = {key: (addon, catalog) for key, _, addon, catalog in catalog_rows(enabled)}
         fixed = {CONTINUE: self.continue_row, UP_NEXT: self.upnext_row,
                  UPCOMING: self.upcoming_row, RECENT: self.recent_row}
-        if self.watchlist_row is not None:
+        if has_watchlist:
             fixed[WATCHLIST] = self.watchlist_row
+        else:
+            self.watchlist_row.box.set_visible(False)
         fixed.update(self.discover_rows)
         previous: Gtk.Widget | None = None
         for key in layout.arrange([*fixed, *catalogs]):
@@ -444,13 +450,23 @@ class HomeView(Gtk.Box):
         more.connect("clicked", load)
         load()
 
+    def clear_private_trakt_rows(self) -> None:
+        self.trakt_generation += 1
+        self.clear_custom_lists()
+        for key, row in self.discover_rows.items():
+            if DISCOVER_ROWS[key][2]:
+                row.clear()
+                row.box.set_visible(False)
+
     def load_discover(self, addons: list[Addon], key: str) -> None:
         row, discover = self.discover_rows[key], self.discover
         if row.buttons or discover is None:
             return
 
+        generation = self.trakt_generation
+
         def done(metas: list[Json]) -> None:
-            if row.buttons:
+            if row.buttons or DISCOVER_ROWS[key][2] and generation != self.trakt_generation:
                 return
             row.message("")
             visible = [meta for meta in metas if parental.visible(meta)]
@@ -697,13 +713,15 @@ class HomeView(Gtk.Box):
 
     def update_watchlist(self, addons: list[Addon], watchlist: list[Json]) -> None:
         row = self.watchlist_row
-        if row is None or self.watchlist == watchlist:
+        if self.watchlist == watchlist:
             return
         self.watchlist = watchlist
         selected = next((button.meta["id"] for button in row.buttons
                          if isinstance(button, PosterCard) and button.has_focus()), None)
         row.clear()
         for meta in watchlist:
+            if not parental.visible(meta):
+                continue
             card = self.poster(row, meta)
             self.hydrate_poster(addons, row, card, "")
             if meta["id"] == selected:
@@ -715,8 +733,6 @@ class HomeView(Gtk.Box):
 
     def set_watchlist_status(self, message: str, retry: Callable[[], None] | None = None) -> None:
         row = self.watchlist_row
-        if row is None:
-            return
         if self.watchlist_retry is not None:
             row.items.remove(self.watchlist_retry)
             row.buttons.remove(self.watchlist_retry)
@@ -731,19 +747,26 @@ class HomeView(Gtk.Box):
         self.focus_ready()
 
     def render_watchlist_status(self) -> None:
-        if self.watchlist_row is not None:
-            if self.watchlist_status == "Syncing Trakt…" or (
-                    self.watchlist is None and not self.watchlist_status):
-                self.watchlist_row.loading(self.watchlist_status or "Loading Trakt Watchlist…")
-            else:
-                self.watchlist_row.message(self.watchlist_status or (
-                    "" if self.watchlist else "No Trakt watchlist titles."))
+        if self.watchlist_status == "Syncing Trakt…" or (
+                self.watchlist is None and not self.watchlist_status):
+            self.watchlist_row.loading(self.watchlist_status or "Loading watchlist…")
+        else:
+            self.watchlist_row.message(self.watchlist_status or (
+                "" if any(isinstance(button, PosterCard) for button in self.watchlist_row.buttons)
+                else "No watchlist titles."))
 
     def hydrate_poster(self, addons: list[Addon], row: Row, card: PosterCard,
                        subtitle: str) -> None:
         type_, item_id = card.meta["type"], card.meta["id"]
 
         def loaded(meta: Json) -> None:
+            if card not in row.buttons:
+                return
+            if not parental.visible({**card.meta, **meta}):
+                row.items.remove(card)
+                row.buttons.remove(card)
+                self.focus_ready()
+                return
             card.update(meta, subtitle, self.images, row.scroll)
             if card.has_focus() and card in row.buttons:
                 self.preview(card.meta, immediate=True)

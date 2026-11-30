@@ -509,6 +509,29 @@ class ProfileData:
             ON CONFLICT (profile_id, key) DO UPDATE SET value = excluded.value
         """, key, json.dumps(value))
 
+    def set_settings(self, values: dict[str, object], *, checked_key: str = "",
+                     expected: object = None) -> bool:
+        """Write a set of settings together, optionally after checking an account value."""
+        with self._connection(write=True) as conn:
+            if checked_key:
+                row = conn.execute(
+                    "SELECT value FROM settings WHERE profile_id = ? AND key = ?",
+                    (self.profile_id, checked_key),
+                ).fetchone()
+                if (json.loads(row[0]) if row else None) != expected:
+                    return False
+            conn.executemany("""
+                INSERT INTO settings (profile_id, key, value) VALUES (?, ?, ?)
+                ON CONFLICT (profile_id, key) DO UPDATE SET value = excluded.value
+            """, ((self.profile_id, key, json.dumps(value)) for key, value in values.items()))
+            return True
+
+    def clear_trakt(self, keys: tuple[str, ...]) -> None:
+        with self._connection(write=True) as conn:
+            conn.execute("DELETE FROM trakt_auth WHERE profile_id = ?", (self.profile_id,))
+            conn.executemany("DELETE FROM settings WHERE profile_id = ? AND key = ?",
+                             ((self.profile_id, key) for key in keys))
+
     def get_trakt_auth(self) -> TraktAuth | None:
         rows = self._query(
             "SELECT access_token, refresh_token, expires_at, username "

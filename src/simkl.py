@@ -15,9 +15,9 @@ API (AUTH V2, https://api.simkl.org):
 """
 from __future__ import annotations
 
-import logging
 import re
-from dataclasses import asdict, dataclass
+import secrets
+from dataclasses import asdict, dataclass, replace
 from time import monotonic, time
 from typing import Any
 
@@ -25,11 +25,12 @@ import requests
 
 from .app_info import VERSION
 from .db import ProfileData, Progress
-
-log = logging.getLogger(__name__)
+from . import sync_queue
 
 API = "https://api.simkl.com"
 SETTING = "simkl"  # {"client_id", "access_token", "refresh_token", "expires_at"}
+QUEUE = "simkl_history_queue"
+STATUS = "simkl_sync_status"
 CACHE = "simkl_snapshot"  # {"activities": str, "progress": [Progress dicts]}
 APP_NAME = "xcinemalab"
 SCOPE = "media:read media:write"
@@ -47,6 +48,7 @@ class Account:
     access_token: str = ""
     refresh_token: str = ""
     expires_at: float = 0
+    session_id: str = ""
 
     @classmethod
     def load(cls, stored: object) -> Account:
@@ -59,7 +61,7 @@ class Account:
         except (TypeError, ValueError):
             expires = 0
         return cls(client_id, str(data.get("access_token") or ""),
-                   str(data.get("refresh_token") or ""), expires)
+                   str(data.get("refresh_token") or ""), expires, str(data.get("session_id") or ""))
 
     def dump(self) -> dict[str, Any]:
         return asdict(self)
@@ -90,6 +92,7 @@ def valid_client_id(value: str) -> bool:
 class SimklClient:
     def __init__(self, session: requests.Session | None = None) -> None:
         self.session = session or requests.Session()
+        self.cooldown: dict[tuple[str, str], float] = {}
 
     def close(self) -> None:
         self.session.close()
@@ -145,7 +148,8 @@ class SimklClient:
             "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
             "device_code": device.device_code})
         if response.ok:
-            return self.account(client_id, response.json(), "")
+            return replace(self.account(client_id, response.json(), ""),
+                           session_id=secrets.token_hex(8))
         error = self.error(response)
         if error == "authorization_pending":
             return device.interval
@@ -176,16 +180,27 @@ class SimklClient:
         if not response.ok:
             raise SimklError("Simkl sign-in expired. Sign in again in Settings.")
         fresh = self.account(account.client_id, response.json(), account.refresh_token)
-        profile.set_setting(SETTING, fresh.dump())
+        fresh = replace(fresh, session_id=account.session_id)
+        stored = profile.get_setting(SETTING)
+        if Account.load(stored) != account or not profile.set_settings(
+                {SETTING: fresh.dump()}, checked_key=SETTING, expected=stored):
+            raise SimklError("The Simkl account changed. Try again.")
         return fresh
 
     # -- API ----------------------------------------------------------------- #
 
     def call(self, profile: ProfileData, method: str, path: str,
-             params: dict[str, str] | None = None, body: Any = None) -> Any:
+             params: dict[str, str] | None = None, body: Any = None, *,
+             scope: tuple[str, str] | None = None) -> Any:
         account = Account.load(profile.get_setting(SETTING))
         if not account.signed_in:
             raise SimklError("Sign in to Simkl first.")
+        if scope is not None and scope != account_scope(account):
+            raise SimklError("The Simkl account changed. Try again.")
+        key = account_scope(account)
+        if self.cooldown.get(key, 0) > monotonic():
+            raise SimklError("Simkl rate limit reached. Try again later.")
+        self.cooldown.pop(key, None)
         if account.expires_at <= time() + 60:
             account = self.refresh(profile, account)
         for attempt in range(2):
@@ -201,6 +216,15 @@ class SimklClient:
                 account = self.refresh(profile, account)
                 continue
             break
+        if response.status_code == 429:
+            try:
+                delay = int(response.headers.get("Retry-After", "60"))
+            except (AttributeError, ValueError):
+                delay = 60
+            self.cooldown[key] = monotonic() + min(3600, max(1, delay))
+            if len(self.cooldown) > 32:
+                del self.cooldown[next(iter(self.cooldown))]
+            raise SimklError("Simkl rate limit reached. Try again later.")
         if not 200 <= response.status_code < 300:
             raise SimklError(f"Simkl returned HTTP {response.status_code}.")
         try:
@@ -208,35 +232,113 @@ class SimklClient:
         except ValueError:
             raise SimklError("Simkl returned invalid data.") from None
 
-    def sync(self, profile: ProfileData) -> bool:
+    def sync(self, profile: ProfileData, *, resume: bool = False) -> bool:
         """Pull watched history when Simkl's activity stamp changed. True if anything did."""
-        if not Account.load(profile.get_setting(SETTING)).signed_in:
+        identity = Account.load(profile.get_setting(SETTING))
+        if not identity.signed_in:
             return False
-        activities = self.call(profile, "GET", "/sync/activities")
+        scope = account_scope(identity)
+        self.flush(profile, scope=scope)
+        activities = self.call(profile, "GET", "/sync/activities", scope=scope)
         stamp = str(activities.get("all") or "") if isinstance(activities, dict) else ""
         stored = profile.get_setting(CACHE)
         cache = stored if isinstance(stored, dict) else {}
-        if stamp and stamp == cache.get("activities"):
+        stamp_matches = stamp and stamp == cache.get("activities")
+        if stamp_matches and not resume:
             return False
-        items = self.call(profile, "GET", "/sync/all-items/all/all", {
-            "extended": "full", "episode_watched_at": "yes", "include_all_episodes": "yes"})
-        progress = watched_progress(items if isinstance(items, dict) else {})
-        snapshot = {"activities": stamp, "progress": [asdict(item) for item in progress]}
-        if snapshot == cache:
+        if not stamp_matches:
+            items = self.call(profile, "GET", "/sync/all-items/all/all", {
+                "extended": "full", "episode_watched_at": "yes", "include_all_episodes": "yes"},
+                scope=scope)
+            progress = watched_progress(items if isinstance(items, dict) else {})
+            cache = {**cache, "activities": stamp, "progress": [asdict(item) for item in progress],
+                     "watchlist": watchlist_metas(items)}
+        if resume:
+            try:
+                playback = self.call(profile, "GET", "/sync/playback", scope=scope)
+            except SimklError:
+                playback = None
+            if playback is not None:
+                cache = {**cache, "resume": [asdict(item) for item in parse_playback(
+                    playback, profile.list_progress())]}
+        if cache == stored:
             return False
-        profile.set_setting(CACHE, snapshot)
-        return True
+        current = profile.get_setting(SETTING)
+        account = Account.load(current)
+        if not account.signed_in or account.session_id != identity.session_id or (
+                account.client_id != identity.client_id):
+            return False
+        return profile.set_settings({CACHE: cache}, checked_key=SETTING, expected=current)
 
-    def push_watched(self, profile: ProfileData, item: Progress) -> bool:
+    def push_watched(self, profile: ProfileData, item: Progress, *, remove: bool = False,
+                     scope: tuple[str, str] | None = None) -> bool:
         """Add one finished movie or episode to Simkl history. False when not signed in."""
-        body = history_body(item)
+        body = history_body(replace(item, updated_at="") if remove else item)
         if body is None or not Account.load(profile.get_setting(SETTING)).signed_in:
             return False
-        answer = self.call(profile, "POST", "/sync/history", body=body)
+        resource = "/sync/history/remove" if remove else "/sync/history"
+        answer = self.call(profile, "POST", resource, body=body, scope=scope)
         missing = answer.get("not_found") if isinstance(answer, dict) else None
         if isinstance(missing, dict) and any(missing.get(key) for key in missing):
-            log.info("Simkl didn't recognise %s", item.meta_id)
+            raise SimklError("Simkl could not find this title.")
         return True
+
+
+    def queue_history(self, profile: ProfileData, item: Progress) -> tuple[int, int]:
+        stored = profile.get_setting(SETTING)
+        account = Account.load(stored)
+        if history_body(item) is None or not account.signed_in:
+            return 0, 0
+        current = profile.get_setting(QUEUE)
+        entries = sync_queue.add(current, "watched" if item.watched else "unwatched", item)
+        if not profile.set_settings({QUEUE: entries}, checked_key=SETTING, expected=stored):
+            return 0, 0
+        return self.flush(profile, scope=account_scope(account))
+
+    def flush(self, profile: ProfileData, *, scope: tuple[str, str]) -> tuple[int, int]:
+        def save(entries: list[dict[str, Any]]) -> bool:
+            stored = profile.get_setting(SETTING)
+            account = Account.load(stored)
+            return account.signed_in and account_scope(account) == scope and profile.set_settings(
+                {QUEUE: entries}, checked_key=SETTING, expected=stored)
+
+        return sync_queue.drain(profile, QUEUE,
+                                lambda item, remove: self.push_watched(
+                                    profile, item, remove=remove, scope=scope),
+                                SimklError, persist=save)
+
+    def scrobble(self, profile: ProfileData, event: str, item: Progress) -> None:
+        if not Account.load(profile.get_setting(SETTING)).signed_in or not item.duration_s:
+            return
+        body = history_body(replace(item, updated_at=""))
+        if body is None:
+            return
+        percent = min(100, max(0, round(item.position_s / item.duration_s * 100, 2)))
+        if event != "start" and percent < 1:
+            return
+        if event == "stop" and percent >= 80:
+            event = "pause"  # Match the app's watched threshold; pause only saves position.
+        if "movies" in body:
+            media = {"movie": body["movies"][0]}
+        else:
+            show = body["shows"][0]
+            season = show["seasons"][0]
+            media = {"show": {"ids": show["ids"]},
+                     "episode": {"season": season["number"],
+                                 "number": season["episodes"][0]["number"]}}
+        self.call(profile, "POST", f"/scrobble/{event}", body={**media, "progress": percent})
+
+def account_scope(account: Account) -> tuple[str, str]:
+    return account.client_id, account.session_id
+
+
+def save_account(profile: ProfileData, account: Account) -> None:
+    current = Account.load(profile.get_setting(SETTING))
+    values: dict[str, object] = {SETTING: account.dump()}
+    if (current.client_id, current.signed_in, current.session_id) != (
+            account.client_id, account.signed_in, account.session_id):
+        values.update({CACHE: {}, QUEUE: [], STATUS: {}})
+    profile.set_settings(values)
 
 
 def history_body(item: Progress) -> dict[str, Any] | None:
@@ -296,11 +398,57 @@ def watched_progress(items: dict[str, Any]) -> list[Progress]:
     return result
 
 
+def watchlist_metas(items: object) -> list[dict[str, Any]]:
+    if not isinstance(items, dict):
+        return []
+    output = {}
+    for group, field, type_ in (("movies", "movie", "movie"), ("shows", "show", "series"),
+                                ("anime", "show", "series")):
+        for row in items.get(group) or []:
+            if not isinstance(row, dict) or row.get("status") != "plantowatch":
+                continue
+            item = row.get(field)
+            if not isinstance(item, dict) or not isinstance(item.get("ids"), dict):
+                continue
+            item_id = item["ids"].get("imdb", "")
+            if isinstance(item_id, str) and IMDB.fullmatch(item_id):
+                output.setdefault((type_, item_id), {"id": item_id, "type": type_,
+                                                     "name": item.get("title") or item_id})
+    return list(output.values())
+
+
+def parse_playback(data: object, local: list[Progress]) -> list[Progress]:
+    from .trakt import playback_progress, progress_key
+
+    if isinstance(data, dict):
+        rows = [row for group in ("movies", "shows", "episodes", "anime")
+                for row in (data.get(group) or []) if isinstance(row, dict)]
+    elif isinstance(data, list):
+        rows = [row for row in data if isinstance(row, dict)]
+    else:
+        return []
+    cleaned = []
+    for row in rows:
+        if "paused_at" not in row and isinstance(row.get("updated_at"), str):
+            row = {**row, "paused_at": row["updated_at"]}
+        cleaned.append(row)
+    return playback_progress(cleaned, {progress_key(item): item.duration_s for item in local})
+
+
+def cached_watchlist(profile: ProfileData) -> list[dict[str, Any]]:
+    if not Account.load(profile.get_setting(SETTING)).signed_in:
+        return []
+    cached = profile.get_setting(CACHE)
+    rows = cached.get("watchlist") if isinstance(cached, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
 def cached_progress(profile: ProfileData) -> list[Progress]:
     if not Account.load(profile.get_setting(SETTING)).signed_in:
         return []
     stored = profile.get_setting(CACHE)
-    rows = stored.get("progress") if isinstance(stored, dict) else None
+    rows = [*(stored.get("progress") or []), *(stored.get("resume") or [])] \
+        if isinstance(stored, dict) else []
     result = []
     for row in rows or []:
         try:

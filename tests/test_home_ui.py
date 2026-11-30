@@ -166,7 +166,7 @@ def test_trakt_list_row_retries_filters_and_ignores_stale_pages(monkeypatch):
                          lambda job, done, fail: jobs.append((job, done, fail)),
                          Mock(), Mock(), trakt_client=client)
     _, populate, _ = jobs.pop(0)
-    populate(([], [], [], RowLayout().toggled(key)))
+    populate(([], [], [], RowLayout().toggled(key), False))
     job, done, _ = jobs.pop(0)
     done(job())
     row = view.custom_rows[0]

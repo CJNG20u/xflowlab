@@ -135,6 +135,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.local_config = local_source.Config()
         self.local: local_source.LocalSource | None = None
         self.simkl = SimklClient()
+        self.simkl_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="simkl")
+        self.simkl_syncing: set[ProfileData] = set()
         self.simkl_timer = 0
         try:
             secret, device = local_source.identity(self.database.path.with_name("local-addon.json"))
@@ -1210,8 +1212,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                                     lambda event, item: (self.trakt.event(profile, event,
                                                                           item),
                                                          report(event, item),
-                                                         event == "stop" and item.watched
-                                                         and self.simkl_mark(profile, item)),
+                                                         self.simkl_event(profile, event, item)),
                                     heading=heading, subheading=subheading,
                                     episodes=episodes if request.type == "series" else None,
                                     play_episode=play_episode, switch_stream=self.stop_playback,
@@ -2068,7 +2069,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.trakt.close()
         if self.simkl_timer:
             GLib.source_remove(self.simkl_timer)
-        self.browse_worker.submit(self.simkl.close)
+        self.simkl_worker.submit(self.simkl.close)
+        self.simkl_worker.shutdown(wait=False)
         self.worker.shutdown(wait=False)
         if self.addon_job is not None:
             self.addon_job.cancel()

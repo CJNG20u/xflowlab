@@ -355,8 +355,10 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   records the last success or error for Settings → Tracking (Sync now, Waiting to send).
 - Simkl (`src/simkl.py`, setting `simkl`, cache `simkl_snapshot`): each user registers a free
   Simkl app (type TV/devices, no secret) and enters its client ID; nothing is built in.
-  `trakt.cached_snapshot` merges Simkl watched history into remote progress. Pull only after
-  `/sync/activities` changes (every 30 min); finished items go to `/sync/history`.
+  `trakt.cached_snapshot` merges the combined Watchlist and timestamped Simkl progress.
+  Read history when activity changes; pull resume sessions independently. Writes are serialized
+  per service and manual watched changes use the timestamped, bounded `sync_queue`.
+  Sign-out clears account-scoped caches and pending sends. A pull never creates a history write.
 - Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`. Cache the latest Trakt snapshot
   separately from local progress so sign-out can remove the synced data from the UI.
 

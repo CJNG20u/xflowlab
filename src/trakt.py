@@ -16,6 +16,7 @@ import requests
 from .app_info import VERSION
 from .db import ProfileData, Progress, TraktAuth
 from .home_rows import TRAKT_LIST_PREFIX
+from . import sync_queue
 
 try:
     from .build_config import TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET
@@ -101,15 +102,18 @@ def merge_progress(local: list[Progress], remote: list[Progress]) -> list[Progre
 
 
 def cached_snapshot(profile: ProfileData) -> tuple[list[Progress], list[dict[str, Any]]]:
-    """Remote progress (Trakt, plus Simkl history when signed in) and the Trakt watchlist."""
-    from .simkl import cached_progress as simkl_progress
+    """Remote progress plus deduplicated plan-to-watch titles from signed-in providers."""
+    from .simkl import cached_progress as simkl_progress, cached_watchlist
 
-    simkl = simkl_progress(profile)
+    simkl, simkl_watchlist = simkl_progress(profile), cached_watchlist(profile)
     snapshot = profile.get_setting(CACHE, {})
     if not isinstance(snapshot, dict) or not profile.get_trakt_auth():
-        return simkl, []
+        return merge_progress([], simkl), simkl_watchlist
     trakt = [Progress(**item) for item in snapshot.get("progress", [])]
-    return (merge_progress(trakt, simkl) if simkl else trakt), snapshot.get("watchlist", [])
+    watches = {}
+    for item in [*snapshot.get("watchlist", []), *simkl_watchlist]:
+        watches.setdefault((item.get("type"), item.get("id")), item)
+    return merge_progress(trakt, simkl), list(watches.values())
 
 
 def list_progress(profile: ProfileData) -> list[Progress]:
@@ -319,10 +323,15 @@ class TraktClient:
         Cached per profile for six hours; blocking, call on a worker."""
         path, type_, private = DISCOVER_ROWS[key]
         now = time() if now is None else now
+        auth = profile.get_trakt_auth() if private else None
+        if private and auth is None:
+            return []
         stored = profile.get_setting(DISCOVER_CACHE)
         cache = stored if isinstance(stored, dict) else {}
         entry = cache.get(key)
+        owner = auth.username if auth is not None else ""
         if isinstance(entry, dict) and isinstance(entry.get("items"), list) \
+                and entry.get("owner", "") == owner \
                 and 0 <= now - float(entry.get("at") or 0) < DISCOVER_TTL:
             return entry["items"]
         params: dict[str, str] = {"limit": "30"}
@@ -331,8 +340,6 @@ class TraktClient:
             path = path.format(start=datetime.fromordinal(start).date().isoformat())
             params = {"extended": "full"}
         if private:
-            if profile.get_trakt_auth() is None:
-                return []
             response = self.authenticated(profile, "GET", path, params=params)
         else:
             response = self.request("GET", path, params=params)
@@ -342,7 +349,13 @@ class TraktClient:
             rows = sorted((row for row in rows if isinstance(row, dict)),
                           key=lambda row: -votes(row.get("movie")))[:30]
         items = discover_metas(rows, type_)
-        profile.set_setting(DISCOVER_CACHE, {**cache, key: {"at": now, "items": items}})
+        if private:
+            current = profile.get_trakt_auth()
+            if current is None or current.username != owner:
+                return []
+        profile.set_setting(DISCOVER_CACHE, {**cache, key: {
+            "at": now, "items": items, "owner": owner,
+        }})
         return items
 
     def public(self, path: str, **params: str) -> Any:
@@ -396,7 +409,6 @@ class TraktClient:
     def sync(self, profile: ProfileData) -> bool:
         if not self.configured or profile.get_trakt_auth() is None:
             return False
-        self.flush(profile)
         playback = self.pages(profile, "/sync/playback", extended="full")
         movies = self.pages(profile, "/sync/watched/movies")
         shows = self.pages(profile, "/sync/watched/shows")
@@ -404,10 +416,11 @@ class TraktClient:
         durations = {progress_key(item): item.duration_s for item in profile.list_progress()}
         progress = merge_progress(watched_progress(movies, shows), playback_progress(playback, durations))
         snapshot = {"progress": [asdict(item) for item in progress], "watchlist": watchlist_metas(watchlist)}
-        if snapshot == profile.get_setting(CACHE):
-            return False
-        profile.set_setting(CACHE, snapshot)
-        return True
+        changed = snapshot != profile.get_setting(CACHE)
+        if changed:
+            profile.set_setting(CACHE, snapshot)
+        sent, _ = self.flush(profile)
+        return changed or bool(sent)
 
     def scrobble(self, profile: ProfileData, event: str, item: Progress) -> None:
         identity = media_identity(item)
@@ -445,23 +458,45 @@ class TraktClient:
         if any(result.get("not_found", {}).values()):
             raise TraktError("Trakt could not find this title.")
 
+    def queue_history(self, profile: ProfileData, item: Progress, *, remove: bool = False
+                      ) -> tuple[int, int]:
+        if not media_identity(item) or not self.configured or profile.get_trakt_auth() is None:
+            return 0, 0
+        queue = profile.get_setting(sync_queue.QUEUE_SETTING)
+        snapshot = profile.get_setting(CACHE)
+        cached = snapshot.get("progress") if isinstance(snapshot, dict) else []
+        identity = progress_key(item)
+        pending = any(progress_key(sync_queue.progress(entry)) == identity
+                      for entry in sync_queue.load(queue))
+        known = next((row for row in cached or [] if isinstance(row, dict) and (
+            row.get("type"), row.get("meta_id"), row.get("video_id")) == identity), None)
+        if not remove and not pending and known is not None and known.get("watched") is True:
+            return 0, len(sync_queue.load(queue))
+        profile.set_setting(sync_queue.QUEUE_SETTING,
+                            sync_queue.add(queue, "unwatched" if remove else "watched", item))
+        return self.flush(profile)
+
     def flush(self, profile: ProfileData) -> tuple[int, int]:
         """Send queued history changes. Returns (sent, still waiting)."""
-        from . import sync_queue
+        def send(item: Progress, remove: bool) -> None:
+            stored = profile.get_setting(CACHE)
+            snapshot = dict(stored) if isinstance(stored, dict) else {}
+            key = progress_key(item)
+            for row in snapshot.get("progress", []):
+                if not isinstance(row, dict) or (
+                        row.get("type"), row.get("meta_id"), row.get("video_id")) != key:
+                    continue
+                if (not remove and row.get("watched") is True) or (
+                        timestamp(row.get("updated_at")) > timestamp(item.updated_at)):
+                    return
+            self.push_watched(profile, item, remove=remove)
+            rows = [row for row in snapshot.get("progress", []) if isinstance(row, dict) and
+                    (row.get("type"), row.get("meta_id"), row.get("video_id")) != key]
+            rows.append({**asdict(item), "watched": not remove})
+            profile.set_setting(CACHE, {**snapshot, "progress": rows,
+                                        "watchlist": snapshot.get("watchlist", [])})
 
-        entries = sync_queue.load(profile.get_setting(sync_queue.QUEUE_SETTING))
-        sent = 0
-        for entry in list(entries):
-            try:
-                self.push_watched(profile, sync_queue.progress(entry),
-                                  remove=entry["kind"] == "unwatched")
-            except TraktError:
-                entries = sync_queue.failed(entries, entry)
-                continue
-            entries = [current for current in entries if current is not entry]
-            sent += 1
-        profile.set_setting(sync_queue.QUEUE_SETTING, entries)
-        return sent, len(entries)
+        return sync_queue.drain(profile, sync_queue.QUEUE_SETTING, send, TraktError)
 
 
 def media_identity(item: Progress) -> tuple[str, dict[str, Any]] | None:
@@ -481,17 +516,33 @@ def playback_progress(rows: list[dict[str, Any]],
                       durations: dict[tuple[str, str, str], float]) -> list[Progress]:
     result = []
     for row in rows:
+        if not isinstance(row, dict):
+            continue
         episode = row.get("episode")
-        media = episode or row.get("movie") or {}
-        item_id = imdb(row.get("show", {}) if episode else media)
+        episode = episode if isinstance(episode, dict) and episode else None
+        media = episode or row.get("movie")
+        identity = row.get("show") if episode else media
         updated = row.get("paused_at")
+        if not isinstance(identity, dict) or not isinstance(media, dict) or not isinstance(updated, str):
+            continue
+        item_id = imdb(identity)
         if not item_id or not isfinite(timestamp(updated)):
             continue
         type_ = "series" if episode else "movie"
-        video_id = f"{item_id}:{episode['season']}:{episode['number']}" if episode else ""
-        percent = row.get("progress") or 0
-        duration = (media.get("runtime") or 0) * 60 or durations.get((type_, item_id, video_id), 0)
-        if duration > 0 and 0 < percent <= 100:
+        if episode:
+            season, number = episode.get("season"), episode.get("number")
+            if type(season) is not int or type(number) is not int:
+                continue
+            video_id = f"{item_id}:{season}:{number}"
+        else:
+            video_id = ""
+        try:
+            percent = float(row.get("progress") or 0)
+            duration = float(media.get("runtime") or 0) * 60 or durations.get(
+                (type_, item_id, video_id), 0)
+        except (ValueError, TypeError):
+            continue
+        if isfinite(duration) and duration > 0 and 0 < percent <= 100:
             result.append(Progress(type_, item_id, video_id, duration * percent / 100,
                                    duration, False, updated))
     return result
