@@ -176,6 +176,10 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   Optional MDBList ratings (`src/mdblist.py`, `mdblist` profile setting) load off-thread
   for the focused Home hero title and on Details. The surfaces have independent toggles.
   Persist only the scores and timestamps in the bounded profile cache. Mask the key.
+  For artwork, use `metadata.merge_providers` in Home's focused title and Details.
+  Fanart.tv uses a project key and IMDb IDs, with localized artwork and a bounded profile cache.
+  TMDB respects the same language choice. Addon art is available while optional providers load.
+  Apply phone artwork settings only after TV confirmation and mask submitted keys.
 - Local media and Jellyfin (`local_media` setting: folders + Jellyfin token, never a password)
   are served by `local_source.LocalSource` as an ordinary addon; `window.sync_local_addon`
   installs it in the profile and refreshes its link/manifest. Don't special-case local items

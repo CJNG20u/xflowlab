@@ -30,6 +30,7 @@ from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
 from . import layout  # noqa: E402
 from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
+from .fanart import FanartClient  # noqa: E402
 from .mdblist import (  # noqa: E402
     MDBListClient, RatingsError, RatingsPrefs, SETTING as RATINGS_SETTING, rating_line,
 )
@@ -70,7 +71,7 @@ from . import parental  # noqa: E402
 from .phone_setup import PhoneSetup  # noqa: E402
 from . import local_source  # noqa: E402
 from .metadata import (  # noqa: E402
-    SETTING as METADATA_SETTING, MetadataError, MetadataPrefs, TmdbClient, merge,
+    ART_FIELDS, SETTING as METADATA_SETTING, MetadataError, MetadataPrefs, TmdbClient, merge_providers,
 )
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
@@ -123,6 +124,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
         self.subtitle_cache = SubtitleCache(self.images.directory.parent / "subtitles")
         self.mdblist = MDBListClient()
         self.mdblist_prefs = RatingsPrefs()
+        self.fanart = FanartClient()
         self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
         # Local files and Jellyfin are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
@@ -456,6 +458,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             self.search.cancel()
         self.active_profile = self.database.for_profile(profile.id)
         self.mdblist_prefs = RatingsPrefs()
+        self.metadata_prefs = MetadataPrefs()
         self.load_appearance(self.active_profile)
         self.stream_chip = "All"
         active = self.active_profile
@@ -467,6 +470,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                 self.home.hero.refresh_ratings()
             self.ambient_prefs = AmbientPrefs.load(ambient)
             self.metadata_prefs = MetadataPrefs.load(metadata)
+            if self.home is not None and self.home.profile is active:
+                self.home.hero.refresh_artwork()
             self.stream_chip = name if isinstance(name, str) and name else "All"
             self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
 
@@ -571,7 +576,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                 return GLib.SOURCE_REMOVE
             try:
                 result = future.result()
-            except (AddonError, RatingsError, TraktError) as error:
+            except (AddonError, MetadataError, RatingsError, TraktError) as error:
                 failed(str(error))
             except Exception:
                 log.exception("Browsing operation failed")
@@ -599,13 +604,25 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                 self.load_ratings(profile, prefs, meta, lambda: self.home is view,
                                   done, lambda _: None)
 
+        def fetch_artwork(meta: Json, done: Callable[[Json], None]) -> None:
+            prefs = self.metadata_prefs
+            if self.active_profile is not profile or not (prefs.fanart_key or prefs.tmdb_key):
+                return
+            if prefs.preferred_artwork == "Addon first" and all(meta.get(field) for field in ART_FIELDS):
+                return
+            if not re.fullmatch(r"tt[0-9]+", str(meta.get("id", ""))):
+                return
+            self.submit_browse(profile, lambda: self.home is view and prefs == self.metadata_prefs,
+                               lambda: self.enrich_metadata(profile, prefs, meta), done,
+                               lambda _: None)
+
         view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
                         lambda: self.content_ready("Home"),
                         trakt_configured=self.trakt.client.configured,
                         show_art=self.set_stage_art, see_all=self.see_all,
                         discover=lambda key: self.trakt.client.discover(profile, key),
                         trakt_client=self.trakt.client if self.trakt.client.configured else None,
-                        fetch_ratings=fetch_ratings)
+                        fetch_ratings=fetch_ratings, fetch_artwork=fetch_artwork)
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)
@@ -1405,33 +1422,61 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                           view.show_ratings, lambda error: view.show_ratings(
                               error, lambda: self.load_details_ratings(view, profile)))
 
-    def enrich_details(self, view: DetailsView) -> None:
-        """Add TMDB extras (rating, certification, directors, logo…) when a key is set."""
-        prefs = self.metadata_prefs
-        if not prefs.tmdb_key:
-            return
-        meta = dict(view.meta)
+    def enrich_metadata(self, profile: ProfileData, prefs: MetadataPrefs, meta: Json) -> Json:
+        type_, imdb = str(meta.get("type", "")), str(meta.get("id", ""))
+        tmdb, fanart = {}, {}
+        if prefs.tmdb_key:
+            try:
+                tmdb = self.tmdb.enrich(prefs.tmdb_key, type_, imdb, prefs.artwork_language)
+            except MetadataError as error:
+                log.info("TMDB: %s", error)
+        if prefs.fanart_key:
+            try:
+                fanart = self.fanart.artwork(profile, prefs.fanart_key, type_, imdb,
+                                             prefs.artwork_language)
+            except MetadataError as error:
+                log.info("Fanart.tv: %s", error)
+        return merge_providers(meta, tmdb, fanart, prefs.preferred_artwork)
 
-        def done(future: Future) -> bool:
-            if self.details is not view or self.closed:
-                return GLib.SOURCE_REMOVE
-            error = future.exception()
-            if error is not None:
-                if isinstance(error, MetadataError):
-                    log.info("TMDB: %s", error)
-                return GLib.SOURCE_REMOVE
-            extra = future.result()
-            if extra:
-                view.meta = merge(view.meta, extra, prefs.artwork)
+    def enrich_details(self, view: DetailsView, original: Json | None = None) -> None:
+        prefs, profile = self.metadata_prefs, self.active_profile
+        if profile is None or not (prefs.tmdb_key or prefs.fanart_key):
+            return
+        original = dict(view.meta) if original is None else original
+        type_, imdb = str(original.get("type", "")), str(original.get("id", ""))
+        if not re.fullmatch(r"tt[0-9]+", imdb):
+            return
+        jobs: dict[str, Callable[[], Json]] = {}
+        if prefs.tmdb_key:
+            jobs["tmdb"] = lambda: self.tmdb.enrich(
+                prefs.tmdb_key, type_, imdb, prefs.artwork_language)
+        if prefs.fanart_key:
+            jobs["fanart"] = lambda: self.fanart.artwork(
+                profile, prefs.fanart_key, type_, imdb, prefs.artwork_language)
+        results: dict[str, Json] = {}
+        errors: dict[str, str] = {}
+        view.show_artwork_status("Loading extra metadata and artwork…")
+
+        def ready(source: str, result: Json, error: str = "") -> None:
+            results[source] = result
+            if error:
+                errors[source] = error
+            enriched = merge_providers(original, results.get("tmdb", {}), results.get("fanart", {}),
+                                       prefs.preferred_artwork)
+            if enriched != view.meta:
+                view.meta = enriched
                 view.render_hero()
-                if not parental.visible(view.meta):  # a rating TMDB knows can still block
+                if not parental.visible(view.meta):
                     view.play_button.set_sensitive(False)
                     view.message("This title is above this profile's age limit.")
-            return GLib.SOURCE_REMOVE
+            if len(results) == len(jobs):
+                retry = (lambda: self.enrich_details(view, original)) if errors else None
+                view.show_artwork_status(" ".join(errors.values()), retry)
 
-        self.browse_worker.submit(self.tmdb.enrich, prefs.tmdb_key, meta.get("type", ""),
-                                  str(meta.get("id", ""))).add_done_callback(
-            lambda future: GLib.idle_add(done, future))
+        for source, job in jobs.items():
+            self.submit_browse(profile, lambda: self.details is view and self.metadata_prefs == prefs,
+                               job, lambda data, source=source: ready(source, data),
+                               lambda error, source=source: ready(source, {}, error))
 
     def open_profiles(self) -> None:
         self.refresh_profiles(self.profiles)
@@ -1987,7 +2032,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             self.addon_job.cancel()
         self.images.close()
         self.skip_provider.close()
-        self.tmdb.close()
         if self.phone is not None:
             self.phone.stop()
         if self.local is not None:
@@ -1999,6 +2043,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
             self.browse_worker.shutdown(wait=True)
             self.addon_client.close()
             self.mdblist.close()
+            self.fanart.close()
+            self.tmdb.close()
             self.images.finish_close()
 
         self.addon_worker.submit(close_clients)

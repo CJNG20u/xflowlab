@@ -31,7 +31,11 @@ log = logging.getLogger(__name__)
 API = "https://api.themoviedb.org/3"
 IMAGES = "https://image.tmdb.org/t/p/"
 SETTING = "metadata"  # {"tmdb_key": str, "artwork": "Addon first" | "TMDB first"}
-ARTWORK = ("Addon first", "TMDB first")
+ARTWORK = ("Addon first", "TMDB first", "Fanart.tv first")
+ARTWORK_LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German",
+                     "it": "Italian", "pt": "Portuguese", "ja": "Japanese", "ko": "Korean",
+                     "00": "Language neutral"}
+ART_FIELDS = ("background", "logo", "poster")
 CACHE_TTL = 7 * 24 * 3600
 
 
@@ -43,6 +47,8 @@ class MetadataError(Exception):
 class MetadataPrefs:
     tmdb_key: str = ""
     artwork: str = "Addon first"
+    fanart_key: str = ""
+    artwork_language: str = "en"
 
     @classmethod
     def load(cls, stored: object) -> MetadataPrefs:
@@ -50,10 +56,26 @@ class MetadataPrefs:
         key = data.get("tmdb_key")
         key = key.strip() if isinstance(key, str) and re.fullmatch(r"[\w.\-]{16,512}",
                                                                     key.strip()) else ""
-        return cls(key, data.get("artwork") if data.get("artwork") in ARTWORK else "Addon first")
+        priority, language = data.get("artwork"), data.get("artwork_language")
+        fanart_key = data.get("fanart_key")
+        fanart_key = fanart_key.strip() if isinstance(fanart_key, str) and re.fullmatch(
+            r"[A-Za-z0-9_-]{16,128}", fanart_key.strip()) else ""
+        return cls(key, priority if priority in ARTWORK else "Addon first", fanart_key,
+                   language if isinstance(language, str) and language in ARTWORK_LANGUAGES else "en")
 
     def dump(self) -> dict[str, object]:
         return asdict(self)
+
+    @property
+    def preferred_artwork(self) -> str:
+        if ((self.artwork == "TMDB first" and not self.tmdb_key)
+                or (self.artwork == "Fanart.tv first" and not self.fanart_key)):
+            return "Addon first"
+        return self.artwork
+
+    @property
+    def fanart_masked(self) -> str:
+        return f"•••• {self.fanart_key[-4:]}" if self.fanart_key else "Not set"
 
     @property
     def masked(self) -> str:
@@ -68,13 +90,13 @@ def _image(path: object, size: str) -> str:
     return f"{IMAGES}{size}{path}" if isinstance(path, str) and path.startswith("/") else ""
 
 
-def _logo(images: dict[str, Any]) -> str:
-    logos = [logo for logo in images.get("logos") or [] if isinstance(logo, dict)]
-    english = [logo for logo in logos if logo.get("iso_639_1") in ("en", None)]
-    for logo in english or logos:
-        url = _image(logo.get("file_path"), "w500")
-        if url:
-            return url
+def _localized_image(images: dict[str, Any], field: str, language: str, size: str) -> str:
+    codes = (None, "en") if language == "00" else (language, None, "en")
+    candidates = [image for image in images.get(field) or [] if isinstance(image, dict)]
+    for code in dict.fromkeys(codes):
+        for image in candidates:
+            if image.get("iso_639_1") == code and (url := _image(image.get("file_path"), size)):
+                return url
     return ""
 
 
@@ -100,7 +122,7 @@ def _trailer(data: dict[str, Any]) -> str:
     return videos[0]["key"] if videos else ""
 
 
-def extract(data: dict[str, Any], kind: str) -> dict[str, Any]:
+def extract(data: dict[str, Any], kind: str, language: str = "en") -> dict[str, Any]:
     """Stremio-style fields from a TMDB details answer."""
     credits = data.get("credits") or data.get("aggregate_credits") or {}
     cast = [person.get("name") for person in (credits.get("cast") or [])[:12]
@@ -113,10 +135,13 @@ def extract(data: dict[str, Any], kind: str) -> dict[str, Any]:
     rating = data.get("vote_average")
     collection = data.get("belongs_to_collection") or {}
     runtime = data.get("runtime") or next(iter(data.get("episode_run_time") or []), None)
+    images = data.get("images") or {}
     fields = {
-        "background": _image(data.get("backdrop_path"), "original"),
-        "poster": _image(data.get("poster_path"), "w500"),
-        "logo": _logo(data.get("images") or {}),
+        "background": _localized_image(images, "backdrops", language, "original")
+        or _image(data.get("backdrop_path"), "original"),
+        "poster": _localized_image(images, "posters", language, "w500")
+        or _image(data.get("poster_path"), "w500"),
+        "logo": _localized_image(images, "logos", language, "w500"),
         "description": data.get("overview") or "",
         "genres": [genre.get("name") for genre in data.get("genres") or []
                    if isinstance(genre, dict) and genre.get("name")],
@@ -140,6 +165,20 @@ def merge(meta: dict[str, Any], extra: dict[str, Any], artwork: str) -> dict[str
         replace_art = artwork == "TMDB first" and key in ("background", "logo", "poster")
         if replace_art or not merged.get(key):
             merged[key] = value
+    return merged
+
+
+def merge_providers(meta: dict[str, Any], tmdb: dict[str, Any], fanart: dict[str, str],
+                    priority: str) -> dict[str, Any]:
+    merged = merge(meta, tmdb, "Addon first")
+    sources = {"Addon first": (meta, tmdb, fanart),
+               "TMDB first": (tmdb, fanart, meta),
+               "Fanart.tv first": (fanart, tmdb, meta)}
+    for field in ART_FIELDS:
+        for source in sources.get(priority, sources["Addon first"]):
+            if value := source.get(field):
+                merged[field] = value
+                break
     return merged
 
 
@@ -176,11 +215,12 @@ class TmdbClient:
     def _cache(self, imdb: str) -> Path:
         return self.cache_dir / (hashlib.sha256(imdb.encode()).hexdigest()[:32] + ".json")
 
-    def enrich(self, key: str, type_: str, imdb: str) -> dict[str, Any]:
+    def enrich(self, key: str, type_: str, imdb: str,
+               language: str = "en") -> dict[str, Any]:
         """Extra fields for an IMDb id (``tt…``), or {} when TMDB doesn't know it."""
         if not key or not re.fullmatch(r"tt\d+", imdb):
             return {}
-        path = self._cache(imdb)
+        path = self._cache(imdb if language == "en" else f"{language}:{type_}:{imdb}")
         try:
             cached = json.loads(path.read_text())
             if cached.get("at", 0) + CACHE_TTL > self.clock():
@@ -195,9 +235,10 @@ class TmdbClient:
             tmdb_id = results[0].get("id")
             append = ("images,videos,credits,release_dates" if kind == "movie"
                       else "images,videos,aggregate_credits,content_ratings")
+            languages = "null,en" if language == "00" else f"{language},null,en"
             details = self._get(key, f"/{kind}/{tmdb_id}", {
-                "append_to_response": append, "include_image_language": "en,null"})
-            extra = extract(details, kind)
+                "append_to_response": append, "include_image_language": languages})
+            extra = extract(details, kind, language)
         try:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"at": self.clock(), "extra": extra}))

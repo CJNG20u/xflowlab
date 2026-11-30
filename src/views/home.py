@@ -88,7 +88,8 @@ class HomeView(Gtk.Box):
                  see_all: Callable[[Addon, Json], None] | None = None,
                  discover: Callable[[str], list[Json]] | None = None,
                  trakt_client: TraktClient | None = None,
-                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None
+                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None,
+                 fetch_artwork: Callable[[Json, Callable[[Json], None]], None] | None = None
                  ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.see_all = see_all
@@ -106,7 +107,8 @@ class HomeView(Gtk.Box):
         # The hero region is a fixed-height box (upper half of the screen) holding the text;
         # the rows scroll underneath it. The artwork itself is drawn by the window stage.
         self.hero_region = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=False)
-        self.hero = Hero(images, show_art, fetch_ratings=fetch_ratings)
+        self.hero = Hero(images, show_art, fetch_ratings=fetch_ratings,
+                         fetch_artwork=fetch_artwork)
         self.hero_region.append(self.hero)
         self.append(self.hero_region)
         size = layout.current
@@ -668,6 +670,8 @@ class HomeView(Gtk.Box):
 
         def loaded(meta: Json) -> None:
             card.update(meta, subtitle, self.images, row.scroll)
+            if card.has_focus() and card in row.buttons:
+                self.preview(card.meta, immediate=True)
 
         row.scroll.when_visible(card, lambda: self.submit(
             lambda: find_meta(self.client, addons, type_, item_id), loaded, lambda _: None))

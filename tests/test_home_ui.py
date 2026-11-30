@@ -209,3 +209,27 @@ def test_hero_drops_late_mdblist_ratings():
     assert hero.extra_ratings.get_visible()
     assert hero.extra_ratings.get_label() == "Letterboxd 4.1/5"
     assert hero.rating.get_label() == "8.5"
+
+
+def test_hero_drops_late_provider_artwork():
+    from unittest.mock import Mock
+
+    gtk_module("window")
+    from gi.repository import Gdk
+
+    from src.views.hero import Hero
+
+    if Gdk.Display.get_default() is None:
+        pytest.skip("GTK integration requires a display")
+
+    replies = {}
+    backdrops = []
+    hero = Hero(Mock(), backdrops.append,
+                fetch_artwork=lambda meta, done: replies.update({meta["id"]: done}))
+    hero.show({"id": "tt1", "type": "movie", "poster": "https://addon/one.jpg"})
+    hero.show({"id": "tt2", "type": "movie", "background": "https://addon/two.jpg"})
+    replies["tt1"]({"background": "https://fanart/old.jpg"})
+    assert backdrops == ["https://addon/one.jpg", "https://addon/two.jpg"]
+    replies["tt2"]({"background": "https://fanart/two.jpg", "logo": "https://fanart/two.png"})
+    assert backdrops[-1] == "https://fanart/two.jpg"
+    assert hero.logo_url == "https://fanart/two.png"

@@ -38,6 +38,7 @@ from ..views.tv import (  # noqa: E402
     action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
 )
 from ..library_logic import RECENT, UP_NEXT, UPCOMING  # noqa: E402
+from ..fanart import valid_key as valid_fanart_key  # noqa: E402
 from ..trakt import DISCOVER_NAMES, TraktError  # noqa: E402
 from ..mdblist import (  # noqa: E402
     SETTING as RATINGS_SETTING, RatingsPrefs, valid_key as valid_ratings_key,
@@ -55,7 +56,7 @@ from .. import parental  # noqa: E402
 from ..phone_setup import Changes, PhoneSetup  # noqa: E402
 from .. import local_source  # noqa: E402
 from ..metadata import (  # noqa: E402
-    ARTWORK, SETTING as METADATA_SETTING, MetadataPrefs, valid_key,
+    ARTWORK_LANGUAGES, SETTING as METADATA_SETTING, MetadataPrefs, valid_key,
 )
 from ..skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SETTING as SKIP_SETTING,
@@ -349,6 +350,11 @@ class SettingsController:
             ambient = values.get("ambient")
             if isinstance(ambient, AmbientPrefs):
                 self.ambient_prefs = ambient
+            prefs = values.get("metadata")
+            if isinstance(prefs, MetadataPrefs) and self.metadata_prefs != prefs:
+                self.metadata_prefs = prefs
+                if self.home is not None and self.home.profile is profile:
+                    self.home.hero.refresh_artwork()
             timeout = values.get("addon_timeout")
             self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
             self.render_settings()
@@ -968,7 +974,6 @@ class SettingsController:
         prefs = stored if isinstance(stored, MetadataPrefs) else MetadataPrefs()
 
         def store(updated: MetadataPrefs) -> None:
-            self.metadata_prefs = updated
             self.save_setting(METADATA_SETTING, updated.dump())
 
         def edit(button: Gtk.Button) -> None:
@@ -980,7 +985,7 @@ class SettingsController:
                 store(replace(prefs, tmdb_key=text.strip()))
 
             body, focus = name_editor("", save, placeholder="TMDB API key", comma=False,
-                                      symbols="-._", max_length=512)
+                                      symbols="-._", max_length=512, masked=True)
             self.show_popover(button, body, focus, title="TMDB key",
                               message="Free from themoviedb.org → Settings → API. Long keys are "
                                       "easier with Set up from phone.")
@@ -989,13 +994,43 @@ class SettingsController:
                            "studios from The Movie Database", prefs.masked,
                            icon="dialog-password-symbolic", action=edit)]
         if prefs.tmdb_key:
-            rows += [
-                SettingRow("Remove TMDB key", "", action=lambda _: store(
-                    replace(prefs, tmdb_key=""))),
-                SettingRow("Artwork", "Whose backdrops and logos come first", prefs.artwork,
-                           action=lambda _: store(replace(prefs, artwork=cycle(
-                               ARTWORK, prefs.artwork)))),
-            ]
+            rows.append(SettingRow("Remove TMDB key", "", action=lambda _: store(
+                replace(prefs, tmdb_key=""))))
+
+        def edit_fanart(button: Gtk.Button) -> None:
+            def save(text: str) -> None:
+                if not valid_fanart_key(text):
+                    self.notify("Enter a valid Fanart.tv project API key.")
+                    return
+                self.close_popover()
+                store(replace(prefs, fanart_key=text.strip()))
+
+            body, focus = name_editor("", save, placeholder="Fanart.tv project API key",
+                                      symbols="-_", max_length=128, masked=True)
+            self.show_popover(button, body, focus, title="Fanart.tv key",
+                              message="Enter your project API key from fanart.tv.")
+
+        rows.append(SettingRow("Fanart.tv", "Optional transparent logos, posters and backdrops",
+                               prefs.fanart_masked, icon="dialog-password-symbolic",
+                               action=edit_fanart))
+        if prefs.fanart_key:
+            rows.append(SettingRow("Remove Fanart.tv key", "", action=lambda _: store(
+                replace(prefs, fanart_key=""))))
+        if prefs.tmdb_key or prefs.fanart_key:
+            available = ["Addon first"]
+            if prefs.tmdb_key:
+                available.append("TMDB first")
+            if prefs.fanart_key:
+                available.append("Fanart.tv first")
+            priority = prefs.preferred_artwork
+            rows.extend([
+                SettingRow("Artwork", "Preferred provider for logos, posters and backdrops", priority,
+                           action=lambda _: store(replace(prefs, artwork=cycle(available, priority)))),
+                SettingRow("Artwork language", "Preferred language for TMDB and Fanart.tv",
+                           ARTWORK_LANGUAGES[prefs.artwork_language],
+                           action=lambda _: store(replace(prefs, artwork_language=cycle(
+                               list(ARTWORK_LANGUAGES), prefs.artwork_language)))),
+            ])
         rows.extend(self.rating_settings(values))
         return SettingGroup("Metadata", rows)
 
@@ -1316,11 +1351,15 @@ class SettingsController:
                     if account.client_id != changes.simkl_client_id:
                         profile.set_setting(SIMKL_SETTING,
                                             SimklAccount(changes.simkl_client_id).dump())
-                if changes.tmdb_key:
+                if (changes.tmdb_key or changes.fanart_key or changes.artwork_priority
+                        or changes.artwork_language):
                     current = MetadataPrefs.load(profile.get_setting(METADATA_SETTING))
-                    updated = replace(current, tmdb_key=changes.tmdb_key)
+                    updated = replace(current, tmdb_key=changes.tmdb_key or current.tmdb_key,
+                                      fanart_key=changes.fanart_key or current.fanart_key,
+                                      artwork=changes.artwork_priority or current.artwork,
+                                      artwork_language=changes.artwork_language
+                                      or current.artwork_language)
                     profile.set_setting(METADATA_SETTING, updated.dump())
-                    self.metadata_prefs = updated
                 if changes.resolution:
                     smart = StreamPrefs.load(profile.get_setting(SMART_SETTING))
                     profile.set_setting(SMART_SETTING, {**smart.dump(),
@@ -1468,6 +1507,7 @@ class SettingsController:
             self.addon_client.clear_disk_cache()
             if profile is not None:
                 self.mdblist.clear_cache(profile)
+                self.fanart.clear_cache(profile)
 
         self.run_db(clear, lambda _: self.notify("Metadata cache cleared."))
 

@@ -300,6 +300,19 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.37.0 — Artwork providers
+
+- [ ] With keys unset, browse Home and open Details. Cinemeta and other enabled addons
+  supply their usual artwork. Set a Fanart.tv project key on TV and verify it is masked.
+- [ ] Switch provider priority between Addon, TMDB and Fanart.tv with both keys set.
+  Try a movie and a series. Check transparent logos, the Home backdrop, and fallback for
+  a missing asset. Try another artwork language and a title that has no image in it.
+- [ ] Use Set up from phone to change the Fanart.tv key, artwork priority and language.
+  Cancel once and then apply. The TV confirmation shows only the last four key characters.
+- [ ] Move quickly between featured posters. A late image must stay with its own title.
+  Try Details with an invalid key or disconnected network, then reconnect and use Retry artwork.
+- [ ] Check that optional provider changes in one profile do not affect another.
+
 ### 1.36.0 — MDBList ratings
 
 - [ ] Enter a user API key in Settings → Content & Discovery → Metadata. The text editor

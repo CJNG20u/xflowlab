@@ -14,20 +14,22 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37 (1.35.0) is on main at `2bbf2e8b0b5fd9d5537c70ccac4a9a9ba3afe520`.
-  It adds opt-in personal Trakt rows with paging, artwork and per-profile ordering.
-  Fedora CI passed pytest, Ruff and RPM installation. Physical remote/Trakt checks remain.
-- M38 candidate (1.36.0) adds optional MDBList ratings for IMDb-linked movies and series.
-  Independent Hero and Details toggles, masked key entry, bounded persistent cache, and
-  quota cooldown are implemented. Live-key verification requires a viewer's MDBList key.
-- Relevant files: `src/mdblist.py`, `src/views/hero.py`, `src/views/details.py`,
-  `src/controllers/settings.py`, `tests/test_mdblist.py`, `tests/test_home_ui.py`.
-- Pending: confirm M38 Fedora CI and its physical checklist in `docs/TESTING.md`.
-  The development shell lacks pytest, Ruff and Xvfb.
-- Next: M39 artwork providers and priority. M40–M49 remain queued in the continuation
-  plan: collections, Discover/Search, avatars, Jellyfin/local media, tracking sync,
-  controller refactoring, Linux home theater, performance, security/reliability and
-  production readiness. The project license remains an owner decision.
+- M37 (1.35.0) shipped to main with personal Trakt rows and paging. M38 (1.36.0)
+  followed at `5033b63d235c3f2c791b049474cca7f67cbc9bb3` with opt-in MDBList ratings.
+  Fedora CI passed pytest, Ruff and RPM installation for both.
+- M39 candidate (1.37.0) adds optional Fanart.tv, per-profile artwork priority and language,
+  and setup on the TV and phone. Home's focused title and Details retain addon artwork during
+  loading and if an optional provider is unavailable. Direct TVDB integration is deferred
+  because its v4 API requires project authorization and either licensing or subscriber PINs.
+  Fanart.tv resolves supported series through IMDb without a separate TheTVDB key.
+- Relevant files: `src/fanart.py`, `src/metadata.py`, `src/phone_setup.py`,
+  `src/views/hero.py`, `tests/test_fanart.py`, `tests/test_home_ui.py`.
+- Pending: confirm M39 Fedora CI and physical checks in `docs/TESTING.md`.
+  Live provider tests require viewer-supplied keys. The local shell lacks pytest, Ruff and Xvfb.
+- Next: M40 collections and favorites. M41–M49 remain queued in the continuation plan:
+  Discover/Search, avatars, Jellyfin/local media, tracking sync, controller refactoring,
+  Linux home theater, performance, security/reliability and production readiness.
+  The project license remains an owner decision.
 
 ## Milestone order and dependencies
 

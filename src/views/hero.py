@@ -76,7 +76,8 @@ class Hero(Gtk.Box):
     """Display-only: it follows focus. OK on the focused card opens Details."""
 
     def __init__(self, images: ImageLoader, show_art: Callable[[str], None], *,
-                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None
+                 fetch_ratings: Callable[[Json, Callable[[str], None]], None] | None = None,
+                 fetch_artwork: Callable[[Json, Callable[[Json], None]], None] | None = None
                  ) -> None:
         size = layout.current
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14),
@@ -85,6 +86,8 @@ class Hero(Gtk.Box):
         self.images = images
         self.show_art = show_art
         self.fetch_ratings = fetch_ratings
+        self.fetch_artwork = fetch_artwork
+        self.art_revision = 0
         self.rating_meta: Json = {}
         self.rating_revision = 0
         self.add_css_class("home-hero")
@@ -169,15 +172,13 @@ class Hero(Gtk.Box):
 
     def show(self, meta: Json) -> None:
         key = f"{meta.get('type')}:{meta.get('id')}"
-        if key == self.current:
+        if key == self.current and meta == self.rating_meta:
             return
         self.current = key
         self.rating_meta = meta
         self.refresh_ratings()
-        logo = string(meta.get("logo"))
-        self.logo_url = logo
-        self.logo.set_paintable(None)
         self.name.set_label(title(meta))
+        self.refresh_artwork()
         self.details.set_label(meta_line(meta, rating=False))
         self.details.set_visible(bool(self.details.get_label()))
         rating = imdb_rating(meta)
@@ -186,8 +187,31 @@ class Hero(Gtk.Box):
         self.rating_badge.set_visible(bool(rating))
         self.synopsis.set_label(string(meta.get("description")))
         self.synopsis.set_visible(bool(self.synopsis.get_label()))
-        self.show_art(artwork(meta))
         restart_animation(self, "hero-enter")
+
+    def refresh_artwork(self) -> None:
+        self.art_revision += 1
+        revision = self.art_revision
+        meta = self.rating_meta
+        if not meta:
+            return
+        self.apply_artwork(meta)
+
+        def ready(enriched: Json) -> None:
+            if revision == self.art_revision:
+                self.apply_artwork(enriched)
+
+        if self.fetch_artwork is not None:
+            self.fetch_artwork(meta, ready)
+
+    def apply_artwork(self, meta: Json) -> None:
+        self.show_art(artwork(meta))
+        logo = string(meta.get("logo"))
+        if logo == self.logo_url:
+            return
+        self.logo_url = logo
+        self.logo.set_paintable(None)
+        self.logo_ready()
         if logo:
             size = layout.current
             self.images.show(self.logo, logo, size.px(size.logo_width) * 2,

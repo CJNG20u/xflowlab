@@ -30,6 +30,9 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .fanart import valid_key as valid_fanart_key
+from .metadata import ARTWORK, ARTWORK_LANGUAGES
+
 log = logging.getLogger(__name__)
 
 LIFETIME_S = 10 * 60
@@ -53,12 +56,16 @@ class Changes:
     jellyfin_user: str = ""
     jellyfin_password: str = ""
     simkl_client_id: str = ""
+    fanart_key: str = ""
+    artwork_priority: str = ""
+    artwork_language: str = ""
 
     @property
     def empty(self) -> bool:
         return not (self.addons or self.audio_languages or self.subtitle_languages
                     or self.resolution or self.tmdb_key or self.folders
-                    or self.jellyfin_server or self.simkl_client_id)
+                    or self.jellyfin_server or self.simkl_client_id or self.fanart_key
+                    or self.artwork_priority or self.artwork_language)
 
     def summary(self) -> list[str]:
         lines = [f"Install addon: {display}" for display in self.addon_hosts()]
@@ -70,6 +77,12 @@ class Changes:
             lines.append(f"Preferred resolution: {self.resolution}")
         if self.tmdb_key:
             lines.append(f"TMDB key ending in {self.tmdb_key[-4:]}")
+        if self.fanart_key:
+            lines.append(f"Fanart.tv key ending in {self.fanart_key[-4:]}")
+        if self.artwork_priority:
+            lines.append(f"Artwork priority: {self.artwork_priority}")
+        if self.artwork_language:
+            lines.append(f"Artwork language: {ARTWORK_LANGUAGES[self.artwork_language]}")
         lines += [f"Add media folder: {folder}" for folder in self.folders]
         if self.simkl_client_id:
             lines.append(f"Simkl client ID ending in {self.simkl_client_id[-4:]}")
@@ -115,6 +128,14 @@ def parse_form(body: str) -> tuple[str, Changes]:
     tmdb = one("tmdb", 600) if "tmdb" in form else ""
     if tmdb and not re.fullmatch(r"[\w.\-]{16,512}", tmdb):
         raise ValueError("That doesn't look like a TMDB key or read access token.")
+    fanart = one("fanart", 128)
+    if fanart and not valid_fanart_key(fanart):
+        raise ValueError("That doesn't look like a Fanart.tv project API key.")
+    priority, art_language = one("artwork", 30), one("artwork_language", 2)
+    if priority and priority not in ARTWORK:
+        raise ValueError("Unknown artwork priority.")
+    if art_language and art_language not in ARTWORK_LANGUAGES:
+        raise ValueError("Unknown artwork language.")
     folders = tuple(line.strip() for line in one("folders", 4000).splitlines()
                     if line.strip())[:20] if "folders" in form else ()
     if any(not folder.startswith(("/", "~")) for folder in folders):
@@ -131,8 +152,12 @@ def parse_form(body: str) -> tuple[str, Changes]:
             raise ValueError("Jellyfin needs a server address like http://192.168.1.10:8096 "
                              "and a user name.")
         server = parts.geturl()
-    return one("csrf", 100), Changes(tuple(addons[:20]), languages[0], languages[1], resolution,
-                                     tmdb, folders, server, user, password, simkl)
+    return one("csrf", 100), Changes(
+        addons=tuple(addons[:20]), audio_languages=languages[0], subtitle_languages=languages[1],
+        resolution=resolution, tmdb_key=tmdb, folders=folders, jellyfin_server=server,
+        jellyfin_user=user, jellyfin_password=password, simkl_client_id=simkl,
+        fanart_key=fanart, artwork_priority=priority, artwork_language=art_language,
+    )
 
 
 def lan_address() -> str:
@@ -171,7 +196,13 @@ background:#f2f2f2;color:#000;font:inherit}} p{{color:#a0a5a8}}</style></head><b
 name="resolution">{resolutions}</select></section>
 <section><label for="tmdb">TMDB API key or read access token (optional)</label>
 <input id="tmdb" name="tmdb" type="password" autocomplete="off">
-<p>Never shown again after sending.</p></section>
+<label for="fanart">Fanart.tv project API key (optional)</label>
+<input id="fanart" name="fanart" type="password" autocomplete="off">
+<label for="artwork">Artwork priority</label>
+<select id="artwork" name="artwork">{artwork}</select>
+<label for="artwork_language">Artwork language</label>
+<select id="artwork_language" name="artwork_language">{art_languages}</select>
+<p>API keys are never shown again after sending.</p></section>
 <section><label for="simkl">Simkl client ID (optional; free app at simkl.com → Settings →
 Developer, type "TV, devices &amp; command line")</label>
 <input id="simkl" name="simkl" autocomplete="off"></section>
@@ -282,8 +313,16 @@ class PhoneSetup:
                 options = "".join(f'<option value="{value}">{value or "Leave as is"}</option>'
                                   for value in RESOLUTIONS)
                 installed = ", ".join(html.escape(name) for name in setup.installed) or "none"
+                unchanged = '<option value="">Leave as is</option>'
+                artwork = unchanged + "".join(
+                    f'<option value="{html.escape(name)}">{html.escape(name)}</option>'
+                    for name in ARTWORK)
+                art_languages = unchanged + "".join(
+                    f'<option value="{code}">{html.escape(name)}</option>'
+                    for code, name in ARTWORK_LANGUAGES.items())
                 self.send(200, PAGE.format(notice=html.escape(notice), csrf=setup.session.csrf,
-                                           installed=installed, resolutions=options), cookie)
+                                           installed=installed, resolutions=options,
+                                           artwork=artwork, art_languages=art_languages), cookie)
 
             def do_GET(self) -> None:  # noqa: N802
                 if not self.allowed():

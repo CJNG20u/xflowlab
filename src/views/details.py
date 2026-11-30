@@ -119,6 +119,12 @@ class DetailsView(ScrollBody):
         self.ratings_retry = Gtk.Button(label="Retry ratings", visible=False)
         actions.append(self.ratings_retry)
         self.ratings_retry_handler: int | None = None
+        self.artwork_status = label("", "secondary")
+        self.artwork_status.set_visible(False)
+        self.body.append(self.artwork_status)
+        self.artwork_retry = Gtk.Button(label="Retry artwork", visible=False)
+        actions.append(self.artwork_retry)
+        self.artwork_retry_handler: int | None = None
         self.season_box = Gtk.Box(spacing=10, margin_start=5, margin_top=5, margin_bottom=5)
         self.body.append(ScrollBody(self.season_box, horizontal=True))
         self.episode_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -134,7 +140,7 @@ class DetailsView(ScrollBody):
         actions = [button for button in (self.play_button, self.library_button,
                                          self.mark_button, self.series_button,
                                          self.trailer_button, self.retry_button,
-                                         self.ratings_retry)
+                                         self.ratings_retry, self.artwork_retry)
                    if button.get_visible() and button.get_sensitive()]
         return [row for row in [actions, list(self.season_buttons.values()),
                                 *([button] for button in self.episode_buttons),
@@ -187,6 +193,19 @@ class DetailsView(ScrollBody):
         self.ratings_retry.set_visible(retry is not None)
         if retry is not None:
             self.ratings_retry_handler = self.ratings_retry.connect("clicked", lambda _: retry())
+        if focused and retry is None:
+            self.focus_ready()
+
+    def show_artwork_status(self, text: str, retry: Callable[[], None] | None = None) -> None:
+        focused = self.artwork_retry.has_focus()
+        self.artwork_status.set_label(text)
+        self.artwork_status.set_visible(bool(text))
+        if self.artwork_retry_handler is not None:
+            self.artwork_retry.disconnect(self.artwork_retry_handler)
+            self.artwork_retry_handler = None
+        self.artwork_retry.set_visible(retry is not None)
+        if retry is not None:
+            self.artwork_retry_handler = self.artwork_retry.connect("clicked", lambda _: retry())
         if focused and retry is None:
             self.focus_ready()
 
