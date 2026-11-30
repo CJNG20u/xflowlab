@@ -57,7 +57,15 @@ def test_window(tmp_path, monkeypatch):
     from src.addons import AddonClient
     from src.db import Database, Progress
     from src.window import CinemaWindow
+    import json
     from src.remote_input import Action, iter_popovers
+
+    def iter_widgets(widget):
+        yield widget
+        child = widget.get_first_child()
+        while child is not None:
+            yield from iter_widgets(child)
+            child = child.get_next_sibling()
 
     app = Adw.Application(application_id="io.github.cjng20u.xcinemalab.test")
     app.register()
@@ -458,4 +466,20 @@ def test_window(tmp_path, monkeypatch):
     assert window.get_focus() == categories["Content & Discovery"]
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
+
+    # A long link without spaces (addon URL, log path) must never widen the panel past the
+    # screen; switches keep their size.
+    window.active_profile.install_addon("https://" + "x" * 300 + ".test/manifest.json",
+                                        json.dumps(manifest("https://long.test")))
+    window.open_section("Settings")
+    wait_for(lambda: not window.busy and len(window.settings_values.get("addon_list", [])) == 3)
+    wait_for(lambda: window.settings_hub.get_width() > 0)
+    width = window.get_width()
+    assert window.settings_hub.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= width
+    window.settings_hub.categories[2].grab_focus()  # Appearance: three switches
+    wait_for(lambda: window.settings_hub.stack.get_visible_child_name() == "Appearance")
+    toggle = next(widget for widget in iter_widgets(window.settings_hub.stack.get_visible_child())
+                  if widget.has_css_class("toggle"))
+    wait_for(lambda: toggle.get_width() > 0)
+    assert toggle.get_width() < width / 10
     window.close()

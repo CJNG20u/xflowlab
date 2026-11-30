@@ -182,13 +182,15 @@ class SettingsHub(Gtk.Box):
         heading = Gtk.Label(label=name, xalign=0)
         heading.add_css_class("pane-title")
         pane.append(heading)
-        subtitle = Gtk.Label(label=self.subtitles.get(name, ""), xalign=0, wrap=True)
+        subtitle = Gtk.Label(label=self.subtitles.get(name, ""), xalign=0, wrap=True,
+                             wrap_mode=Pango.WrapMode.WORD_CHAR)
         subtitle.add_css_class("pane-subtitle")
         pane.append(subtitle)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(22),
                           margin_top=size.px(18), margin_bottom=size.px(6))
         if note:
-            content.append(Gtk.Label(label=note, xalign=0, wrap=True, css_classes=["pane-note"]))
+            content.append(Gtk.Label(label=note, xalign=0, wrap=True, css_classes=["pane-note"],
+                                     wrap_mode=Pango.WrapMode.WORD_CHAR))
         buttons: list[Gtk.Button] = []
         for group in groups:
             if not group.rows:
@@ -238,8 +240,17 @@ class SettingsHub(Gtk.Box):
         text.append(Gtk.Label(label=row.title, xalign=0, css_classes=["row-name"],
                               ellipsize=Pango.EllipsizeMode.END))
         if row.description:
-            text.append(Gtk.Label(label=row.description, xalign=0, wrap=True,
-                                  css_classes=["row-description"]))
+            description = Gtk.Label(label=row.description, xalign=0,
+                                    css_classes=["row-description"])
+            if " " in row.description.strip():
+                # Wrap at words, or inside a word if one is too long, so no text can widen the
+                # panel past the screen.
+                description.set_wrap(True)
+                description.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            else:
+                # Links and file paths: one line, shortened in the middle.
+                description.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            text.append(description)
         body.append(text)
         if row.value:
             body.append(Gtk.Label(label=row.value, valign=Gtk.Align.CENTER,
@@ -247,7 +258,9 @@ class SettingsHub(Gtk.Box):
                                   css_classes=["row-value"]))
         if row.switch is not None:
             # A drawn switch: the whole row is the control, so the switch itself never takes focus.
-            track = Gtk.Box(valign=Gtk.Align.CENTER, css_classes=["toggle"])
+            # hexpand=False stops the knob's expand flag from stretching the track.
+            track = Gtk.Box(valign=Gtk.Align.CENTER, hexpand=False, halign=Gtk.Align.END,
+                            css_classes=["toggle"])
             if row.switch:
                 track.add_css_class("on")
             knob = Gtk.Box(css_classes=["knob"],

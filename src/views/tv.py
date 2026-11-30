@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, Gtk, Pango
 
 from .. import layout
 
@@ -22,9 +22,11 @@ class TVDialog(Gtk.Popover):
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(18))
         if title:
             panel.append(Gtk.Label(label=title, xalign=0, wrap=True, max_width_chars=40,
+                                   wrap_mode=Pango.WrapMode.WORD_CHAR,
                                    css_classes=["dialog-title"]))
         if message:
             panel.append(Gtk.Label(label=message, xalign=0, wrap=True, max_width_chars=48,
+                                   wrap_mode=Pango.WrapMode.WORD_CHAR,
                                    css_classes=["dialog-message"]))
         panel.append(body)
         self.set_child(panel)

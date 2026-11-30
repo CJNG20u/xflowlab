@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.11.0
+Version:        1.11.1
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.11.1-1
+- Settings no longer runs off the screen with long links; switches keep their size.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.11.0-1
 - Nuvio-style floating Settings panel, gradient focus outline, centred TV dialogs.
 

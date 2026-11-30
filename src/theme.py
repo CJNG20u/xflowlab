@@ -269,6 +269,8 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         .pane-subtitle, .panel-note {{ font-size: {px(23)}; color: @text_secondary; }}
         .pane-note {{ font-size: {px(21)}; color: @text_secondary; margin: 0 {px(10)}; }}
         .scroll-indicator {{ color: @text_secondary; }}
+        .panel-shell label, popover.tv-dialog label {{ font-weight: 400; }}
+        .toggle {{ min-width: {px(64)}; }}
 
         /* Settings categories: pills with an icon, a label and a chevron. The open category
            keeps a dimmer gradient outline while focus is in its pane. */
