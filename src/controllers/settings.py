@@ -145,7 +145,8 @@ class SettingsController:
         profile = self.active_profile
         if profile is None:
             return
-        configured = self.trakt.client.configured
+        client = self.trakt.client
+        configured = client.configured
 
         def read() -> tuple[list[tuple[str, str]], RowLayout, str, bool]:
             names = [(CONTINUE, "Continue Watching"), (UP_NEXT, "Up Next"),
@@ -159,7 +160,7 @@ class SettingsController:
                 names.extend(DISCOVER_NAMES.items())
                 if profile.get_trakt_auth() is not None:
                     try:
-                        lists = self.trakt.client.custom_lists(profile)
+                        lists = client.custom_lists(profile)
                     except TraktError as exc:
                         list_error = str(exc)
                         retry_lists = True
@@ -359,6 +360,9 @@ class SettingsController:
 
         def loaded(values: dict[str, object]) -> None:
             self.settings_values = values
+            ratings = values.get("ratings")
+            if isinstance(ratings, RatingsPrefs):
+                self.mdblist_prefs = ratings
             ambient = values.get("ambient")
             if isinstance(ambient, AmbientPrefs):
                 self.ambient_prefs = ambient
@@ -412,7 +416,7 @@ class SettingsController:
         scale = values.get("sub_scale", 1.0)
         sizes = list(SUBTITLE_SIZES)
         next_size = sizes[(sizes.index(scale) + 1) % len(sizes)] if scale in sizes else 1.0
-        trakt = ("Not available in this build" if not self.trakt.client.configured
+        trakt = ("Add your own API credentials" if not self.trakt.client.configured
                  else f"Connected as {values['trakt']}" if values.get("trakt")
                  else "Not connected")
         count = len(self.profiles)
@@ -523,7 +527,7 @@ class SettingsController:
                               action=lambda _: self.sync_now()),
                    SettingRow("Waiting to send", "Changes kept while Trakt couldn't be reached",
                               str(values.get("sync_queue", 0)))]
-                  if values.get("trakt") else []),
+                  if self.trakt.client.configured and values.get("trakt") else []),
             ]), self.simkl_group(values)],
             "Advanced": [
                 SettingGroup("Backup", [
@@ -989,6 +993,15 @@ class SettingsController:
                 "Ask" if values.get("startup") == "Last" else "Last")))
         return rows
 
+    def test_metadata_connection(self, provider: str, job: Callable[[], None]) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        self.notify(f"Checking {provider}…")
+        self.submit_browse(profile, lambda: self.section() == "Settings", job,
+                           lambda _: self.notify(f"{provider} accepted the credentials."),
+                           self.notify)
+
     def metadata_group(self, values: dict[str, object]) -> SettingGroup:
         stored = values.get("metadata")
         prefs = stored if isinstance(stored, MetadataPrefs) else MetadataPrefs()
@@ -1014,28 +1027,46 @@ class SettingsController:
                            "studios from The Movie Database", prefs.masked,
                            icon="dialog-password-symbolic", action=edit)]
         if prefs.tmdb_key:
-            rows.append(SettingRow("Remove TMDB key", "", action=lambda _: store(
-                replace(prefs, tmdb_key=""))))
+            rows.extend([
+                SettingRow("Test TMDB connection", "", action=lambda _: self.test_metadata_connection(
+                    "TMDB", lambda: self.tmdb.test_connection(prefs.tmdb_key))),
+                SettingRow("Remove TMDB key", "", action=lambda _: store(
+                    replace(prefs, tmdb_key=""))),
+            ])
 
-        def edit_fanart(button: Gtk.Button) -> None:
+        def edit_fanart(button: Gtk.Button, *, personal: bool = False) -> None:
+            kind = "personal" if personal else "project"
             def save(text: str) -> None:
                 if not valid_fanart_key(text):
-                    self.notify("Enter a valid Fanart.tv project API key.")
+                    self.notify(f"Enter a valid Fanart.tv {kind} API key.")
                     return
                 self.close_popover()
-                store(replace(prefs, fanart_key=text.strip()))
+                setting = {"fanart_personal_key" if personal else "fanart_key": text.strip()}
+                store(replace(prefs, **setting))
 
-            body, focus = name_editor("", save, placeholder="Fanart.tv project API key",
+            body, focus = name_editor("", save, placeholder=f"Fanart.tv {kind} API key",
                                       symbols="-_", max_length=128, masked=True)
             self.show_popover(button, body, focus, title="Fanart.tv key",
-                              message="Enter your project API key from fanart.tv.")
+                              message=f"Enter your {kind} API key from fanart.tv.")
 
         rows.append(SettingRow("Fanart.tv", "Optional transparent logos, posters and backdrops",
                                prefs.fanart_masked, icon="dialog-password-symbolic",
                                action=edit_fanart))
         if prefs.fanart_key:
-            rows.append(SettingRow("Remove Fanart.tv key", "", action=lambda _: store(
-                replace(prefs, fanart_key=""))))
+            rows.extend([
+                SettingRow("Fanart.tv personal key", "Optional account benefits",
+                           f"•••• {prefs.fanart_personal_key[-4:]}" if prefs.fanart_personal_key
+                           else "Not set", action=lambda button: edit_fanart(button, personal=True)),
+                SettingRow("Test Fanart.tv connection", "", action=lambda _:
+                           self.test_metadata_connection("Fanart.tv", lambda:
+                               self.fanart.test_connection(prefs.fanart_key,
+                                                           prefs.fanart_personal_key))),
+                SettingRow("Remove Fanart.tv keys", "", action=lambda _: store(
+                    replace(prefs, fanart_key="", fanart_personal_key=""))),
+            ])
+            if prefs.fanart_personal_key:
+                rows.append(SettingRow("Remove Fanart.tv personal key", "", action=lambda _: store(
+                    replace(prefs, fanart_personal_key=""))))
         if prefs.tmdb_key or prefs.fanart_key:
             available = ["Addon first"]
             if prefs.tmdb_key:
@@ -1094,6 +1125,9 @@ class SettingsController:
                            action=lambda _: store(replace(prefs, hero=not prefs.hero))),
                 SettingRow("MDBList ratings in Details", "", switch=prefs.details,
                            action=lambda _: store(replace(prefs, details=not prefs.details))),
+                SettingRow("Test MDBList connection", "", action=lambda _:
+                           self.test_metadata_connection("MDBList", lambda:
+                               self.mdblist.test_connection(prefs.api_key))),
                 SettingRow("Remove MDBList key", "", action=lambda _: store(
                     replace(prefs, api_key=""))),
             ])
@@ -1284,15 +1318,22 @@ class SettingsController:
                     account = SimklAccount.load(profile.get_setting(SIMKL_SETTING))
                     if account.client_id != changes.simkl_client_id:
                         save_simkl_account(profile, SimklAccount(changes.simkl_client_id))
-                if (changes.tmdb_key or changes.fanart_key or changes.artwork_priority
+                if (changes.tmdb_key or changes.fanart_key or changes.fanart_personal_key
+                        or changes.artwork_priority
                         or changes.artwork_language):
                     current = MetadataPrefs.load(profile.get_setting(METADATA_SETTING))
                     updated = replace(current, tmdb_key=changes.tmdb_key or current.tmdb_key,
                                       fanart_key=changes.fanart_key or current.fanart_key,
+                                      fanart_personal_key=changes.fanart_personal_key
+                                      or current.fanart_personal_key,
                                       artwork=changes.artwork_priority or current.artwork,
                                       artwork_language=changes.artwork_language
                                       or current.artwork_language)
                     profile.set_setting(METADATA_SETTING, updated.dump())
+                if changes.mdblist_key:
+                    current_ratings = RatingsPrefs.load(profile.get_setting(RATINGS_SETTING))
+                    profile.set_setting(RATINGS_SETTING, replace(
+                        current_ratings, api_key=changes.mdblist_key).dump())
                 if changes.resolution:
                     smart = StreamPrefs.load(profile.get_setting(SMART_SETTING))
                     profile.set_setting(SMART_SETTING, {**smart.dump(),
@@ -1303,6 +1344,8 @@ class SettingsController:
                 if self.active_profile is not profile:
                     return
                 problems, self.local_config = result
+                if changes.trakt.client_id:
+                    self.trakt.save_credentials(profile, changes.trakt)
                 self.home_dirty = True
                 self.load_settings_values()
                 self.notify("Applied from your phone." if not problems

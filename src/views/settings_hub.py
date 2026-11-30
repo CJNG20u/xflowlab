@@ -126,6 +126,7 @@ class SettingsHub(Gtk.Box):
         self.rows: dict[str, list[Gtk.Button]] = {}
         self.memory: dict[str, Gtk.Button] = {}
         self.signatures: dict[str, tuple] = {}
+        self.actions: dict[Gtk.Button, Callable[[Gtk.Button], None]] = {}
         self.current = next(iter(self.category_buttons))
 
     @property
@@ -167,6 +168,7 @@ class SettingsHub(Gtk.Box):
         self.rows.clear()
         self.memory.clear()
         self.signatures.clear()
+        self.actions.clear()
         self.show(next(iter(self.category_buttons)))
 
     def show_loading(self) -> None:
@@ -186,10 +188,14 @@ class SettingsHub(Gtk.Box):
             (row.title, row.description, row.value, row.switch, row.chevron, row.icon,
              row.action is None) for row in group.rows)) for group in groups))
         if self.signatures.get(name) == signature and name in self.rows:
+            actions = (row.action for group in groups for row in group.rows if row.action)
+            self.actions.update(zip(self.rows[name], actions))
             return
         self.signatures[name] = signature
         size = layout.current
         old = self.rows.get(name, [])
+        for button in old:
+            self.actions.pop(button, None)
         root = self.get_root()
         focus = root.get_focus() if isinstance(root, Gtk.Window) else None
         focused = old.index(focus) if focus in old else None
@@ -241,8 +247,7 @@ class SettingsHub(Gtk.Box):
         if focused is not None and buttons:
             buttons[min(focused, len(buttons) - 1)].grab_focus()
 
-    @staticmethod
-    def row_widget(row: SettingRow) -> Gtk.Widget:
+    def row_widget(self, row: SettingRow) -> Gtk.Widget:
         size = layout.current
         body = Gtk.Box(spacing=size.px(22))
         if row.icon:
@@ -294,5 +299,10 @@ class SettingsHub(Gtk.Box):
         state = "" if row.switch is None else (" On" if row.switch else " Off")
         button.update_property([Gtk.AccessibleProperty.LABEL],
                                [f"{row.title}{state} {row.value}".strip()])
-        button.connect("clicked", row.action)
+        self.actions[button] = row.action
+        button.connect("clicked", self.activate_row)
         return button
+
+    def activate_row(self, button: Gtk.Button) -> None:
+        if action := self.actions.get(button):
+            action(button)

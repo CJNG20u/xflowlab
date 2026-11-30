@@ -13,8 +13,12 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 from ..db import ProfileData, Progress, TraktAuth
 from .. import sync_queue
-from ..trakt import CACHE, DISCOVER_CACHE, SYNC_INTERVAL, DeviceCode, Pending, TraktClient, TraktError
+from ..trakt import (
+    CACHE, DISCOVER_CACHE, SYNC_INTERVAL, DeviceCode, Pending, TraktClient, TraktCredentials,
+    TraktError,
+)
 from .common import skeleton
+from .profiles import name_editor
 
 if TYPE_CHECKING:
     from ..window import CinemaWindow
@@ -27,11 +31,22 @@ class TraktSettings:
     def __init__(self, window: CinemaWindow) -> None:
         self.window = window
         self.client = TraktClient()
+        self.clients: dict[int, TraktClient] = {}
+        self.retired: list[TraktClient] = [self.client]
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="trakt")
         self.timer = 0
         self.poll_timer = 0
         self.attempt = 0
         self.syncing: set[ProfileData] = set()
+
+    def set_credentials(self, profile: ProfileData, creds: TraktCredentials) -> None:
+        client = self.clients.get(profile.profile_id)
+        if client is not None and (client.client_id, client.secret) == (creds.client_id, creds.secret):
+            self.client = client
+            return
+        if client is not None:
+            self.retired.append(client)
+        self.client = self.clients[profile.profile_id] = TraktClient(creds.client_id, creds.secret)
 
     def submit(self, profile: ProfileData, job: Callable[[], Result],
                done: Callable[[Result], None], failed: Callable[[str], None],
@@ -89,6 +104,7 @@ class TraktSettings:
 
     def sync(self, profile: ProfileData, *, show_status: bool = False,
              finished: Callable[[], None] | None = None) -> None:
+        client = self.client
         if profile in self.syncing:
             if finished is not None:
                 finished()
@@ -97,7 +113,7 @@ class TraktSettings:
 
         def job() -> bool:
             try:
-                return self.client.sync(profile)
+                return client.sync(profile)
             finally:
                 GLib.idle_add(self.syncing.discard, profile)
 
@@ -141,12 +157,13 @@ class TraktSettings:
         self.window.toast.add_toast(toast)
 
     def event(self, profile: ProfileData, event: str, item: Progress) -> None:
-        if not self.client.configured:
+        client = self.client
+        if not client.configured:
             return
 
         def scrobble() -> bool:
             try:
-                self.client.scrobble(profile, event, item)
+                client.scrobble(profile, event, item)
             except TraktError:
                 if event != "stop" or not item.watched or profile.get_trakt_auth() is None:
                     raise
@@ -163,7 +180,8 @@ class TraktSettings:
 
     def mark(self, profile: ProfileData, item: Progress, *, watched: bool = True) -> None:
         """Send a watched (or unwatched) mark; if Trakt can't be reached it waits in a queue."""
-        if not self.client.configured:
+        client = self.client
+        if not client.configured:
             return
 
         def done(result: tuple[int, int]) -> None:
@@ -173,7 +191,7 @@ class TraktSettings:
             if sent:
                 self.window.refresh_trakt()
 
-        self.submit(profile, lambda: self.client.queue_history(profile, item, remove=not watched),
+        self.submit(profile, lambda: client.queue_history(profile, item, remove=not watched),
                     done, lambda error: self.report(profile, error))
 
     def open(self) -> None:
@@ -185,23 +203,86 @@ class TraktSettings:
         if profile is None:
             return
         if not self.client.configured:
-            self.render("Trakt is not configured in this build")
+            self.render("Create your own application at trakt.tv/oauth/applications.",
+                        [("Enter API credentials", lambda: self.edit_credentials(profile))])
             return
         self.render("Loading Trakt account…", loading=True)
 
         def ready(auth: TraktAuth | None) -> None:
-            if auth is None:
-                self.render("Sign in to sync with Trakt.",
-                            [("Sign in", lambda: self.sign_in(profile))])
-            else:
-                self.render(f"Signed in as {auth.username}", [
-                    ("Sign out", lambda: self.sign_out(profile)),
-                    ("Sync now", lambda: self.sync(profile, show_status=True)),
-                ])
+            account = ([("Disconnect", lambda: self.sign_out(profile)),
+                        ("Sync now", lambda: self.sync(profile, show_status=True))]
+                       if auth else [("Connect account", lambda: self.sign_in(profile))])
+            self.render(f"Connected as {auth.username}" if auth else "Application ID ends in "
+                        + self.client.client_id[-4:] + ". Connect to sync watch history.",
+                        [*account, ("Test application ID", lambda: self.test_credentials(profile)),
+                         ("Replace credentials", lambda: self.edit_credentials(profile)),
+                         ("Remove credentials", lambda: self.remove_credentials(profile))])
 
         self.submit(profile, profile.get_trakt_auth, ready,
                     lambda error: self.render(error, [("Retry", self.load)]),
                     current=lambda: self.window.section() == "Trakt")
+
+    def edit_credentials(self, profile: ProfileData) -> None:
+        window = self.window
+
+        def edit(heading: str, save: Callable[[str], None]) -> None:
+            anchor = window.page_focus() or window.rail_button("Home")
+            body, focus = name_editor("", save, placeholder=heading, symbols="-_",
+                                      max_length=128, masked=True)
+            window.show_popover(anchor, body, focus, title=heading,
+                                message="Create an app at trakt.tv/oauth/applications. "
+                                        "You can also enter the values from your phone.")
+
+        def enter_secret(client_id: str) -> None:
+            def save(secret: str) -> None:
+                creds = TraktCredentials.load({"client_id": client_id.strip(),
+                                               "secret": secret.strip()})
+                if not creds.client_id:
+                    window.notify("Enter the Client ID and Client Secret from your Trakt app.")
+                    return
+                window.close_popover()
+                self.save_credentials(profile, creds)
+
+            edit("Trakt Client Secret", save)
+
+        edit("Trakt Client ID", enter_secret)
+
+    def remove_credentials(self, profile: ProfileData) -> None:
+        window = self.window
+        anchor = window.page_focus() or window.rail_button("Home")
+        window.confirm(anchor, "Remove Trakt credentials?", "Remove",
+                       lambda: (window.close_popover(),
+                                self.save_credentials(profile, TraktCredentials())),
+                       detail="This disconnects Trakt on this profile.")
+
+    def activate_credentials(self, profile: ProfileData, creds: TraktCredentials) -> None:
+        self.set_credentials(profile, creds)
+        self.start(profile)
+        self.window.home_dirty = True
+        if self.window.home is not None:
+            self.window.home.clear_private_trakt_rows()
+
+    def save_credentials(self, profile: ProfileData, creds: TraktCredentials) -> None:
+        self.cancel_sign_in()
+
+        def done(_: None) -> None:
+            self.activate_credentials(profile, creds)
+            self.window.load_settings_values()
+            if self.window.section() == "Trakt":
+                self.load()
+
+        self.submit(profile, lambda: creds.save(profile), done, self.window.notify)
+
+    def test_credentials(self, profile: ProfileData) -> None:
+        client = self.client
+        self.render("Checking the Trakt application ID…", loading=True)
+        self.submit(profile, client.test_connection,
+                    lambda _: self.render("Trakt accepted the application ID. "
+                                          "Connect the account to verify the secret.",
+                                          [("Account", self.load)]),
+                    lambda error: self.render(error, [("Retry", lambda: self.test_credentials(
+                        profile)), ("Account", self.load)]),
+                    current=lambda: self.window.section() == "Trakt" and self.client is client)
 
     def render(self, note: str, actions: list[tuple[str, Callable[[], None]]] | None = None,
                qr: bytes | None = None, *, loading: bool = False) -> None:
@@ -217,6 +298,7 @@ class TraktSettings:
             window.pages["Trakt"].get_child().append(picture)
 
     def sign_in(self, profile: ProfileData) -> None:
+        client = self.client
         self.cancel_sign_in()
         attempt = self.attempt
 
@@ -227,7 +309,7 @@ class TraktSettings:
             self.render(error, [("Retry", lambda: self.sign_in(profile))])
 
         def prepare() -> tuple[DeviceCode, bytes | None]:
-            device = self.client.device_code()
+            device = client.device_code()
             try:
                 qr = subprocess.run(["qrencode", "-o", "-", "-s", "7", "--", device.qr_url],
                                     check=True, capture_output=True, timeout=5).stdout
@@ -240,7 +322,7 @@ class TraktSettings:
             def poll() -> bool:
                 self.poll_timer = 0
                 if current():
-                    self.submit(profile, lambda: self.client.poll(device),
+                    self.submit(profile, lambda: client.poll(device),
                                 lambda result: polled(device, result), failed, current=current)
                 return GLib.SOURCE_REMOVE
 
@@ -279,11 +361,12 @@ class TraktSettings:
             self.poll_timer = 0
 
     def sign_out(self, profile: ProfileData) -> None:
+        client = self.client
         def remove() -> None:
             from ..sync_queue import QUEUE_SETTING, STATUS_SETTING
 
             profile.clear_trakt((CACHE, DISCOVER_CACHE, QUEUE_SETTING, STATUS_SETTING))
-            self.client.clear_custom_lists(profile)
+            client.clear_custom_lists(profile)
 
         def done(_: None) -> None:
             self.window.home_dirty = True
@@ -307,5 +390,9 @@ class TraktSettings:
         self.cancel_sign_in()
         if self.timer:
             GLib.source_remove(self.timer)
-        self.worker.submit(self.client.close)
         self.worker.shutdown(wait=False)
+
+    def finish_close(self) -> None:
+        self.worker.shutdown(wait=True)
+        for client in (*self.clients.values(), *self.retired):
+            client.close()

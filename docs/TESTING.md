@@ -247,7 +247,7 @@ the checks above.
 
 ### Trakt
 
-- [ ] In an unconfigured build, check that Settings displays “Trakt is not configured in this build.”
+- [ ] With no Trakt credentials, check that Tracking offers application credential entry.
 - [ ] In a configured build, start device sign-in with the remote. Verify the shown code and link, scan the QR code, approve on a phone, and check the username. Test canceling with Back, expiry and Retry.
 - [ ] Start with a test account containing paused titles, watched titles and episodes, and watchlist items. Verify Continue Watching, Details indicators, and Trakt Watchlist. Change data from a second device and verify it appears on the next 15-minute sync. Test token refresh and a network failure.
 - [ ] Play, pause, resume, and stop a movie and episode. Check the account's progress and watch history. Mark a title watched from the poster menu and check the history update.
@@ -444,6 +444,21 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
 - [ ] Sign out of each service with pending changes, then connect different accounts.
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
+
+### 1.50.0 — Optional provider credentials
+
+- Automated tests exercise per-profile Trakt replacement and removal, application ID headers,
+  masked phone submission, and the profile picker after deleting the active profile.
+- [ ] Open the installed app with a fresh profile and no credentials. Check Cinemeta Home,
+  Search, and playback with a configured Stremio stream addon.
+- [ ] Enter separate Trakt apps on two profiles using the remote and phone, test each ID,
+  complete device authorization, restart, disconnect, remove, and reconnect. Verify the
+  other profile keeps its own account and queues.
+- [ ] Test TMDB with both documented credential types, Fanart.tv with project-only and with
+  personal credentials, and MDBList. Try invalid keys and provider rate limits; confirm that
+  addon artwork and ratings still render. Check Simkl PIN sign-in and removal.
+- [ ] Rotate a key ending in the same four characters. Check the Settings test uses the new key
+  and credentials never appear in the app log, diagnostic export, or installed build metadata.
 
 ### 1.49.0 — Settings and shutdown regressions
 

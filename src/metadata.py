@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -47,10 +47,11 @@ class MetadataError(Exception):
 
 @dataclass(frozen=True)
 class MetadataPrefs:
-    tmdb_key: str = ""
+    tmdb_key: str = field(default="", repr=False)
     artwork: str = "Addon first"
-    fanart_key: str = ""
+    fanart_key: str = field(default="", repr=False)
     artwork_language: str = "en"
+    fanart_personal_key: str = field(default="", repr=False)
 
     @classmethod
     def load(cls, stored: object) -> MetadataPrefs:
@@ -62,8 +63,12 @@ class MetadataPrefs:
         fanart_key = data.get("fanart_key")
         fanart_key = fanart_key.strip() if isinstance(fanart_key, str) and re.fullmatch(
             r"[A-Za-z0-9_-]{16,128}", fanart_key.strip()) else ""
+        personal = data.get("fanart_personal_key")
+        personal = personal.strip() if isinstance(personal, str) and re.fullmatch(
+            r"[A-Za-z0-9_-]{16,128}", personal.strip()) else ""
         return cls(key, priority if priority in ARTWORK else "Addon first", fanart_key,
-                   language if isinstance(language, str) and language in ARTWORK_LANGUAGES else "en")
+                   language if isinstance(language, str) and language in ARTWORK_LANGUAGES else "en",
+                   personal)
 
     def dump(self) -> dict[str, object]:
         return asdict(self)
@@ -213,6 +218,9 @@ class TmdbClient:
         if not isinstance(data, dict):
             raise MetadataError("TMDB sent invalid data.")
         return data
+
+    def test_connection(self, key: str) -> None:
+        self._get(key, "/configuration", {})
 
     def _cache(self, imdb: str) -> Path:
         return self.cache_dir / (hashlib.sha256(imdb.encode()).hexdigest()[:32] + ".json")

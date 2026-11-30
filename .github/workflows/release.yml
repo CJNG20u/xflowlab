@@ -27,12 +27,9 @@ jobs:
           fi
 
       - name: Build the RPM
-        env:
-          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
-          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
         run: |
           docker run --rm -v "$PWD:/src" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-            -e GITHUB_SHA -e TRAKT_CLIENT_ID -e TRAKT_CLIENT_SECRET \
+            -e GITHUB_SHA \
             fedora:latest bash /src/packaging/build-rpm.sh
           # A copy with a fixed name, so /releases/latest/download/xcinemalab.noarch.rpm always works.
           cp dist/xcinemalab-*.noarch.rpm dist/xcinemalab.noarch.rpm

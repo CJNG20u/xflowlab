@@ -6,7 +6,7 @@ import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import RLock
@@ -149,8 +149,8 @@ class MediaCollection:
 
 @dataclass(frozen=True)
 class TraktAuth:
-    access_token: str
-    refresh_token: str
+    access_token: str = field(repr=False)
+    refresh_token: str = field(repr=False)
     expires_at: int
     username: str
 
@@ -559,11 +559,17 @@ class ProfileData:
             """, ((self.profile_id, key, json.dumps(value)) for key, value in values.items()))
             return True
 
-    def clear_trakt(self, keys: tuple[str, ...]) -> None:
+    def clear_trakt(self, keys: tuple[str, ...],
+                    replacement: tuple[str, object] | None = None) -> None:
         with self._connection(write=True) as conn:
             conn.execute("DELETE FROM trakt_auth WHERE profile_id = ?", (self.profile_id,))
             conn.executemany("DELETE FROM settings WHERE profile_id = ? AND key = ?",
                              ((self.profile_id, key) for key in keys))
+
+            if replacement is not None:
+                key, value = replacement
+                conn.execute("INSERT INTO settings (profile_id, key, value) VALUES (?, ?, ?)",
+                             (self.profile_id, key, json.dumps(value)))
 
     def get_trakt_auth(self) -> TraktAuth | None:
         rows = self._query(

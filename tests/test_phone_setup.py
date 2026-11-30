@@ -120,3 +120,16 @@ def test_concurrent_submission_and_browser_authority(setup):
                                 range(2)))
     assert sorted(response[0] for response in results) == [200, 403]
     assert setup.received == [Changes(audio_languages="eng")]
+
+
+
+def test_optional_credentials_are_masked_and_validated():
+    fields = {"trakt_id": "id" * 24, "trakt_secret": "secret" * 8, "mdblist": "mdb" * 8,
+              "fanart_personal": "fanart" * 8}
+    _, changes = parse_form(urlencode(fields))
+    assert changes.trakt.client_id == fields["trakt_id"] and not changes.empty
+    for value in fields.values():
+        assert value not in repr(changes.summary())
+        assert value not in repr(changes)
+    with pytest.raises(ValueError, match="both Trakt"):
+        parse_form(urlencode({"trakt_id": fields["trakt_id"]}))

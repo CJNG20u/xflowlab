@@ -31,6 +31,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .fanart import valid_key as valid_fanart_key
+from .mdblist import valid_key as valid_mdblist_key
+from .trakt import TraktCredentials
 from .metadata import ARTWORK, ARTWORK_LANGUAGES
 
 log = logging.getLogger(__name__)
@@ -51,19 +53,23 @@ class Changes:
     audio_languages: str = ""
     subtitle_languages: str = ""
     resolution: str = ""
-    tmdb_key: str = ""
+    tmdb_key: str = field(default="", repr=False)
     folders: tuple[str, ...] = ()
-    simkl_client_id: str = ""
-    fanart_key: str = ""
+    simkl_client_id: str = field(default="", repr=False)
+    fanart_key: str = field(default="", repr=False)
     artwork_priority: str = ""
     artwork_language: str = ""
+    trakt: TraktCredentials = field(default_factory=TraktCredentials)
+    mdblist_key: str = field(default="", repr=False)
+    fanart_personal_key: str = field(default="", repr=False)
 
     @property
     def empty(self) -> bool:
         return not (self.addons or self.audio_languages or self.subtitle_languages
                     or self.resolution or self.tmdb_key or self.folders
                     or self.simkl_client_id or self.fanart_key
-                    or self.artwork_priority or self.artwork_language)
+                    or self.artwork_priority or self.artwork_language or self.trakt.client_id
+                    or self.mdblist_key or self.fanart_personal_key)
 
     def summary(self) -> list[str]:
         lines = [f"Install addon: {display}" for display in self.addon_hosts()]
@@ -77,6 +83,8 @@ class Changes:
             lines.append(f"TMDB key ending in {self.tmdb_key[-4:]}")
         if self.fanart_key:
             lines.append(f"Fanart.tv key ending in {self.fanart_key[-4:]}")
+        if self.fanart_personal_key:
+            lines.append(f"Fanart.tv personal key ending in {self.fanart_personal_key[-4:]}")
         if self.artwork_priority:
             lines.append(f"Artwork priority: {self.artwork_priority}")
         if self.artwork_language:
@@ -84,6 +92,10 @@ class Changes:
         lines += [f"Add media folder: {folder}" for folder in self.folders]
         if self.simkl_client_id:
             lines.append(f"Simkl client ID ending in {self.simkl_client_id[-4:]}")
+        if self.trakt.client_id:
+            lines.append(f"Trakt application ID ending in {self.trakt.client_id[-4:]}")
+        if self.mdblist_key:
+            lines.append(f"MDBList key ending in {self.mdblist_key[-4:]}")
         return lines
 
     def addon_hosts(self) -> list[str]:
@@ -126,6 +138,9 @@ def parse_form(body: str) -> tuple[str, Changes]:
     fanart = one("fanart", 128)
     if fanart and not valid_fanart_key(fanart):
         raise ValueError("That doesn't look like a Fanart.tv project API key.")
+    personal = one("fanart_personal", 128).strip()
+    if personal and not valid_fanart_key(personal):
+        raise ValueError("Enter a valid Fanart.tv personal API key.")
     priority, art_language = one("artwork", 30), one("artwork_language", 2)
     if priority and priority not in ARTWORK:
         raise ValueError("Unknown artwork priority.")
@@ -138,10 +153,18 @@ def parse_form(body: str) -> tuple[str, Changes]:
     simkl = one("simkl", 200).strip() if "simkl" in form else ""
     if simkl and not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", simkl):
         raise ValueError("That doesn't look like a Simkl client ID.")
+    client_id, secret = one("trakt_id", 128).strip(), one("trakt_secret", 128).strip()
+    trakt = TraktCredentials.load({"client_id": client_id, "secret": secret})
+    if (client_id or secret) and not trakt.client_id:
+        raise ValueError("Enter both Trakt application credentials.")
+    mdblist = one("mdblist", 128).strip()
+    if mdblist and not valid_mdblist_key(mdblist):
+        raise ValueError("Enter a valid MDBList API key.")
     return one("csrf", 100), Changes(
         addons=tuple(addons[:20]), audio_languages=languages[0], subtitle_languages=languages[1],
         resolution=resolution, tmdb_key=tmdb, folders=folders, simkl_client_id=simkl,
         fanart_key=fanart, artwork_priority=priority, artwork_language=art_language,
+        trakt=trakt, mdblist_key=mdblist, fanart_personal_key=personal,
     )
 
 
@@ -183,14 +206,23 @@ name="resolution">{resolutions}</select></section>
 <input id="tmdb" name="tmdb" type="password" autocomplete="off">
 <label for="fanart">Fanart.tv project API key (optional)</label>
 <input id="fanart" name="fanart" type="password" autocomplete="off">
+<label for="fanart_personal">Fanart.tv personal API key (optional)</label>
+<input id="fanart_personal" name="fanart_personal" type="password" autocomplete="off">
 <label for="artwork">Artwork priority</label>
 <select id="artwork" name="artwork">{artwork}</select>
 <label for="artwork_language">Artwork language</label>
 <select id="artwork_language" name="artwork_language">{art_languages}</select>
+<label for="mdblist">MDBList key (optional)</label>
+<input id="mdblist" name="mdblist" type="password" autocomplete="off">
 <p>API keys are never shown again after sending.</p></section>
+<section><label for="trakt_id">Trakt application Client ID (optional)</label>
+<input id="trakt_id" name="trakt_id" type="password" autocomplete="off">
+<label for="trakt_secret">Trakt application Client Secret</label>
+<input id="trakt_secret" name="trakt_secret" type="password" autocomplete="off">
+<p>Create an application at trakt.tv/oauth/applications.</p></section>
 <section><label for="simkl">Simkl client ID (optional; free app at simkl.com → Settings →
 Developer, type "TV, devices &amp; command line")</label>
-<input id="simkl" name="simkl" autocomplete="off"></section>
+<input id="simkl" name="simkl" type="password" autocomplete="off"></section>
 <section><label for="folders">Media folders on the PC — one path per line</label>
 <textarea id="folders" name="folders" rows="2" placeholder="/home/you/Videos"></textarea></section>
 <button type="submit">Send to the TV</button></form></main></body></html>"""

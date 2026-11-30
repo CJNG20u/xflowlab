@@ -37,6 +37,15 @@ class SimklController:
                                    "Signed in" if account.signed_in else "Not signed in",
                                    icon="avatar-default-symbolic",
                                    action=self.simkl_account, chevron=True))
+        if account.client_id:
+            rows.extend([
+                SettingRow("Test Simkl client ID", "", action=lambda _:
+                           self.test_simkl_id(account.client_id)),
+                SettingRow("Remove Simkl credentials", "", action=lambda button:
+                           self.confirm(button, "Remove Simkl credentials?", "Remove",
+                                        lambda: (self.close_popover(), self.save_simkl(
+                                            Account(), "Simkl credentials removed.")))),
+            ])
         if account.signed_in:
             rows.append(SettingRow("Sync Simkl now", "Send waiting changes and fetch history",
                                    str(values.get("simkl_status") or ""),
@@ -46,6 +55,24 @@ class SimklController:
             rows.append(SettingRow("Waiting to send", "Simkl changes saved on this profile",
                                    str(values.get("simkl_queue", 0))))
         return SettingGroup("Simkl", rows)
+
+    def test_simkl_id(self, client_id: str) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def finished(future: Future) -> bool:
+            if self.closed or self.active_profile is not profile or future.cancelled():
+                return GLib.SOURCE_REMOVE
+            error = future.exception()
+            self.notify(str(error) if isinstance(error, SimklError)
+                        else "Could not check the Simkl client ID." if error
+                        else "Simkl accepted the client ID.")
+            return GLib.SOURCE_REMOVE
+
+        self.notify("Checking Simkl…")
+        self.simkl_worker.submit(self.simkl.device_code, client_id).add_done_callback(
+            lambda future: GLib.idle_add(finished, future))
 
     def save_simkl(self, account: Account, note: str) -> None:
         profile = self.active_profile
@@ -82,7 +109,7 @@ class SimklController:
             self.save_simkl(current if same else Account(text), "Simkl client ID saved.")
 
         body, focus = name_editor("", save, placeholder="Client ID", symbols="-_",
-                                  max_length=128)
+                                  max_length=128, masked=True)
         self.show_popover(anchor, body, focus, title="Simkl client ID",
                           message="Set up from phone is easier for long IDs.")
 

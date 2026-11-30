@@ -24,12 +24,11 @@ mkdir -p "$stage"
 cp -a /src/src /src/packaging /src/pyproject.toml /src/tests "$stage/"
 commit=${GITHUB_SHA:-$(git -c safe.directory=/src -C /src rev-parse HEAD 2>/dev/null || true)}
 python3 - "$stage/src/build_config.py" "$VER" "$commit" <<'PY'
-import os
 import sys
 from pathlib import Path
-Path(sys.argv[1]).write_text("\n".join(
-    f"{key} = {os.environ.get(key, '')!r}" for key in ("TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET")
-) + f"\nVERSION = {sys.argv[2]!r}\nBUILD_COMMIT = {sys.argv[3] or 'Unavailable'!r}\n")
+Path(sys.argv[1]).write_text(
+    f"VERSION = {sys.argv[2]!r}\nBUILD_COMMIT = {sys.argv[3] or 'Unavailable'!r}\n"
+)
 PY
 find "$stage" \( -name '__pycache__' -o -name '*.pyc' -o -name '*.db*' \) -prune -exec rm -rf {} +
 tar -C "$(dirname "$stage")" -czf "$TOP/SOURCES/$NAME-$VER.tar.gz" "$NAME-$VER"

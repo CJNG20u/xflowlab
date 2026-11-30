@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from time import monotonic, time
 from typing import Any
 
@@ -44,9 +44,9 @@ class SimklError(Exception):
 
 @dataclass(frozen=True)
 class Account:
-    client_id: str = ""
-    access_token: str = ""
-    refresh_token: str = ""
+    client_id: str = field(default="", repr=False)
+    access_token: str = field(default="", repr=False)
+    refresh_token: str = field(default="", repr=False)
     expires_at: float = 0
     session_id: str = ""
 

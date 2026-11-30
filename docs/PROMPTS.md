@@ -64,9 +64,8 @@ If ChatGPT hits its limit mid-milestone, note the milestone number and hand it t
 
 > Implement `src/trakt.py` per AGENTS.md "Trakt": device-code sign-in with QR code, token refresh,
 > scrobble start/pause/stop, pulling playback/watched/watchlist on start and every 15 min, pushing
-> watched marks. `build-rpm.sh` writes `src/build_config.py` from TRAKT_CLIENT_ID/TRAKT_CLIENT_SECRET
-> (pass the GitHub secrets into the release workflow); git-ignore that file. Settings → Trakt shows
-> sign-in / signed-in user / sign out, or "not configured in this build". Merge Trakt progress into
+> watched marks. Store optional Trakt application credentials per profile under Settings →
+> Tracking. Keep credentials outside all build configuration. Merge authorized Trakt progress into
 > Continue Watching, watched marks into Details, add a "Trakt Watchlist" row on Home. Mocked-HTTP
 > tests. Version 0.7.0.
 

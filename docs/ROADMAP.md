@@ -14,6 +14,15 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M52 (1.50.0) removes shared credential injection and adds per-profile Trakt application
+  credentials, optional Fanart.tv personal keys, provider connection checks and phone entry.
+  See `src/views/trakt.py`, `src/phone_setup.py`, `tests/test_trakt.py`, and
+  `tests/test_phone_setup.py`. Live accounts still need testing.
+- TVDB requires a project key and potentially a subscriber PIN, so it is deferred under
+  the user-owned credential policy. IntroDB and AniSkip are already implemented.
+  AniSkip uses explicit MAL IDs. Addon IDs without a verified mapping fall back to chapters.
+  [TVDB licensing](https://support.thetvdb.com/kb/faq.php?id=62) ·
+  [IntroDB API](https://api.introdb.app/)
 - M51 (1.49.0) fixes reproducible Settings retry, HTTP seek error recovery and phone setup
   shutdown regressions. It keeps subtitle and skip clients open until their workers finish.
   Regression tests use `tests/test_navigation.py` and `tests/test_local_source.py`.
@@ -23,7 +32,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M52, replacing the existing shared Trakt build mechanism with user-owned credentials and verifies provider setup. M53–M57
+- Next is M53, which audits the existing video player. M53–M57
   cover playback, tracking, browse and Library, home theater, and security. M58–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
@@ -317,7 +326,7 @@ first lines of `handle_action`. Tests: `tests/test_ambient.py`, navigation test.
 | Migration safety | Done (existing) | `user_version`, transactional |
 | Backup/restore validation | Done | integrity, schema, profile checks (existing) + safety copy before restore |
 | Credential storage | Done | DB and backups chmod 600 (Trakt tokens); keys never in logs |
-| Trakt build-time credential exposure | Note | Client ID/secret are in the installed `build_config.py` (unavoidable for a desktop OAuth client; Trakt treats them as public for device flow) |
+| Optional provider credentials | Done (M52) | Each profile enters its own API credentials |
 | Addon URL / log sanitization | Done | `display_url` on screen; `SanitizingFilter` on the log file |
 | TLS verification | Done | requests defaults everywhere; no `verify=False` |
 | Image cache limits, worker cleanup, shutdown | Done (existing) | |

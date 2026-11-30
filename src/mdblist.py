@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from threading import Lock
 from typing import Callable
 
@@ -32,7 +32,7 @@ def valid_key(value: str) -> bool:
 
 @dataclass(frozen=True)
 class RatingsPrefs:
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     hero: bool = True
     details: bool = True
 
@@ -129,7 +129,12 @@ class MDBListClient:
             profile.set_setting(CACHE, dict(list(cache.items())[-CACHE_LIMIT:]))
         return ratings
 
-    def fetch(self, api_key: str, auth: str, kind: str, imdb: str) -> dict[str, float]:
+    def test_connection(self, api_key: str) -> None:
+        auth = hashlib.sha256(api_key.encode()).hexdigest()
+        self.fetch(api_key, auth, "movie", "tt0133093", allow_missing=False)
+
+    def fetch(self, api_key: str, auth: str, kind: str, imdb: str,
+              *, allow_missing: bool = True) -> dict[str, float]:
         now = self.clock()
         with self.lock:
             until, message = self.cooldown.get(auth, (0, ""))
@@ -144,7 +149,7 @@ class MDBListClient:
             raise RatingsError("Could not reach MDBList.") from None
         if response.status_code in (401, 403, 429):
             self.reject(auth, response)
-        if response.status_code == 404:
+        if response.status_code == 404 and allow_missing:
             return {}
         if response.status_code != 200:
             raise RatingsError(f"MDBList returned HTTP {response.status_code}.")

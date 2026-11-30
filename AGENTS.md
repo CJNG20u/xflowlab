@@ -193,7 +193,7 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   for the focused Home hero title and on Details. The surfaces have independent toggles.
   Persist only the scores and timestamps in the bounded profile cache. Mask the key.
   For artwork, use `metadata.merge_providers` in Home's focused title and Details.
-  Fanart.tv uses a project key and IMDb IDs, with localized artwork and a bounded profile cache.
+  Fanart.tv uses a project key, optional personal key, and IMDb IDs, with localized artwork and a bounded profile cache.
   TMDB respects the same language choice. Addon art is available while optional providers load.
   Apply phone artwork settings only after TV confirmation and mask submitted keys.
 - Local media folders (`local_media` setting) are served by `local_source.LocalSource` as a
@@ -203,7 +203,7 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.
 - Details ends with "Cast" (Trakt `/{movies|shows}/{imdb}/people`) and "More like this"
-  (`…/related`) in builds with Trakt; a cast chip opens `PersonView` (`/people/{slug}/movies|shows`).
+  (`…/related`) when Trakt credentials are configured; a cast chip opens `PersonView` (`/people/{slug}/movies|shows`).
   Trakt public answers are cached in memory 6 h (`TraktClient.public`). Bare-id cards get artwork
   through `window.hydrate_card`. `window.push_page` drops an older Details/Person page (tags
   are unique in Adw.NavigationView), so Back returns to where that chain started.
@@ -345,15 +345,24 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   the UI a new handle. A restore invalidates existing handles and reselects the profile.
 - Versioned migrations (`PRAGMA user_version`); backup/restore of the DB from Settings.
 
+## Optional provider credentials
+
+Each profile supplies its own third-party credentials. Stremio addons and local playback
+work without optional API providers. Build metadata and GitHub Actions must contain no
+provider credentials. Keep tokens in the private profile database, mask values on screen,
+redact logs and diagnostics, and use verified TLS. Phone setup accepts new values only
+after TV confirmation. Keep account replacement, credential removal, and account
+disconnection scoped to the initiating profile.
+
 ## Trakt (`src/trakt.py`)
 
 - **OAuth device flow** (no redirect URI): `POST /oauth/device/code` → show `user_code`,
   `verification_url` and a QR code → poll `POST /oauth/device/token` every `interval` s until
   approved/expired. Refresh tokens automatically before expiry.
-- Client ID/secret: environment `TRAKT_CLIENT_ID` / `TRAKT_CLIENT_SECRET` at **build time**
-  (GitHub secrets). `build-rpm.sh` writes them into `src/build_config.py`, which is git-ignored.
-  If empty, Settings shows "Trakt is not configured in this build" and the app works without it.
-  Never commit keys.
+- The user registers an application at [Trakt](https://trakt.tv/oauth/applications) and
+  enters its Client ID and Client Secret in Settings → Tracking or from the phone setup
+  page. The profile must have valid credentials before using Trakt. The device code
+  verifies the app ID, and token exchange verifies the secret.
 - Headers: `trakt-api-version: 2`, `trakt-api-key: <client id>`.
 - Scrobble start / pause / stop with progress %. Push manual watched marks to Trakt history.
 - On start and every 15 min: pull `/sync/playback` (Continue Watching), `/sync/watched/movies`,

@@ -32,7 +32,10 @@ from .fanart import FanartClient  # noqa: E402
 from .mdblist import (  # noqa: E402
     MDBListClient, RatingsError, RatingsPrefs, SETTING as RATINGS_SETTING, rating_line,
 )
-from .trakt import TraktError, cached_snapshot, list_progress, merge_progress  # noqa: E402
+from .trakt import (  # noqa: E402
+    CREDENTIALS as TRAKT_CREDENTIALS, TraktCredentials, TraktError, cached_snapshot,
+    list_progress, merge_progress,
+)
 
 from .views.common import PosterCard, ScrollBody, picture, title  # noqa: E402
 from .views.details import DetailsView  # noqa: E402
@@ -382,29 +385,34 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
     def choose_initial_profile(self, profiles: list[Profile], startup: dict) -> None:
         self.profiles = profiles
+        self.active_profile = None
+        self.local_config = local_source.Config()
+        self.stop_phone_setup()
+        self.trakt.start(None)
+        self.simkl_start(None)
+        self.settings_unlocked = False
+        self.last_focus.clear()
+        if self.search is not None:
+            self.search.cancel()
+        if self.home is not None:
+            self.home.hero.cancel_requests()
+        self.apply_appearance(Appearance())
+        buttons = [avatar(profile, assets=self.avatar_assets) for profile in profiles]
+        for button, profile in zip(buttons, profiles):
+            button.connect("clicked", lambda _, profile=profile: self.switch_profile(profile))
+        self.build_page("Choose a profile", buttons, grid=True)
+        self.nav.replace([self.pages["Choose a profile"]])
         last = next((profile for profile in profiles
                      if startup.get("mode") == "Last"
                      and profile.id == startup.get("last")), None)
         if len(profiles) == 1 or last is not None:
             self.switch_profile(last or profiles[0])
-        else:
-            self.active_profile = None
-            self.trakt.start(None)
-            self.simkl_start(None)
-            if self.search is not None:
-                self.search.cancel()
-            self.apply_appearance(Appearance())
-            buttons = [avatar(profile, assets=self.avatar_assets) for profile in profiles]
-            for button, profile in zip(buttons, profiles):
-                button.connect("clicked", lambda _, profile=profile: self.switch_profile(profile))
-            self.build_page("Choose a profile", buttons, grid=True)
-            self.nav.replace([self.pages["Choose a profile"]])
 
     def switch_profile(self, profile: Profile) -> None:
         """Read profile settings off the UI thread before offering the PIN if required."""
         data = self.database.for_profile(profile.id)
         keys = (parental.SETTING, local_source.SETTING, "appearance", "stream_chip",
-                TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING)
+                TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING, TRAKT_CREDENTIALS)
 
         def ready(values: dict[str, object]) -> None:
             lock = parental.Lock.load(values.get(parental.SETTING))
@@ -462,6 +470,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         if self.search is not None:
             self.search.cancel()
         self.active_profile = active = data
+        self.trakt.set_credentials(data, TraktCredentials.load(values.get(TRAKT_CREDENTIALS)))
         self.settings_values = {}
         self.settings_hub.reset_panes()
         self.mdblist_prefs = RatingsPrefs.load(values.get(RATINGS_SETTING))
@@ -611,12 +620,13 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                                lambda: self.enrich_metadata(profile, prefs, meta), done,
                                lambda _: None)
 
+        client = self.trakt.client
         view = HomeView(profile, self.addon_client, self.images, submit, self.open_details,
                         lambda: self.content_ready("Home"),
-                        trakt_configured=self.trakt.client.configured,
+                        trakt_configured=client.configured,
                         show_art=self.set_stage_art, see_all=self.see_all,
-                        discover=lambda key: self.trakt.client.discover(profile, key),
-                        trakt_client=self.trakt.client if self.trakt.client.configured else None,
+                        discover=lambda key: client.discover(profile, key),
+                        trakt_client=client if client.configured else None,
                         fetch_ratings=fetch_ratings, fetch_artwork=fetch_artwork,
                         open_collection=self.show_collection)
         self.home = view
@@ -913,7 +923,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         if prefs.fanart_key:
             try:
                 fanart = self.fanart.artwork(profile, prefs.fanart_key, type_, imdb,
-                                             prefs.artwork_language)
+                                             prefs.artwork_language, prefs.fanart_personal_key)
             except MetadataError as error:
                 log.info("Fanart.tv: %s", error)
         return merge_providers(meta, tmdb, fanart, prefs.preferred_artwork)
@@ -932,7 +942,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                 prefs.tmdb_key, type_, imdb, prefs.artwork_language)
         if prefs.fanart_key:
             jobs["fanart"] = lambda: self.fanart.artwork(
-                profile, prefs.fanart_key, type_, imdb, prefs.artwork_language)
+                profile, prefs.fanart_key, type_, imdb, prefs.artwork_language,
+                prefs.fanart_personal_key)
         results: dict[str, Json] = {}
         errors: dict[str, str] = {}
         view.show_artwork_status("Loading extra metadata and artwork…")
@@ -966,10 +977,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.profiles = profiles
         active_id = self.active_profile.profile_id if self.active_profile is not None else None
         if not any(profile.id == active_id for profile in profiles):
-            active_id = profiles[0].id
-            self.active_profile = self.database.for_profile(active_id)
-            self.home_dirty = True
-            self.last_focus.clear()
+            self.choose_initial_profile(profiles, {})
+            return
         buttons = [self.button("Add profile", self.add_profile)]
         for profile in profiles:
             button = avatar(profile, active=profile.id == active_id, assets=self.avatar_assets)
@@ -1128,6 +1137,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         def close_clients() -> None:
             self.worker.shutdown(wait=True)
             self.browse_worker.shutdown(wait=True)
+            self.trakt.finish_close()
             self.skip_provider.close()
             self.subtitle_cache.close()
             if self.local is not None:

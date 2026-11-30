@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.49.0
+Version:        1.50.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.50.0-1
+- Configure optional API credentials per profile and remove shared build credentials
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.49.0-1
 - Recover Settings loads, nonblocking phone shutdown and local seek errors
 

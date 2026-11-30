@@ -22,7 +22,7 @@ from .playback_logic import format_time
 URL = re.compile(r"\b(?:https?|stremio)://[^\s\"'<>]+", re.IGNORECASE)
 SECRET = re.compile(
     r"(?i)\b(access_token|refresh_token|api[_-]?key|apikey|token|password|secret|authorization"
-    r"|x-emby-token|x-mediabrowser-token|client_secret)"
+    r"|x-emby-token|x-mediabrowser-token|client[_-]key|client_secret)"
     r"(\s*[=:]\s*|\"\s*:\s*\")(?:(?:Bearer|Basic)\s+)?[^\s\"&,;]+")
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_-]{32,}\b")
 

@@ -619,4 +619,7 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: window.popover is not None)
     press(["1", "2", "3", "4", "OK"])
     wait_for(lambda: window.active_profile.profile_id == target.id)
+    window.change_profiles(lambda: window.database.delete_profile(target.id))
+    wait_for(lambda: window.section() == "Choose a profile")
+    assert window.active_profile is None
     window.close()

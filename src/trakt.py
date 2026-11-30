@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import OrderedDict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from math import isfinite
 from threading import Lock
@@ -18,13 +18,9 @@ from .db import ProfileData, Progress, TraktAuth
 from .home_rows import TRAKT_LIST_PREFIX
 from . import sync_queue
 
-try:
-    from .build_config import TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET
-except ImportError:
-    TRAKT_CLIENT_ID = TRAKT_CLIENT_SECRET = ""
-
 API = "https://api.trakt.tv"
 SYNC_INTERVAL = 15 * 60
+CREDENTIALS = "trakt_credentials"
 CACHE = "trakt_snapshot"
 DISCOVER_CACHE = "trakt_discover"  # {row key: {"at": unix time, "items": [metas]}}
 DISCOVER_TTL = 6 * 3600
@@ -52,6 +48,31 @@ IMDB = re.compile(r"tt[0-9]+")
 
 class TraktError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class TraktCredentials:
+    client_id: str = field(default="", repr=False)
+    secret: str = field(default="", repr=False)
+
+    @classmethod
+    def load(cls, raw: object) -> TraktCredentials:
+        if not isinstance(raw, dict):
+            return cls()
+        client_id, secret = raw.get("client_id"), raw.get("secret")
+        if not isinstance(client_id, str) or not isinstance(secret, str):
+            return cls()
+        if not all(re.fullmatch(r"[A-Za-z0-9_-]{16,128}", value)
+                   for value in (client_id, secret)):
+            return cls()
+        return cls(client_id, secret)
+
+    def save(self, profile: ProfileData) -> None:
+        if self == self.load(profile.get_setting(CREDENTIALS)):
+            return
+        profile.clear_trakt((CACHE, DISCOVER_CACHE, sync_queue.QUEUE_SETTING,
+                             sync_queue.STATUS_SETTING, CREDENTIALS),
+                            (CREDENTIALS, asdict(self)) if self.client_id else None)
 
 
 @dataclass(frozen=True)
@@ -123,7 +144,7 @@ def list_progress(profile: ProfileData) -> list[Progress]:
 class TraktClient:
     """Use one instance from a serialized worker to keep token rotation ordered."""
 
-    def __init__(self, client_id: str = TRAKT_CLIENT_ID, secret: str = TRAKT_CLIENT_SECRET,
+    def __init__(self, client_id: str = "", secret: str = "",
                  session: requests.Session | None = None) -> None:
         self.client_id = client_id
         self.secret = secret
@@ -142,7 +163,7 @@ class TraktClient:
 
     def request(self, method: str, path: str, token: str = "", **kwargs: Any) -> requests.Response:
         if not self.configured:
-            raise TraktError("Trakt is not configured in this build")
+            raise TraktError("Trakt is not configured. Enter your application credentials in Settings.")
         headers = {"trakt-api-version": "2", "trakt-api-key": self.client_id,
                    "Content-Type": "application/json", "User-Agent": f"xCinemaLab/{VERSION}"}
         if token:
@@ -163,6 +184,9 @@ class TraktClient:
             return response.json()
         except ValueError:
             raise TraktError("Trakt returned invalid data.") from None
+
+    def test_connection(self) -> None:
+        self.data(self.request("GET", "/movies/trending?limit=1"))
 
     def device_code(self) -> DeviceCode:
         data = self.data(self.request("POST", "/oauth/device/code",

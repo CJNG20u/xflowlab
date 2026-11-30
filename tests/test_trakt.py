@@ -39,6 +39,33 @@ class TraktTests(unittest.TestCase):
     def authorize(self, expires: int = 4_000_000_000) -> None:
         self.profile.set_trakt_auth(TraktAuth("access", "refresh", expires, "viewer"))
 
+    def test_application_credentials_are_isolated_and_reset_only_their_account(self) -> None:
+        from src.trakt import CREDENTIALS, TraktCredentials
+
+        other = self.db.for_profile(self.db.add_profile("Other").id)
+        first = TraktCredentials("client-a" * 4, "secret-a" * 4)
+        second = TraktCredentials("client-b" * 4, "secret-b" * 4)
+        first.save(self.profile)
+        second.save(other)
+        self.authorize()
+        other.set_trakt_auth(self.profile.get_trakt_auth())
+        first.save(self.profile)
+        self.assertIsNotNone(self.profile.get_trakt_auth())
+        self.assertEqual(TraktCredentials.load(other.get_setting(CREDENTIALS)), second)
+        TraktCredentials().save(self.profile)
+        self.assertIsNone(self.profile.get_setting(CREDENTIALS))
+        self.assertIsNone(self.profile.get_trakt_auth())
+        self.assertIsNotNone(other.get_trakt_auth())
+        self.assertNotIn(second.secret, repr(second))
+        self.assertFalse(TraktClient().configured)
+
+    def test_application_id_connection_uses_user_key(self) -> None:
+        self.session.request.return_value = response(200, [])
+        self.client.test_connection()
+        args = self.session.request.call_args
+        self.assertEqual(args.kwargs["headers"]["trakt-api-key"], "client-id")
+        self.assertNotIn("client-secret", str(args))
+
     def test_custom_lists_pagination_and_profile_cache(self) -> None:
         self.authorize()
         self.session.request.side_effect = [
