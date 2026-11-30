@@ -91,10 +91,15 @@ def merge_progress(local: list[Progress], remote: list[Progress]) -> list[Progre
 
 
 def cached_snapshot(profile: ProfileData) -> tuple[list[Progress], list[dict[str, Any]]]:
+    """Remote progress (Trakt, plus Simkl history when signed in) and the Trakt watchlist."""
+    from .simkl import cached_progress as simkl_progress
+
+    simkl = simkl_progress(profile)
     snapshot = profile.get_setting(CACHE, {})
     if not isinstance(snapshot, dict) or not profile.get_trakt_auth():
-        return [], []
-    return [Progress(**item) for item in snapshot.get("progress", [])], snapshot.get("watchlist", [])
+        return simkl, []
+    trakt = [Progress(**item) for item in snapshot.get("progress", [])]
+    return (merge_progress(trakt, simkl) if simkl else trakt), snapshot.get("watchlist", [])
 
 
 def list_progress(profile: ProfileData) -> list[Progress]:

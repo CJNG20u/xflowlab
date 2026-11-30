@@ -300,6 +300,14 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.32.0 — Simkl (bring your own client ID)
+
+- [ ] On simkl.com → Settings → Developer, create a free app of type "TV, devices & command line" and copy its client ID.
+- [ ] Settings → Set up from phone → paste it in "Simkl client ID" → confirm on the TV. Settings → Tracking → Simkl shows "•••• last4".
+- [ ] Simkl account → a QR code and code appear; approve on the phone. The row turns "Signed in" and your Simkl history fills Continue Watching/Up Next/watched marks.
+- [ ] Finish a movie or episode (or Mark watched): it appears in your Simkl history within a minute.
+- [ ] Sign out: Simkl-only watched marks disappear from the screens; nothing is deleted on Simkl.
+
 ### 1.31.0 — Trakt trending and recommendations rows
 
 - [ ] Settings → Content & Discovery → Home rows: switch on "Trending Movies · Trakt" (works without signing in). Home shows a row of currently trending films with posters.

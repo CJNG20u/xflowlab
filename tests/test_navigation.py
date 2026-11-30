@@ -316,6 +316,7 @@ def test_window(tmp_path, monkeypatch):
     assert hub.stack.get_visible_child_name() == "Content & Discovery"
     assert titled("Content & Discovery", "Media folders") is not None
     assert titled("Content & Discovery", "Jellyfin") is not None
+    assert titled("Tracking", "Simkl client ID") is not None  # bring-your-own Simkl app
     window.handle_action(Action.DPAD_DOWN)
     assert window.get_focus() == categories["Appearance"]
     assert categories["Appearance"].has_css_class("selected")

@@ -52,12 +52,13 @@ class Changes:
     jellyfin_server: str = ""
     jellyfin_user: str = ""
     jellyfin_password: str = ""
+    simkl_client_id: str = ""
 
     @property
     def empty(self) -> bool:
         return not (self.addons or self.audio_languages or self.subtitle_languages
                     or self.resolution or self.tmdb_key or self.folders
-                    or self.jellyfin_server)
+                    or self.jellyfin_server or self.simkl_client_id)
 
     def summary(self) -> list[str]:
         lines = [f"Install addon: {display}" for display in self.addon_hosts()]
@@ -70,6 +71,8 @@ class Changes:
         if self.tmdb_key:
             lines.append(f"TMDB key ending in {self.tmdb_key[-4:]}")
         lines += [f"Add media folder: {folder}" for folder in self.folders]
+        if self.simkl_client_id:
+            lines.append(f"Simkl client ID ending in {self.simkl_client_id[-4:]}")
         if self.jellyfin_server:
             lines.append(f"Sign in to Jellyfin at {self.jellyfin_server} as "
                          f"{self.jellyfin_user}")
@@ -116,6 +119,9 @@ def parse_form(body: str) -> tuple[str, Changes]:
                     if line.strip())[:20] if "folders" in form else ()
     if any(not folder.startswith(("/", "~")) for folder in folders):
         raise ValueError("Folders are full paths like /home/you/Videos.")
+    simkl = one("simkl", 200).strip() if "simkl" in form else ""
+    if simkl and not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", simkl):
+        raise ValueError("That doesn't look like a Simkl client ID.")
     server = one("jf_server", 300) if "jf_server" in form else ""
     user = one("jf_user", 200) if "jf_user" in form else ""
     password = one("jf_password", 500) if "jf_password" in form else ""
@@ -126,7 +132,7 @@ def parse_form(body: str) -> tuple[str, Changes]:
                              "and a user name.")
         server = parts.geturl()
     return one("csrf", 100), Changes(tuple(addons[:20]), languages[0], languages[1], resolution,
-                                     tmdb, folders, server, user, password)
+                                     tmdb, folders, server, user, password, simkl)
 
 
 def lan_address() -> str:
@@ -166,6 +172,9 @@ name="resolution">{resolutions}</select></section>
 <section><label for="tmdb">TMDB API key or read access token (optional)</label>
 <input id="tmdb" name="tmdb" type="password" autocomplete="off">
 <p>Never shown again after sending.</p></section>
+<section><label for="simkl">Simkl client ID (optional; free app at simkl.com → Settings →
+Developer, type "TV, devices &amp; command line")</label>
+<input id="simkl" name="simkl" autocomplete="off"></section>
 <section><label for="folders">Media folders on the PC — one path per line</label>
 <textarea id="folders" name="folders" rows="2" placeholder="/home/you/Videos"></textarea>
 <label for="jf_server">Jellyfin server (optional)</label>

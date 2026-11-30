@@ -85,6 +85,8 @@ from .stream_selector import (  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
 from .controllers.settings import SettingsController  # noqa: E402
 from .controllers.addons import AddonsController  # noqa: E402
+from .controllers.simkl import SimklController  # noqa: E402
+from .simkl import SimklClient  # noqa: E402
 
 Result = TypeVar("Result")
 
@@ -99,7 +101,8 @@ GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
                   "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
 
 
-class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
+class CinemaWindow(SettingsController, AddonsController, SimklController,
+                   Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
                  database: Database | None = None) -> None:
         super().__init__(application=application, title="xCinemaLab")
@@ -118,6 +121,8 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         self.local_config = local_source.Config()
         self.local: local_source.LocalSource | None = None
         self.jellyfin_items: dict[str, str] = {}  # video id -> Jellyfin item id
+        self.simkl = SimklClient()
+        self.simkl_timer = 0
         try:
             secret, device = local_source.identity(self.database.path.with_name("local-addon.json"))
             self.local = local_source.LocalSource(lambda: self.local_config, secret, VERSION,
@@ -389,6 +394,7 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         else:
             self.active_profile = None
             self.trakt.start(None)
+            self.simkl_start(None)
             if self.search is not None:
                 self.search.cancel()
             self.apply_appearance(Appearance())
@@ -466,6 +472,7 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
         self.prepare_home()
         self.prepare_collection_pages(self.active_profile)
         self.trakt.start(self.active_profile)
+        self.simkl_start(self.active_profile)
         self.nav.replace([self.pages["Home"]])
         self.restore_focus()
 
@@ -682,6 +689,7 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
                 view.mark_button.set_sensitive(True)
                 view.record_progress(progress)
                 self.trakt.mark(profile, progress)
+                self.simkl_mark(profile, progress)
                 self.refresh_continue_watching()
                 self.notify("Marked watched")
                 self.content_ready("Details")
@@ -712,6 +720,7 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
                         view.update_progress(progress)
                     for mark in marks:
                         self.trakt.mark(profile, mark, watched=watched)
+                        self.simkl_mark(profile, mark)
                     self.refresh_continue_watching()
                     scope = f"Season {season_number}" if season_number is not None else "Series"
                     self.notify(f"{scope} marked {'watched' if watched else 'unwatched'}")
@@ -1049,7 +1058,9 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
                                     self.show_popover,
                                     lambda event, item: (self.trakt.event(profile, event,
                                                                           item),
-                                                         self.report_jellyfin(event, item)),
+                                                         self.report_jellyfin(event, item),
+                                                         event == "stop" and item.watched
+                                                         and self.simkl_mark(profile, item)),
                                     heading=heading, subheading=subheading,
                                     episodes=episodes if request.type == "series" else None,
                                     play_episode=play_episode, switch_stream=self.stop_playback,
@@ -1596,6 +1607,7 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
                 def push() -> bool:
                     if not self.closed:
                         self.trakt.mark(profile, progress)
+                        self.simkl_mark(profile, progress)
                     return GLib.SOURCE_REMOVE
 
                 def change() -> tuple[list[Addon], list[Progress]]:
@@ -1843,6 +1855,9 @@ class CinemaWindow(SettingsController, AddonsController, Adw.ApplicationWindow):
             self.search.cancel()
         self.stop_playback()
         self.trakt.close()
+        if self.simkl_timer:
+            GLib.source_remove(self.simkl_timer)
+        self.browse_worker.submit(self.simkl.close)
         self.worker.shutdown(wait=False)
         if self.addon_job is not None:
             self.addon_job.cancel()

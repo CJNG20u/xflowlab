@@ -3,7 +3,7 @@
 A remote-first, Nuvio/Stremio-style movies & series app for a Linux HTPC (Fedora KDE / Plasma
 Bigscreen), shipped as a native **noarch RPM**. It browses catalogs and finds streams through
 **Stremio addons**, plays them in an **embedded libmpv** player, and syncs history / progress /
-watchlist with **Trakt**. No account server: all data is local, Trakt is the only sync.
+watchlist with **Trakt**. No account server: all data is local; Trakt and Simkl are the sync options.
 
 It is the sibling of **xStreamLab** (`CJNG20u/xlab-tv`, IPTV player) and must feel and be built
 the same way. The modules copied from xStreamLab into this repo (see "Seeded from xStreamLab")
@@ -75,6 +75,8 @@ src/
   local_source.py       Local folders + Jellyfin as a built-in addon on 127.0.0.1 (secret link)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
+  simkl.py              Simkl (user-supplied client ID): device sign-in, history pull/push
+  controllers/simkl.py  SimklController mixin: Tracking → Simkl rows, sign-in dialog, timer
   images.py             Async poster/backdrop loader + disk cache
   views/
     home.py             Hero + rows (Continue Watching, Trakt Watchlist, addon catalogs)
@@ -322,6 +324,10 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - History changes that can't reach Trakt wait in `trakt_queue` (`src/sync_queue.py`) and are
   flushed before every sync; unwatched marks use `/sync/history/remove`. `trakt_status`
   records the last success or error for Settings → Tracking (Sync now, Waiting to send).
+- Simkl (`src/simkl.py`, setting `simkl`, cache `simkl_snapshot`): each user registers a free
+  Simkl app (type TV/devices, no secret) and enters its client ID; nothing is built in.
+  `trakt.cached_snapshot` merges Simkl watched history into remote progress. Pull only after
+  `/sync/activities` changes (every 30 min); finished items go to `/sync/history`.
 - Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`. Cache the latest Trakt snapshot
   separately from local progress so sign-out can remove the synced data from the UI.
 

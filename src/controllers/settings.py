@@ -39,6 +39,7 @@ from ..views.tv import (  # noqa: E402
 )
 from ..library_logic import RECENT, UP_NEXT  # noqa: E402
 from ..trakt import DISCOVER_NAMES  # noqa: E402
+from ..simkl import SETTING as SIMKL_SETTING, Account as SimklAccount  # noqa: E402
 from ..external_subtitles import (  # noqa: E402
     SETTING as SUBS_SETTING, HI_MODES, NAMES as LANGUAGE_NAMES, SubtitlePrefs, language_name,
 )
@@ -311,6 +312,7 @@ class SettingsController:
                 "diagnostics": self.system_facts(len(addons)),
                 "ambient": AmbientPrefs.load(profile.get_setting(AMBIENT_SETTING)),
                 "metadata": MetadataPrefs.load(profile.get_setting(METADATA_SETTING)),
+                "simkl": SimklAccount.load(profile.get_setting(SIMKL_SETTING)),
                 "startup": self.startup_mode(),
                 "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
                 if isinstance(profile.get_setting(updates.SETTING), dict) else True,
@@ -471,7 +473,7 @@ class SettingsController:
                    SettingRow("Waiting to send", "Changes kept while Trakt couldn't be reached",
                               str(values.get("sync_queue", 0)))]
                   if values.get("trakt") else []),
-            ])],
+            ]), self.simkl_group(values)],
             "Advanced": [
                 SettingGroup("Backup", [
                     SettingRow("Back up now", "Save every profile to the backup file",
@@ -1238,6 +1240,11 @@ class SettingsController:
                 if changes.folders or changes.jellyfin_server:
                     profile.set_setting(local_source.SETTING, self.local_config.dump())
                     self.sync_local_addon(profile)
+                if changes.simkl_client_id:
+                    account = SimklAccount.load(profile.get_setting(SIMKL_SETTING))
+                    if account.client_id != changes.simkl_client_id:
+                        profile.set_setting(SIMKL_SETTING,
+                                            SimklAccount(changes.simkl_client_id).dump())
                 if changes.tmdb_key:
                     current = MetadataPrefs.load(profile.get_setting(METADATA_SETTING))
                     updated = replace(current, tmdb_key=changes.tmdb_key)

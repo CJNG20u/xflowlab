@@ -96,3 +96,11 @@ def test_parse_form_media_folders_and_jellyfin():
                 {"csrf": "a", "jf_server": "ftp://x.test", "jf_user": "u"}):
         with pytest.raises(ValueError):
             parse_form(urlencode(bad))
+
+
+def test_parse_form_simkl_client_id():
+    _, changes = parse_form(urlencode({"csrf": "a", "simkl": " " + "b" * 32 + " "}))
+    assert changes.simkl_client_id == "b" * 32 and not changes.empty
+    assert any(line.endswith("bbbb") for line in changes.summary())
+    with pytest.raises(ValueError):
+        parse_form(urlencode({"csrf": "a", "simkl": "short"}))

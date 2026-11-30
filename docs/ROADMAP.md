@@ -22,7 +22,7 @@ Release tags are created by the owner only.
 | 4 | External subtitles | **Done (1.15.0)** — HW check pending | 2 |
 | 5 | Rich metadata and artwork | Partial (1.25.0) | User-supplied keys |
 | 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
-| 7 | Tracking and sync | Partial (1.21.0) — Simkl Blocked | — |
+| 7 | Tracking and sync | Partial (1.32.0) — Simkl done (own client ID) | — |
 | 8 | Set up from phone | **Done (1.24.0)** — HW check pending | — |
 | 9 | Profiles and parental controls | Partial (1.23.0) | 5 (more ratings) |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
@@ -178,7 +178,7 @@ Code: `src/sync_queue.py`, `TraktClient.flush` / `push_watched(remove=)`,
 | Sync now + last status + clear errors | Done | `trakt_status`; refresh failures say to sign in again |
 | Trakt recommendations rows | Done (1.31.0) | Opt-in Home rows from `/recommendations/movies|shows` (sign-in), 6 h cache |
 | Trakt custom lists | Missing | `/users/me/lists` |
-| Simkl | **Blocked** | Needs a Simkl app client id registered by the owner |
+| Simkl | Done (1.32.0) | Bring your own free client ID (per profile, phone page); device sign-in, history pull gated by `/sync/activities`, watched marks pushed |
 | Duplicate history across providers | N/A | Only Trakt exists |
 
 ## 8 — Set up from phone — Done (1.24.0)
@@ -327,4 +327,4 @@ playback start/stop → `controllers/playback.py`; addons page → `views/addons
 Done this run (1.26.0–1.31.0): Jellyfin + local media and playback reporting (12), Settings/Addons
 split into controllers (17), trailers (5), Up Next (6), profile colours (9), Trakt trending and
 recommendations rows (6/7). Next candidates: Trakt custom lists, upcoming-episodes calendar,
-actor pages, picture avatars, `controllers/playback.py`. Blocked: Simkl client id, licence.
+actor pages, picture avatars, `controllers/playback.py`. Blocked: licence.
