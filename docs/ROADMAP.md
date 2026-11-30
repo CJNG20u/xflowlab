@@ -156,14 +156,15 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Popular movies/series | Done (existing) | Cinemeta "Popular" catalog rows |
 | Up Next | Done (1.29.0) | Opt-in Home row: next released, unwatched episode after the last finished one (series meta via addons, off the main thread) |
 | Trending / recommendations | Done (1.31.0) | Opt-in Trakt rows: Trending Movies/Series (public), Recommended (signed in) |
-| New / upcoming / Trakt lists | Missing | |
+| New releases | Done (1.34.0) | Opt-in "Box Office · Trakt" and "New on Disc & Digital · Trakt" (last 30 days, most voted) |
+| Trakt lists | Missing | |
 | Custom collections, favorites | Missing | Library is the favorites list today |
 | Library filters (type, unwatched, watched, in progress) | Done | |
 | Sorts (title, added, last watched, year, rating) | Done | Unknown year/rating last |
 | Completion %, watched indicators | Done | "N of M episodes" when the episode list is known |
 | Remove from Continue Watching | Done | Poster long-press |
 | Mark season / series watched or unwatched | Done | Details → Watched…; unwatched is local only |
-| Upcoming episode calendar | Missing | Needs air dates across series (meta per series) |
+| Upcoming episode calendar | Done (1.34.0) | Opt-in "Upcoming Episodes" row: next 14 days for series you watch, labelled Today/Tomorrow/Wed 3 Dec |
 | Discover genre, catalog, type, paging, remembered filters, focus | Done | Year/rating filters only exist if an addon offers them as extras — not added |
 
 ## 7 — Tracking and sync — Partial (1.21.0)

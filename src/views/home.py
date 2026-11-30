@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from collections.abc import Callable, Iterable
 
 from gi.repository import GLib, Gtk
@@ -11,7 +12,8 @@ from ..db import Addon, ProfileData, Progress
 from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
 from ..images import ImageLoader
 from ..library_logic import (
-    RECENT, UP_NEXT, next_episode, recently_watched, up_next_candidates,
+    RECENT, UP_NEXT, UPCOMING, air_label, followed_series, next_episode, recently_watched,
+    up_next_candidates, upcoming_episodes,
 )
 from ..trakt import DISCOVER_NAMES, cached_snapshot, merge_progress
 from .. import layout, parental
@@ -116,6 +118,9 @@ class HomeView(Gtk.Box):
         self.upnext_row = self.make_row("Up Next", self.body, UP_NEXT)
         self.upnext_row.box.set_visible(False)
         self.upnext_key: list[tuple[str, str]] | None = None
+        self.upcoming_row = self.make_row("Upcoming Episodes", self.body, UPCOMING)
+        self.upcoming_row.box.set_visible(False)
+        self.upcoming_key: list[str] | None = None
         self.watchlist_row = (self.make_row("Trakt Watchlist", self.body, WATCHLIST)
                               if trakt_configured else None)
         self.watchlist: list[Json] | None = None
@@ -208,11 +213,13 @@ class HomeView(Gtk.Box):
         self.update_continue(addons, progress)
         self.update_recent(addons, progress)
         self.update_up_next(addons, progress)
+        self.update_upcoming(addons, progress)
         enabled = [addon for addon in addons if addon.enabled]
         if not enabled:
             self.body.append(label("No enabled addons."))
         catalogs = {key: (addon, catalog) for key, _, addon, catalog in catalog_rows(enabled)}
-        fixed = {CONTINUE: self.continue_row, UP_NEXT: self.upnext_row, RECENT: self.recent_row}
+        fixed = {CONTINUE: self.continue_row, UP_NEXT: self.upnext_row,
+                 UPCOMING: self.upcoming_row, RECENT: self.recent_row}
         if self.watchlist_row is not None:
             fixed[WATCHLIST] = self.watchlist_row
         fixed.update(self.discover_rows)
@@ -221,7 +228,7 @@ class HomeView(Gtk.Box):
             if key in fixed:
                 box = fixed[key].box
                 box.set_visible(layout.visible(key)
-                                and (key not in (CONTINUE, UP_NEXT, RECENT,
+                                and (key not in (CONTINUE, UP_NEXT, UPCOMING, RECENT,
                                                  *self.discover_rows)
                                      or bool(fixed[key].buttons)))
                 if key in self.discover_rows and layout.visible(key):
@@ -427,6 +434,46 @@ class HomeView(Gtk.Box):
             for meta, video in found:
                 card = WideCard(meta, self.images, row.scroll, progress=Progress(
                     "series", meta["id"], video["id"], 0, 0, False, ""))
+                card.connect("clicked", self.open_details)
+                row.append(card)
+            row.box.set_visible(bool(found))
+            self.focus_ready()
+
+        self.submit(job, done, lambda _: None)
+
+    def update_upcoming(self, addons: list[Addon], progress: list[Progress]) -> None:
+        """Episodes of series you watch airing in the next two weeks; hidden when empty."""
+        row = self.upcoming_row
+        series = followed_series(progress) if self.layout.visible(UPCOMING) else []
+        if series == self.upcoming_key:
+            return
+        self.upcoming_key = series
+        if not series:
+            row.clear()
+            row.box.set_visible(False)
+            return
+        client = self.client
+        today = datetime.now().date().isoformat()
+
+        def job() -> list[tuple[str, Json, Json]]:
+            found = []
+            for meta_id in series:
+                try:
+                    meta = find_meta(client, addons, "series", meta_id)
+                except Exception:
+                    continue
+                found += [(date, meta, video) for date, video in upcoming_episodes(meta, today)]
+            return sorted(found, key=lambda entry: entry[0])[:30]
+
+        def done(found: list[tuple[str, Json, Json]]) -> None:
+            if self.upcoming_key is not series:
+                return
+            row.clear()
+            row.message("")
+            for date, meta, video in found:
+                card = WideCard(meta, self.images, row.scroll, progress=Progress(
+                    "series", meta["id"], video["id"], 0, 0, False, ""),
+                    note=air_label(date, today))
                 card.connect("clicked", self.open_details)
                 row.append(card)
             row.box.set_visible(bool(found))

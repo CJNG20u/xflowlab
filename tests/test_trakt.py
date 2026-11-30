@@ -186,6 +186,19 @@ class TraktTests(unittest.TestCase):
         self.assertEqual(self.client.people("movie", "not-imdb"), [])
         self.assertEqual(self.client.credits("../x"), [])
 
+    def test_new_on_digital_uses_last_30_days_most_voted(self) -> None:
+        self.session.request.side_effect = [response(200, [
+            {"released": "2026-11-10", "movie": {"title": "Small", "votes": 3,
+                                                 "ids": {"imdb": "tt0000003"}}},
+            {"released": "2026-11-12", "movie": {"title": "Big", "votes": 9000,
+                                                 "ids": {"imdb": "tt0000004"}}}])]
+        now = 1_795_000_000  # 2026-11-18 UTC
+        items = self.client.discover(self.profile, "trakt-new-digital", now=now)
+        self.assertEqual([item["name"] for item in items], ["Big", "Small"])
+        call = self.session.request.call_args
+        self.assertEqual(call.args[1], API + "/calendars/all/dvd/2026-10-19/31")
+        self.assertEqual(call.kwargs["params"], {"extended": "full"})
+
     def test_failed_pull_keeps_previous_snapshot(self) -> None:
         self.authorize()
         self.profile.set_setting("trakt_snapshot", {"watchlist": [{"id": "tt01"}]})

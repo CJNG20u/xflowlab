@@ -30,12 +30,17 @@ DISCOVER_ROWS = {
     "trakt-trending-series": ("/shows/trending", "series", False),
     "trakt-recommended-movies": ("/recommendations/movies", "movie", True),
     "trakt-recommended-series": ("/recommendations/shows", "series", True),
+    "trakt-boxoffice": ("/movies/boxoffice", "movie", False),
+    # Path filled in with the last 30 days; most-voted first so known titles lead.
+    "trakt-new-digital": ("/calendars/all/dvd/{start}/31", "movie", False),
 }
 DISCOVER_NAMES = {
     "trakt-trending-movies": "Trending Movies · Trakt",
     "trakt-trending-series": "Trending Series · Trakt",
     "trakt-recommended-movies": "Recommended Movies · Trakt",
     "trakt-recommended-series": "Recommended Series · Trakt",
+    "trakt-boxoffice": "Box Office · Trakt",
+    "trakt-new-digital": "New on Disc & Digital · Trakt",
 }
 IMDB = re.compile(r"tt[0-9]+")
 
@@ -241,14 +246,23 @@ class TraktClient:
         if isinstance(entry, dict) and isinstance(entry.get("items"), list) \
                 and 0 <= now - float(entry.get("at") or 0) < DISCOVER_TTL:
             return entry["items"]
+        params: dict[str, str] = {"limit": "30"}
+        if "{start}" in path:
+            start = datetime.fromtimestamp(now, timezone.utc).date().toordinal() - 30
+            path = path.format(start=datetime.fromordinal(start).date().isoformat())
+            params = {"extended": "full"}
         if private:
             if profile.get_trakt_auth() is None:
                 return []
-            response = self.authenticated(profile, "GET", path, params={"limit": 30})
+            response = self.authenticated(profile, "GET", path, params=params)
         else:
-            response = self.request("GET", path, params={"limit": 30})
+            response = self.request("GET", path, params=params)
         data = self.data(response)
-        items = discover_metas(data if isinstance(data, list) else [], type_)
+        rows = data if isinstance(data, list) else []
+        if "extended" in params:
+            rows = sorted((row for row in rows if isinstance(row, dict)),
+                          key=lambda row: -votes(row.get("movie")))[:30]
+        items = discover_metas(rows, type_)
         profile.set_setting(DISCOVER_CACHE, {**cache, key: {"at": now, "items": items}})
         return items
 
@@ -453,3 +467,8 @@ def discover_metas(rows: list[Any], type_: str) -> list[dict[str, Any]]:
                 meta["releaseInfo"] = str(media["year"])
             metas.setdefault(item_id, meta)
     return list(metas.values())
+
+
+def votes(media: object) -> int:
+    value = media.get("votes") if isinstance(media, dict) else None
+    return value if isinstance(value, int) else 0

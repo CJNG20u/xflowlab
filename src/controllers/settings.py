@@ -37,7 +37,7 @@ from ..views.settings_hub import SettingGroup, SettingRow  # noqa: E402
 from ..views.tv import (  # noqa: E402
     action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
 )
-from ..library_logic import RECENT, UP_NEXT  # noqa: E402
+from ..library_logic import RECENT, UP_NEXT, UPCOMING  # noqa: E402
 from ..trakt import DISCOVER_NAMES  # noqa: E402
 from ..simkl import SETTING as SIMKL_SETTING, Account as SimklAccount  # noqa: E402
 from ..external_subtitles import (  # noqa: E402
@@ -143,6 +143,7 @@ class SettingsController:
 
         def read() -> tuple[list[tuple[str, str]], RowLayout]:
             names = [(CONTINUE, "Continue Watching"), (UP_NEXT, "Up Next"),
+                     (UPCOMING, "Upcoming Episodes"),
                      (RECENT, "Recently Watched")]
             if configured:
                 names.append((WATCHLIST, "Trakt Watchlist"))

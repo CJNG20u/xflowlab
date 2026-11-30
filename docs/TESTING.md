@@ -300,6 +300,11 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.34.0 — Upcoming episodes and new releases
+
+- [ ] Home rows → show "Upcoming Episodes": episodes of series you watch airing in the next two weeks, labelled "Today", "Tomorrow" or "Wed 3 Dec".
+- [ ] Home rows → show "Box Office · Trakt" (this weekend's top 10) and "New on Disc & Digital · Trakt" (well-known films released on disc/digital in the last 30 days).
+
 ### 1.33.0 — Cast, actor pages, More like this
 
 - [ ] Open The Matrix and scroll down past the actions: a "Cast" row (Keanu Reeves / Neo …) and a "More like this" row of posters.

@@ -266,12 +266,13 @@ class WideCard(PosterCard):
     """16:9 Continue Watching card: artwork with a thin progress line, title and S/E below."""
 
     def __init__(self, meta: Json, images: ImageLoader, row: ScrollBody, *,
-                 progress: object) -> None:
+                 progress: object, note: str = "") -> None:
         Gtk.Button.__init__(self)
         self.add_css_class("poster")
         self.add_css_class("wide-card")
         self.meta = {}
         self.progress = progress
+        self.note = note  # e.g. the air date on Upcoming Episodes
         self.update(meta, "", images, row)
 
     def update(self, meta: Json, subtitle: str, images: ImageLoader, row: ScrollBody) -> None:
@@ -298,8 +299,9 @@ class WideCard(PosterCard):
         heading.set_size_request(width, -1)
         body.append(heading)
         code = episode_code(getattr(item, "video_id", ""))
-        if code:
-            body.append(label(code.replace(" ", ":"), "card-subtitle"))
+        line = " · ".join(part for part in (code.replace(" ", ":"), self.note) if part)
+        if line:
+            body.append(label(line, "card-subtitle"))
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"{name} {code} Resume".strip()])
         self.set_child(body)
         url = string(meta.get("background")) or string(meta.get("poster"))

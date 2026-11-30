@@ -15,6 +15,8 @@ RECENT = "recent"  # Home row key: Recently Watched
 RECENT_LIMIT = 20
 UP_NEXT = "upnext"  # Home row key: Up Next (next unwatched episode of series you watch)
 UP_NEXT_LIMIT = 12
+UPCOMING = "upcoming"  # Home row key: Upcoming Episodes (next two weeks)
+UPCOMING_DAYS = 14
 
 
 @dataclass
@@ -189,3 +191,47 @@ def next_episode(meta: dict[str, Any], last_video_id: str, watched: set[str],
         if video["id"] not in watched:
             return video
     return None
+
+
+def followed_series(progress: Iterable[Progress], limit: int = 20) -> list[str]:
+    """Series ids you have watched something of, most recent first."""
+    latest: dict[str, str] = {}
+    for item in progress:
+        if item.type == "series" and (item.watched or item.position_s > 0):
+            latest[item.meta_id] = max(latest.get(item.meta_id, ""), item.updated_at or "")
+    return [meta_id for meta_id, _ in sorted(latest.items(), key=lambda pair: pair[1],
+                                             reverse=True)][:limit]
+
+
+def upcoming_episodes(meta: dict[str, Any], today: str, days: int = UPCOMING_DAYS
+                      ) -> list[tuple[str, dict[str, Any]]]:
+    """(air date, episode) for regular episodes airing from today through ``days`` ahead."""
+    try:
+        last = datetime.fromisoformat(today).date().toordinal() + days
+    except ValueError:
+        return []
+    end = datetime.fromordinal(last).date().isoformat()
+    found = []
+    for video in meta.get("videos") or []:
+        if not isinstance(video, dict) or not isinstance(video.get("id"), str):
+            continue
+        released = video.get("released")
+        season = video.get("season")
+        if isinstance(released, str) and isinstance(season, int) and season > 0 \
+                and today <= released[:10] <= end:
+            found.append((released[:10], video))
+    return sorted(found, key=lambda pair: (pair[0], pair[1].get("episode") or 0))
+
+
+def air_label(date: str, today: str) -> str:
+    """"Today", "Tomorrow" or "Wed 3 Dec"."""
+    try:
+        day, now = datetime.fromisoformat(date).date(), datetime.fromisoformat(today).date()
+    except ValueError:
+        return ""
+    gap = (day - now).days
+    if gap == 0:
+        return "Today"
+    if gap == 1:
+        return "Tomorrow"
+    return f"{day:%a} {day.day} {day:%b}"

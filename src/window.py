@@ -1324,6 +1324,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                             and previous in home.continue_row.buttons else None)
             home.update_continue(addons, progress)
             home.update_up_next(addons, progress)
+            home.update_upcoming(addons, progress)
             if previous_key is not None:
                 replacement = next((card for card in home.continue_row.buttons
                                     if isinstance(card, PosterCard)

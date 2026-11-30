@@ -87,3 +87,27 @@ def test_up_next_candidates_and_next_episode():
     assert next_episode(meta, "tt1:1:2", {"tt1:1:3"}, "2026-11-29") is None  # S2 not aired
     assert next_episode(meta, "tt1:1:2", {"tt1:1:3"}, "2027-02-01")["id"] == "tt1:2:1"
     assert next_episode(meta, "tt1:9:9", set()) is None
+
+
+def test_upcoming_episodes_followed_series_and_labels():
+    from src.db import Progress
+    from src.library_logic import air_label, followed_series, upcoming_episodes
+
+    progress = [Progress("series", "tt1", "tt1:1:1", 0, 100, True, "2026-11-01"),
+                Progress("series", "tt2", "tt2:1:1", 30, 100, False, "2026-11-20"),
+                Progress("series", "tt3", "tt3:1:1", 0, 100, False, "2026-11-25"),  # untouched
+                Progress("movie", "tt9", "", 0, 100, True, "2026-11-28")]
+    assert followed_series(progress) == ["tt2", "tt1"]
+    meta = {"videos": [
+        {"id": "a", "season": 1, "episode": 1, "released": "2026-11-28T00:00:00.000Z"},
+        {"id": "c", "season": 1, "episode": 3, "released": "2026-12-05T01:00:00.000Z"},
+        {"id": "b", "season": 1, "episode": 2, "released": "2026-11-29T00:00:00.000Z"},
+        {"id": "s", "season": 0, "episode": 1, "released": "2026-11-30T00:00:00.000Z"},
+        {"id": "late", "season": 1, "episode": 9, "released": "2026-12-20T00:00:00.000Z"},
+    ]}
+    assert [(date, video["id"]) for date, video in upcoming_episodes(meta, "2026-11-29")] == [
+        ("2026-11-29", "b"), ("2026-12-05", "c")]
+    assert air_label("2026-11-29", "2026-11-29") == "Today"
+    assert air_label("2026-11-30", "2026-11-29") == "Tomorrow"
+    assert air_label("2026-12-03", "2026-11-29") == "Thu 3 Dec"
+    assert air_label("bad", "2026-11-29") == ""
