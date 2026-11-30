@@ -48,6 +48,11 @@ from .views.streams import Stream, StreamsView  # noqa: E402
 from .views.settings_hub import SettingGroup, SettingRow, SettingsHub  # noqa: E402
 from .views.tv import TVDialog, action_row, dialog_button, menu_list  # noqa: E402
 from .views.auto_pick import AutoPick, candidate  # noqa: E402
+from .external_subtitles import (  # noqa: E402
+    SERIES_SETTING as SUBS_SERIES_SETTING, SETTING as SUBS_SETTING, ExternalSubtitle,
+    HI_MODES, NAMES as LANGUAGE_NAMES, SubtitleCache, SubtitlePrefs, language_name, local_files,
+    parse_addon,
+)
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -94,6 +99,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.trakt = TraktSettings(self)
         self.images = ImageLoader()
         self.skip_provider = SkipProvider(self.images.directory.parent)
+        self.subtitle_cache = SubtitleCache(self.images.directory.parent / "subtitles")
         self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
         self.home: HomeView | None = None
         self.home_dirty = True
@@ -751,7 +757,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         origin.failure.set_visible(False)
 
         def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
-                               PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None]:
+                               PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
+                               SubtitlePrefs, str]:
             items = [item for item in list_progress(profile)
                      if (item.type, item.meta_id) == (request.type, request.meta_id)
                      and (request.type == "movie" or item.video_id == request.video_id)]
@@ -773,7 +780,11 @@ class CinemaWindow(Adw.ApplicationWindow):
                     prefs, series, SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
                     (profile.get_setting(SKIP_SERIES_SETTING) or {}).get(request.meta_id)
                     if request.type == "series" and isinstance(
-                        profile.get_setting(SKIP_SERIES_SETTING), dict) else None)
+                        profile.get_setting(SKIP_SERIES_SETTING), dict) else None,
+                    SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
+                    str((profile.get_setting(SUBS_SERIES_SETTING) or {}).get(request.meta_id, ""))
+                    if request.type == "series" and isinstance(
+                        profile.get_setting(SUBS_SERIES_SETTING), dict) else "")
 
         def save(progress: Progress) -> None:
             def store() -> None:
@@ -795,10 +806,15 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.notify(f"Playback failed. {reason}")
 
         def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str,
-                                  PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None]) -> None:
+                                  PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
+                                  SubtitlePrefs, str]) -> None:
             self.pending_playback = None
             (position, watched, alang, slang, sub_scale, next_enabled, sub_options,
-             hwdec, prefs, series, skip, skip_series) = settings
+             hwdec, prefs, series, skip, skip_series, sub_prefs, series_sub) = settings
+            # The language last picked for this series goes first; "off" keeps them off.
+            if series_sub and series_sub != "off":
+                slang = ",".join(dict.fromkeys([series_sub, *[
+                    code for code in slang.split(",") if code.strip()]]))
             next_id = self.details.next_episode(request.video_id) if self.details else None
 
             def play_episode(video_id: str, automatic: bool = False) -> None:
@@ -830,6 +846,35 @@ class CinemaWindow(Adw.ApplicationWindow):
 
                 self.worker.submit(store)
 
+            def subtitle_chosen(lang: str) -> None:
+                if request.type != "series":
+                    return
+
+                def store() -> None:
+                    stored = profile.get_setting(SUBS_SERIES_SETTING)
+                    chosen = dict(stored) if isinstance(stored, dict) else {}
+                    chosen.pop(request.meta_id, None)
+                    chosen[request.meta_id] = lang
+                    while len(chosen) > 200:
+                        chosen.pop(next(iter(chosen)))
+                    profile.set_setting(SUBS_SERIES_SETTING, chosen)
+
+                self.worker.submit(store)
+
+            def load_subtitle(subtitle: ExternalSubtitle) -> None:
+                def done(future: Future) -> bool:
+                    if self.playback is view:
+                        if future.exception() is None:
+                            view.subtitle_loaded(future.result(), subtitle)
+                        else:
+                            log.info("Subtitle download failed (%s)",
+                                     type(future.exception()).__name__)
+                            view.subtitle_failed(subtitle)
+                    return GLib.SOURCE_REMOVE
+
+                self.browse_worker.submit(self.subtitle_cache.fetch, subtitle).add_done_callback(
+                    lambda future: GLib.idle_add(done, future))
+
             details = self.details
             episodes: list[tuple[str, str]] = []
             heading = title(details.meta) if details is not None else ""
@@ -856,7 +901,9 @@ class CinemaWindow(Adw.ApplicationWindow):
                                     series_changed=series_changed, chain=self.autoplay_chain,
                                     keep_awake=self.keep_awake, skip=skip,
                                     skip_series=skip_series,
-                                    skip_series_changed=skip_series_changed)
+                                    skip_series_changed=skip_series_changed,
+                                    subtitle_prefs=sub_prefs, load_subtitle=load_subtitle,
+                                    subtitle_chosen=subtitle_chosen)
                 self.playback = view
                 self.player_stop = self.stop_playback
                 page = Adw.NavigationPage.new(view, "Playback")
@@ -864,7 +911,25 @@ class CinemaWindow(Adw.ApplicationWindow):
                 page.add_css_class("playback-page")
                 self.nav.push(page)
                 view.start(stream, position, watched, alang, slang, sub_scale,
-                           sub_options=sub_options, hwdec=hwdec)
+                           sub_options=sub_options, hwdec=hwdec, forced_only=sub_prefs.forced,
+                           subtitles_off=series_sub == "off")
+                addons_snapshot = profile.list_addons
+
+                def find_subtitles() -> list[ExternalSubtitle]:
+                    found: list[ExternalSubtitle] = []
+                    for result in self.addon_client.query(addons_snapshot(), "subtitles",
+                                                          request.type, request.video_id):
+                        if result.error is None:
+                            found.extend(parse_addon(result.name, result.data))
+                    return found + local_files()
+
+                def subtitles_ready(future: Future) -> bool:
+                    if self.playback is view:
+                        view.set_external(future.result() if future.exception() is None else [])
+                    return GLib.SOURCE_REMOVE
+
+                self.browse_worker.submit(find_subtitles).add_done_callback(
+                    lambda future: GLib.idle_add(subtitles_ready, future))
                 if skip.online and skip.for_series(skip_series).mode != "Off":
                     media = MediaId(request.type, request.meta_id, request.video_id)
 
@@ -1203,6 +1268,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "smart": StreamPrefs.load(profile.get_setting(SMART_SETTING)),
                 "player": PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING)),
                 "skip": SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
+                "subtitles": SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
             }
 
         def loaded(values: dict[str, object]) -> None:
@@ -1327,6 +1393,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                                action=save("sub_scale", next_size)),
                     SettingRow("Subtitle style", "Position, bold, colors, background and outline",
                                action=lambda _: self.open_subtitles(), chevron=True),
+                    *self.subtitle_source_rows(values),
                 ]),
             ],
             # Smart Playback (src/stream_selector.py) — appended to the Playback page.
@@ -1404,6 +1471,35 @@ class CinemaWindow(Adw.ApplicationWindow):
                            PLAYBACK_SETTING, replace(prefs, keep_awake=not prefs.keep_awake
                                                      ).dump())),
         ])
+
+    def subtitle_source_rows(self, values: dict[str, object]) -> list[SettingRow]:
+        stored = values.get("subtitles")
+        prefs = stored if isinstance(stored, SubtitlePrefs) else SubtitlePrefs()
+
+        def store(updated: SubtitlePrefs) -> None:
+            self.save_setting(SUBS_SETTING, updated.dump())
+
+        secondaries = ["", *LANGUAGE_NAMES]
+        current = secondaries.index(prefs.secondary) if prefs.secondary in secondaries else 0
+        modes = list(HI_MODES)
+        return [
+            SettingRow("Online subtitles automatically",
+                       "When the video has none in your languages, load the best match from "
+                       "your subtitle addons", switch=prefs.auto,
+                       action=lambda _: store(replace(prefs, auto=not prefs.auto))),
+            SettingRow("Second subtitle language", "Shown at the top when the video has it",
+                       language_name(prefs.secondary) if prefs.secondary else "Off",
+                       action=lambda _: store(replace(prefs, secondary=secondaries[
+                           (current + 1) % len(secondaries)]))),
+            SettingRow("Hearing-impaired subtitles", "SDH lines describe sounds and speakers",
+                       prefs.hearing_impaired, action=lambda _: store(replace(
+                           prefs, hearing_impaired=modes[(modes.index(prefs.hearing_impaired) + 1)
+                                                         % len(modes)]))),
+            SettingRow("Forced subtitles only",
+                       "When the audio is in your language, show only signs and foreign lines",
+                       switch=prefs.forced,
+                       action=lambda _: store(replace(prefs, forced=not prefs.forced))),
+        ]
 
     def skipping_group(self, values: dict[str, object]) -> SettingGroup:
         stored = values.get("skip")
@@ -2294,6 +2390,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.addon_job.cancel()
         self.images.close()
         self.skip_provider.close()
+        self.subtitle_cache.close()
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 
         def close_clients() -> None:

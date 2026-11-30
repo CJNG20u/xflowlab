@@ -10,6 +10,7 @@ from gi.repository import GLib, Gtk
 
 from ..db import Progress
 from ..playback_logic import Scrubber, format_time
+from ..external_subtitles import ExternalSubtitle, SubtitlePrefs, best, language
 from ..skip_segments import MODES as SKIP_MODES, Segment, SkipPrefs, active, chapter_segments, fits
 from ..playback_prefs import (
     PlaybackPrefs, Recovery, SeriesPrefs, delay_label, speed_label, still_watching_due,
@@ -39,7 +40,10 @@ class PlaybackView(Gtk.Overlay):
                  series_changed: Callable[[SeriesPrefs], None] | None = None,
                  chain: int = 0, keep_awake: Callable[[bool], None] | None = None,
                  skip: SkipPrefs | None = None, skip_series: str | None = None,
-                 skip_series_changed: Callable[[str | None], None] | None = None) -> None:
+                 skip_series_changed: Callable[[str | None], None] | None = None,
+                 subtitle_prefs: SubtitlePrefs | None = None,
+                 load_subtitle: Callable[[ExternalSubtitle], None] | None = None,
+                 subtitle_chosen: Callable[[str], None] | None = None) -> None:
         super().__init__(focusable=True)
         self.started_callback = started
         self.prefs = prefs or PlaybackPrefs()
@@ -57,6 +61,11 @@ class PlaybackView(Gtk.Overlay):
         self.skip_series_changed = skip_series_changed
         self.online_segments: list[Segment] = []
         self.skipped: set[tuple[str, float]] = set()
+        self.subtitle_prefs = subtitle_prefs or SubtitlePrefs()
+        self.load_subtitle = load_subtitle
+        self.subtitle_chosen = subtitle_chosen
+        self.external: list[ExternalSubtitle] | None = None  # None = still searching
+        self.auto_subtitle_done = False
         self.add_css_class("playback")
         from ..player import Player
 
@@ -314,13 +323,16 @@ class PlaybackView(Gtk.Overlay):
 
     def start(self, stream: Stream, position: float, watched: bool,
               alang: str, slang: str, sub_scale: float = 1.0, *,
-              sub_options: dict[str, str] | None = None, hwdec: str = "") -> None:
+              sub_options: dict[str, str] | None = None, hwdec: str = "",
+              forced_only: bool = False, subtitles_off: bool = False) -> None:
         self.watched = watched
         if hwdec:
             self.player.apply_settings(hwdec=hwdec)
         self.stream = stream
         self.play_options = {"alang": alang, "slang": slang, "sub_scale": sub_scale,
-                             "headers": stream.headers, "sub_options": sub_options or {}}
+                             "headers": stream.headers, "sub_options": sub_options or {},
+                             "forced_only": forced_only, "subtitles_off": subtitles_off}
+        self.subtitles_off = subtitles_off
         self.player.play(stream.url, position, stream.ytdl, **self.play_options)
 
     def on_error(self, reason: str) -> None:
@@ -361,6 +373,7 @@ class PlaybackView(Gtk.Overlay):
         self.started = True
         self.osd.set_visible(False)
         self.apply_series()
+        self.auto_subtitles()
         if self.prefs.keep_awake and self.keep_awake is not None and not self.awake:
             self.awake = True
             self.keep_awake(True)
@@ -533,30 +546,125 @@ class PlaybackView(Gtk.Overlay):
     def open_tracks(self, kinds: tuple[str, ...] = ("audio", "sub")) -> None:
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         first = None
-        for kind, heading in (("audio", "Audio"), ("sub", "Subtitles")):
+
+        def heading(text: str) -> None:
+            body.append(Gtk.Label(label=text, xalign=0, css_classes=["group-title"]))
+
+        def item(text: str, callback: Callable[[Gtk.Button], None]) -> Gtk.Button:
+            nonlocal first
+            button = Gtk.Button(label=text, css_classes=["menu-item"])
+            child = button.get_child()
+            if isinstance(child, Gtk.Label):
+                child.set_xalign(0)
+            button.connect("clicked", callback)
+            body.append(button)
+            first = first or button
+            return button
+
+        for kind, title in (("audio", "Audio"), ("sub", "Subtitles")):
             if kind not in kinds:
                 continue
-            body.append(Gtk.Label(label=heading, xalign=0))
+            heading(title)
             tracks: list[tuple[int | str, str, bool]] = self.player.tracks(kind)
             if kind == "sub":
                 tracks.insert(0, ("no", "Off", not any(selected for _, _, selected in tracks)))
             if not tracks:
                 body.append(Gtk.Label(label="No tracks available", xalign=0))
             for track_id, name, selected in tracks:
-                button = Gtk.Button(label=f"✓ {name}" if selected else name)
-                body.append(button)
-                button.connect("clicked", self.choose_track, kind, track_id)
-                first = first or button
-        scroll = Gtk.ScrolledWindow(propagate_natural_height=True, max_content_height=420,
-                                    min_content_width=300)
+                item(f"✓ {name}" if selected else name,
+                     lambda button, kind=kind, track_id=track_id:
+                     self.choose_track(button, kind, track_id))
+        if "sub" in kinds:
+            heading("Online and local subtitles")
+            if self.external is None:
+                body.append(Gtk.Label(label="Searching your subtitle addons…", xalign=0,
+                                      css_classes=["dialog-message"]))
+            elif not self.external:
+                body.append(Gtk.Label(
+                    label="None found. Install a subtitles addon (e.g. OpenSubtitles v3) or "
+                          "put .srt files in ~/Subtitles or Downloads.",
+                    xalign=0, wrap=True, css_classes=["dialog-message"]))
+            for subtitle in (self.external or [])[:40]:
+                item(subtitle.label, lambda button, subtitle=subtitle:
+                     self.choose_external(button, subtitle))
+            embedded = [track for track in self.player.tracks("sub")]
+            if embedded:
+                heading("Second subtitle (top of the screen)")
+                for track_id, name in [("no", "Off"), *[(tid, label) for tid, label, _ in embedded]]:
+                    item(name, lambda button, track_id=track_id:
+                         self.choose_secondary(button, track_id))
+        scroll = Gtk.ScrolledWindow(propagate_natural_height=True, max_content_height=560,
+                                    min_content_width=520)
         scroll.set_child(Gtk.Viewport(child=body, scroll_to_focus=True))
         anchor = self.action_buttons[1 if kinds == ("audio",) else 2] \
             if self.hud_visible and len(kinds) == 1 else self
-        self.show_menu(anchor, scroll, first)
+        if first is not None:
+            self.show_menu(anchor, scroll, first)
 
     def choose_track(self, button: Gtk.Button, kind: str, track_id: int | str) -> None:
         self.player.select_track(kind, track_id)
         button.get_ancestor(Gtk.Popover).popdown()
+        if kind == "sub" and self.subtitle_chosen is not None:
+            lang = "off" if track_id == "no" else next(
+                (language(track.get("lang")) for track in self.player.track_info("sub")
+                 if track.get("id") == track_id), "")
+            if lang:
+                self.subtitle_chosen(lang)
+
+    def choose_external(self, button: Gtk.Button, subtitle: ExternalSubtitle) -> None:
+        button.get_ancestor(Gtk.Popover).popdown()
+        if self.load_subtitle is not None:
+            self.show_osd(f"Loading {subtitle.label}…", persist=True)
+            self.load_subtitle(subtitle)
+        if self.subtitle_chosen is not None and subtitle.lang:
+            self.subtitle_chosen(subtitle.lang)
+
+    def choose_secondary(self, button: Gtk.Button, track_id: int | str) -> None:
+        self.player.set_secondary(track_id)
+        button.get_ancestor(Gtk.Popover).popdown()
+
+    # -- external subtitles -------------------------------------------------- #
+
+    def set_external(self, subtitles: list[ExternalSubtitle]) -> None:
+        if self.closed:
+            return
+        self.external = subtitles
+        self.auto_subtitles()
+
+    def subtitle_loaded(self, path: str, subtitle: ExternalSubtitle) -> None:
+        if self.closed:
+            return
+        try:
+            self.player.add_subtitle(path, subtitle.label, subtitle.lang)
+        except Exception:
+            self.subtitle_failed(subtitle)
+            return
+        self.show_osd(f"Subtitles: {subtitle.label}")
+
+    def subtitle_failed(self, subtitle: ExternalSubtitle) -> None:
+        if not self.closed:
+            self.show_osd(f"Couldn't load subtitles from {subtitle.source}.")
+
+    def auto_subtitles(self) -> None:
+        """Once the file and the online list are both in: load the best online subtitle when
+        the file has none in a preferred language, and set the second line."""
+        if (self.auto_subtitle_done or not self.started or self.external is None
+                or self.subtitles_off):
+            return
+        self.auto_subtitle_done = True
+        wanted = [code for code in str(self.play_options.get("slang", "")).split(",") if code]
+        embedded = {language(track.get("lang")) for track in self.player.track_info("sub")}
+        if (self.subtitle_prefs.auto and wanted and self.load_subtitle is not None
+                and not embedded & {language(code) for code in wanted}):
+            choice = best(self.external, wanted, self.subtitle_prefs)
+            if choice is not None:
+                self.load_subtitle(choice)
+        secondary = self.subtitle_prefs.secondary
+        if secondary:
+            track = next((track for track in self.player.track_info("sub")
+                          if language(track.get("lang")) == secondary), None)
+            if track is not None:
+                self.player.set_secondary(track["id"])
 
     def close(self) -> None:
         if self.closed:

@@ -19,11 +19,11 @@ import requests
 from .db import Addon
 
 Json = dict[str, Any]
-Resource = Literal["catalog", "meta", "stream"]
+Resource = Literal["catalog", "meta", "stream", "subtitles"]
 Extras = Mapping[str, str | int]
 log = logging.getLogger(__name__)
 TIMEOUT = 10
-TTL = {"catalog": 30 * 60, "meta": 6 * 3600, "stream": 5 * 60}
+TTL = {"catalog": 30 * 60, "meta": 6 * 3600, "stream": 5 * 60, "subtitles": 30 * 60}
 MANIFEST_PATH = "/manifest.json"
 
 
@@ -228,7 +228,8 @@ class AddonClient:
                 self._cache.move_to_end(url)
                 return deepcopy(cached[1])
             self._cache.pop(url, None)
-        key = {"catalog": "metas", "meta": "meta", "stream": "streams"}[resource]
+        key = {"catalog": "metas", "meta": "meta", "stream": "streams",
+               "subtitles": "subtitles"}[resource]
         response = self._get(url)
         data = response.get(key)
         if resource == "meta":
@@ -253,6 +254,9 @@ class AddonClient:
 
     def streams(self, url: str, type_: str, video_id: str) -> list[Json]:
         return self._resource(url, "stream", type_, video_id)
+
+    def subtitles(self, url: str, type_: str, video_id: str) -> list[Json]:
+        return self._resource(url, "subtitles", type_, video_id)
 
     def query(self, addons: Iterable[Addon], resource: Resource, type_: str,
               item_id: str, extras: Extras | None = None, *,

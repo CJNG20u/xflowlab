@@ -215,7 +215,8 @@ class Player(Gtk.GLArea):
 
     def play(self, url: str, start: float | None = None, ytdl: bool = False, *,
              alang: str = "", slang: str = "", sub_scale: float = 1.0,
-             headers: tuple[str, ...] = (), sub_options: dict[str, str] | None = None) -> None:
+             headers: tuple[str, ...] = (), sub_options: dict[str, str] | None = None,
+             forced_only: bool = False, subtitles_off: bool = False) -> None:
         """Load a stream with profile language preferences and addon request headers."""
         if self._ctx is None:
             raise RuntimeError("The video renderer could not be initialized.")
@@ -225,6 +226,12 @@ class Player(Gtk.GLArea):
         self.mpv["alang"] = [lang.strip() for lang in alang.split(",") if lang.strip()]
         self.mpv["slang"] = [lang.strip() for lang in slang.split(",") if lang.strip()]
         self.mpv["sub-scale"] = sub_scale
+        if forced_only:
+            # Audio already in a preferred language: show only forced (signs, foreign lines).
+            self._set_option("subs-with-matching-audio", "forced")
+            self._set_option("subs-fallback-forced", "yes")
+        if subtitles_off:
+            self._set_option("sid", "no")
         self.mpv["http-header-fields"] = list(headers)
         self.current_url = url
         self.mpv.pause = False
@@ -257,6 +264,22 @@ class Player(Gtk.GLArea):
         return [(track["id"], self._track_label(kind, track["id"]),
                  bool(track.get("selected")))
                 for track in self._prop("track-list") or [] if track.get("type") == kind]
+
+    def track_info(self, kind: str) -> list[dict[str, Any]]:
+        """Raw mpv track entries of one kind ("audio" / "sub")."""
+        return [track for track in self._prop("track-list") or [] if track.get("type") == kind]
+
+    def add_subtitle(self, path: str, title: str, lang: str) -> None:
+        """Load an external subtitle file and switch to it."""
+        self.mpv.command("sub-add", path, "select", title, lang)
+
+    def set_secondary(self, track_id: int | str) -> None:
+        """A second subtitle line (shown at the top), or "no"."""
+        try:
+            self.mpv._set_property("secondary-sid", track_id)
+        except (mpv.ShutdownError, RuntimeError, AttributeError, TypeError, ValueError,
+                SystemError) as error:
+            log.debug("secondary-sid rejected: %s", error)
 
     def set_speed(self, speed: float) -> None:
         self._set_option("speed", str(speed))

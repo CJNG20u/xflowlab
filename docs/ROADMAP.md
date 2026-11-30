@@ -19,7 +19,7 @@ Release tags are created by the owner only.
 | 1 | Intelligent stream selection | **Done (1.12.0)** — HW check pending | — |
 | 2 | Advanced playback experience | **Done (1.13.0)** — HW check pending | 1 |
 | 3 | Intro/recap/outro skipping | **Done (1.14.0)** — HW check pending | 2 |
-| 4 | External subtitles | Partial | 2, 13 (subtitles resource) |
+| 4 | External subtitles | **Done (1.15.0)** — HW check pending | 2 |
 | 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
 | 6 | Home, Discover, Library expansion | Partial | 5 for trending/upcoming rows |
 | 7 | Tracking and sync | Partial | — |
@@ -101,12 +101,27 @@ and credits. Tests: `tests/test_skip_segments.py` (mocked HTTP).
 | Cache | Done | `~/.cache/xcinemalab/skip-segments.json`, 7 days; failures not cached |
 | Duration matching / bad data | Done | Segments past the file's duration are dropped |
 
-## 4 — External subtitles — Partial
+## 4 — External subtitles — Done (1.15.0)
 
-Exists: embedded track selection, preferred languages (`slang`), full style settings with live
-preview, size. Missing: Stremio `subtitles` resource requests, OpenSubtitles-compatible addons,
-`sub-add` of external files, search during playback, secondary language, forced/HI
-preferences, local SRT/ASS/VTT files, subtitle delay, per-series memory, download cache.
+Code: `src/external_subtitles.py` (parse, rank, local files, cache, prefs), `addons.py`
+(`subtitles` resource), `player.py` (`add_subtitle`, `set_secondary`, `track_info`, forced),
+`views/playback.py` (menu sections, auto pick). Tests: `tests/test_external_subtitles.py`,
+`tests/test_addons.py::test_subtitles_resource`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Stremio subtitles resource / OpenSubtitles-compatible addons | Done | Every enabled addon declaring `subtitles` for the id |
+| Retrieval + search during playback | Done | Fetched when playback starts; listed in HUD → Subtitles |
+| Primary + secondary languages | Done | Primary = Subtitle languages; second line via `secondary-sid` |
+| Forced handling | Done | `subs-with-matching-audio=forced` (older mpv: ignored, logged) |
+| Hearing-impaired preference | Done | Only when the addon's id/name marks SDH/HI |
+| Automatic selection | Done | Only when the file has no track in a preferred language |
+| Local SRT/ASS/VTT | Done | ~/Subtitles and Downloads (top level) |
+| Delay | Done | HUD → Options (Milestone 2) |
+| Per-series memory | Done | `series_subtitles` (language or off) |
+| Labels | Done | Language · source · SDH/Forced |
+| Download cache | Done | ~/.cache/xcinemalab/subtitles, 200 MB, 5 MB per file |
+| Failure handling | Done | Note on screen; playback continues |
 
 ## 5 — Rich metadata and artwork — Partial, Blocked on keys
 
@@ -169,7 +184,7 @@ Needs a "source" abstraction beside addons first (Milestone 17).
 
 Exists: catalog/meta/stream resources, manifest validation, install/edit/refresh/reorder/
 enable/disable/delete, parallel independent requests with incremental results, in-memory
-caches, host-only error logging. Missing: subtitles resource, health check and response
+caches, host-only error logging. Missing: health check and response
 times, duplicate detection (by manifest id), configurable timeout, persistent cache,
 configure-link handling (`/configure`).
 
@@ -202,4 +217,4 @@ playback start/stop → `controllers/playback.py`; addons page → `views/addons
 
 ## Resume here
 
-Next: Milestone 4 — external subtitles.
+Next: Milestone 13 (addon management) then 11 (diagnostics), 10, 16, 6, 7, 15, 9, 8, 5, 12.

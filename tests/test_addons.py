@@ -267,3 +267,27 @@ def test_default_session_identifies_as_stremio():
         assert "python-requests" not in client._session.headers["User-Agent"]
     finally:
         client.close()
+
+
+def test_subtitles_resource(monkeypatch):
+    from src.addons import AddonClient, AddonError
+
+    client = AddonClient()
+    urls = []
+
+    def fake_get(url):
+        urls.append(url)
+        return {"subtitles": [{"id": "1", "url": "https://s/1.srt", "lang": "eng"}]}
+
+    monkeypatch.setattr(client, "_get", fake_get)
+    subs = client.subtitles("https://opensubtitles.test/manifest.json", "series", "tt1:1:2")
+    assert subs[0]["lang"] == "eng"
+    assert urls == ["https://opensubtitles.test/subtitles/series/tt1:1:2.json"]
+    monkeypatch.setattr(client, "_get", lambda url: {"subtitles": "nope"})
+    try:
+        client.subtitles("https://other.test/manifest.json", "movie", "tt2")
+    except AddonError:
+        pass
+    else:
+        raise AssertionError("invalid subtitles response accepted")
+    client.close()

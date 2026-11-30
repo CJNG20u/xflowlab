@@ -222,3 +222,12 @@ the checks above.
 - [ ] HUD → Options → "Skip intros in this series" overrides the default for that series only, and is remembered for its next episodes.
 - [ ] Online timestamps off: only chapter markers (as before). No network: nothing breaks, chapter markers still work.
 - [ ] An anime from an addon with `mal:` ids: openings/endings from AniSkip. Kitsu-id anime: chapters only (no id mapping by design).
+
+### 1.15.0 — External subtitles (Milestone 4)
+
+- [ ] Install the OpenSubtitles v3 addon. Play something whose file has no subtitles in your Subtitle languages: the best online subtitle loads by itself ("Subtitles: English · OpenSubtitles v3").
+- [ ] HUD → Subtitles: embedded tracks, then "Online and local subtitles" (language · source · SDH/Forced), then "Second subtitle". Pick an online one: it loads; a broken one says "Couldn't load subtitles from …" and playback continues.
+- [ ] Copy `Movie.en.srt` into ~/Subtitles or Downloads: it appears in the list as a Local file and plays with your subtitle style.
+- [ ] Settings → Playback → Subtitles: Second subtitle language shows two lines when the video has both; Hearing-impaired Prefer/Avoid changes which online file is picked; Forced subtitles only shows just signs when the audio is in your language.
+- [ ] Series: pick Spanish (or Off) in episode 1; episode 2 starts with Spanish (or none).
+- [ ] Audio/subtitle sync (HUD → Options) works with external subtitles too.

@@ -59,6 +59,7 @@ src/
   playback_prefs.py     Player behaviour, per-series speed/sync, reconnect logic (pure logic)
   skip_segments.py      IntroDB/AniSkip/chapter skip segments, cache and preferences
   subtitles.py          Subtitle style settings, mpv options and preview CSS (pure logic)
+  external_subtitles.py Addon/local subtitles, ranking, download cache, subtitle preferences
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -199,6 +200,7 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   (values URL-encoded) → `{ metas: [...] }`.
 - `GET {base}/meta/{type}/{id}.json` → `{ meta }`; series have `videos[]` with `season`,
   `episode`, `id` like `tt123:1:2`.
+- `GET {base}/subtitles/{type}/{id}.json` → `{ subtitles: [{id, url, lang}] }` (cached 30 min).
 - `GET {base}/stream/{type}/{id}.json` → `{ streams: [...] }`; a stream has one of `url`, `ytId`,
   `infoHash` (+`fileIdx`), `externalUrl`, plus `name`, `title`/`description`, `behaviorHints`
   (`proxyHeaders.request` → pass as mpv `http-header-fields`).
@@ -231,6 +233,10 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   the browse pool and cached 7 days, plus chapter markers they don't cover. Button ("Skip
   intro/recap/opening/ending/credits") or Automatic (once per segment) or Off. Never invent
   timestamps; segments longer than the file are dropped.
+- External subtitles (`src/external_subtitles.py`, settings `subtitle_prefs`, per series
+  `series_subtitles`): addon `subtitles` resource + ~/Subtitles and Downloads files, fetched
+  after playback starts; auto-loads the best match only when the file has none in a preferred
+  language; downloads cached in ~/.cache/xcinemalab/subtitles; second line via `secondary-sid`.
 - Series: at the end, offer "Next episode" with a countdown (setting, default on, 5–30 s). After
   `still_watching` episodes started by the countdown in a row it asks "Are you still watching?"
   instead (`window.autoplay_chain`, reset by any manual pick).
