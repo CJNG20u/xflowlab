@@ -288,7 +288,7 @@ class AddonClient:
         url = f"{base}/{path}.json"
         local = urlsplit(base).hostname == "127.0.0.1" and (
             item_id.startswith("xcllocal:") or
-            item_id in ("local-movies", "local-series", "jf-movies", "jf-series"))
+            item_id in ("local-movies", "local-series"))
         with self._lock:
             cached = self._cache.get(url)
             if not refresh and not local and cached is not None and self._clock() < cached[0]:
