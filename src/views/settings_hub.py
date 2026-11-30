@@ -79,7 +79,10 @@ class SettingsHub(Gtk.Box):
         self.add_css_class("settings-hub")
         self.select = select
         # Left column: categories, independently scrollable, with up/down hints.
-        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(6))
+        # hexpand=False explicitly: the labels' expand flag must not make the column share the
+        # extra width with the pane (Nuvio's column is about a quarter of the panel).
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(6),
+                         hexpand=False)
         column.set_size_request(size.px(440), -1)
         menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(18),
                        margin_top=size.px(4), margin_bottom=size.px(4))

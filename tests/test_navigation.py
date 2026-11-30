@@ -478,6 +478,10 @@ def test_window(tmp_path, monkeypatch):
     width = layout.current.px(1920)  # the screen the layout is scaled for
     # Without the fix the 300-character link alone forced the panel thousands of px wide.
     assert window.settings_hub.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= width
+    hub = window.settings_hub
+    column = hub.get_first_child()
+    assert column.get_width() < hub.get_width() * 0.4  # categories ≈ a quarter, pane the rest
+    assert hub.stack.get_width() > column.get_width()
     window.settings_hub.categories[2].grab_focus()  # Appearance: three switches
     wait_for(lambda: window.settings_hub.stack.get_visible_child_name() == "Appearance")
     toggle = next(widget for widget in iter_widgets(window.settings_hub.stack.get_visible_child())
