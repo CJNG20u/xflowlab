@@ -300,6 +300,17 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.43.0 — Playback, navigation and Library controller regression
+
+- [ ] Open a movie and a series from Home, Search, Discover and a Library list. Enter Streams
+  and Back to Details, then Back to the original focused poster.
+- [ ] Play from manual and automatic stream selection, switch streams with resume, change
+  subtitle and audio tracks, skip an intro, and allow the next episode to autoplay.
+- [ ] Open and dismiss every player dialog with the remote. Confirm Back exits the dialog,
+  then the HUD, then playback, preserving the original navigation flow.
+- [ ] Add and remove titles from Library, long-press posters, and mark watched and unwatched.
+  Verify progress, tracking reports, and Jellyfin session reports continue to update.
+
 ### 1.42.0 — Tracking synchronization
 
 - [ ] Sign in to Trakt and Simkl. Check the Watchlist includes each service's titles once.

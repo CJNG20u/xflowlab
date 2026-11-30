@@ -206,6 +206,14 @@ def test_window(tmp_path, monkeypatch):
     # The trailer button only appears when the meta has a trailer.
     assert window.details.trailer_button.get_visible() == bool(
         trailer_id(window.details.meta))
+    # Opening the picker from Details and backing out keeps the initiating action focused.
+    details = window.details
+    details.play_button.grab_focus()
+    window.handle_action(Action.OK_SHORT)
+    assert window.section() == "Streams"
+    window.handle_action(Action.BACK)
+    assert window.section() == "Details" and window.details is details
+    assert window.get_focus() == details.play_button
     episode_summary = window.details.episode_buttons[0].get_child().get_last_child()
     assert episode_summary.get_last_child().get_fraction() == 0.3
     window.details.season_buttons[1].emit("clicked")

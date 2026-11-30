@@ -14,20 +14,17 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M43 passed Fedora pytest, Ruff and RPM installation checks and are on main.
-  M43 (1.41.0, `33ab78f16abd9d98838ffd8a19322f8dbe83800c`) added Jellyfin negotiation,
-  ordered reports and local artwork and metadata sidecars. Live Jellyfin checks remain.
-- M44 candidate (1.42.0) improves account-scoped history queues, retry backoff,
-  duplicate suppression, sign-out and refresh races. Simkl adds supported history
-  removals, resume sessions, Plan to Watch imports and a Tracking status.
-- Relevant files: `src/trakt.py`, `src/simkl.py`, `src/sync_queue.py`,
-  `src/views/trakt.py`, `src/controllers/simkl.py` and `tests/test_sync_reliability.py`.
-- Pending: M44 Fedora CI and live provider tests. Resume imports require a known runtime.
-  Watchlists are imported. The app sends playback and watched changes, while imported
-  changes remain local instead of being forwarded to the other service.
-- Next: M45 incremental controller extraction. M46–M49 remain queued: Linux home theater,
-  performance, security/reliability and production readiness. Direct TheTVDB integration
-  requires a project licensing model. The project license is an owner decision.
+- M37–M44 implemented Trakt lists, ratings and artwork, local collections, search filtering,
+  avatars, Jellyfin playback negotiation, and safer tracking sync. Live verification remains
+  open for the provider and HTPC paths in `docs/TESTING.md`.
+- M45 candidate (1.43.0) extracts Playback, Navigation and Library responsibilities into
+  focused controllers while keeping CinemaWindow's entry points. The moved methods retain
+  their behavior and original tests, with an additional Details → Streams → Back focus check.
+- Relevant files: `src/window.py`, `src/controllers/playback.py`,
+  `src/controllers/navigation.py`, `src/controllers/library.py`, `tests/test_navigation.py`.
+- Pending: M45 Fedora CI and physical remote/playback checks. M46 Linux home theater is next.
+  M47–M49 remain queued: performance, security/reliability and production readiness.
+  The project license remains an owner decision.
 
 ## Milestone order and dependencies
 

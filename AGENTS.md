@@ -50,6 +50,10 @@ src/
   controllers/settings.py  SettingsController mixin: Settings panes, Home rows/Subtitles pages,
                         profile lock, metadata/local media/phone setup, updates dialogs
   controllers/addons.py    AddonsController mixin: the Addons page and addon jobs
+  controllers/playback.py  PlaybackController mixin: stream picking, playback options, recovery,
+                           tracking reports, refresh-rate requests and teardown
+  controllers/navigation.py  NavigationController mixin: page stack, focus and remote dispatch
+  controllers/library.py   LibraryController mixin: saved titles, poster menus and resume rows
   remote_input.py       (seeded)
   player.py             (seeded) + progress/scrobble hooks
   display.py            (seeded)
@@ -140,7 +144,7 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   (Discover if enabled in Appearance), Settings. Monochrome ~30 px icons, vertically centred,
   ~100 px wide; on focus it widens to ~280 px with labels over a fade. Selected page = bright
   icon; focused item = ring. Shown on Home, Discover, Search and Library only; hidden on the
-  panel pages (`PANEL_PAGES` in `window.py`: Settings, Addons, Profiles, Home rows, Subtitles,
+  panel pages (`PANEL_PAGES` in `controllers/navigation.py`: Settings, Addons, Profiles, Home rows, Subtitles,
   Trakt), which draw a floating rounded panel (`.panel-shell`) on a black page.
 - **Home:** the window "stage" draws the focused title's backdrop full-bleed (top-right, 86 % ×
   78 % of the screen) with left-to-right and bottom-to-top fades into the background; two

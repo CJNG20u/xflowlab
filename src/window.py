@@ -7,7 +7,6 @@ import re
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypeVar
@@ -20,14 +19,13 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 from .addons import (  # noqa: E402
-    TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, AddonResult, Json,
+    TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, Json,
 )
 from .app_info import VERSION  # noqa: E402
-from .db import Addon, Database, MediaCollection, Profile, ProfileData, Progress  # noqa: E402
-from .subtitles import SETTING as SUBTITLE_SETTING, SubtitleStyle  # noqa: E402
+from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
 from .images import ImageLoader  # noqa: E402
-from .navigation import Back, BackPolicy, next_index  # noqa: E402
-from .remote_input import Action, RemoteInput  # noqa: E402
+from .navigation import BackPolicy  # noqa: E402
+from .remote_input import RemoteInput  # noqa: E402
 from . import layout  # noqa: E402
 from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
 from .profile_avatars import read_builtins  # noqa: E402
@@ -37,32 +35,25 @@ from .mdblist import (  # noqa: E402
 )
 from .trakt import TraktError, cached_snapshot, list_progress, merge_progress  # noqa: E402
 
-from .views.common import (  # noqa: E402
-    PosterCard, ScrollBody, picture, restart_animation, reveal_focus, title,
-)
-from .views.details import DetailsView, Playback, episode_number  # noqa: E402
+from .views.common import PosterCard, ScrollBody, picture, title  # noqa: E402
+from .views.details import DetailsView  # noqa: E402
 from .views.person import PersonView  # noqa: E402
 from .views.discover import DiscoverView  # noqa: E402
-from .views.home import HomeView, find_meta, resumable  # noqa: E402
+from .views.home import HomeView, find_meta  # noqa: E402
 from .views.library import LibraryView  # noqa: E402
 from .views.rail import DESTINATIONS, SideRail  # noqa: E402
 from .views.search import SearchView  # noqa: E402
-from .views.profiles import avatar, grid_index, name_editor, profile_grid  # noqa: E402
+from .views.profiles import avatar, name_editor, profile_grid  # noqa: E402
 
 from .views.playback import PlaybackView  # noqa: E402
-from .views.settings import subtitle_scale  # noqa: E402
-from .views.streams import Stream, StreamsView  # noqa: E402
+from .views.streams import StreamsView  # noqa: E402
 from .views.settings_hub import SettingsHub  # noqa: E402
 from .views.tv import (  # noqa: E402
     TVDialog, action_row, dialog_button, menu_list, pin_pad,
 )
-from .views.auto_pick import AutoPick, candidate  # noqa: E402
+from .views.auto_pick import AutoPick  # noqa: E402
 from .library_logic import bulk_marks  # noqa: E402
-from .external_subtitles import (  # noqa: E402
-    SERIES_SETTING as SUBS_SERIES_SETTING, SETTING as SUBS_SETTING, ExternalSubtitle,
-    SubtitleCache, SubtitlePrefs, local_files,
-    parse_addon,
-)
+from .external_subtitles import SubtitleCache  # noqa: E402
 from . import updates  # noqa: E402
 from .ambient_prefs import (  # noqa: E402
     SETTING as AMBIENT_SETTING, AmbientPrefs, due as ambient_due,
@@ -74,22 +65,12 @@ from . import local_source  # noqa: E402
 from .metadata import (  # noqa: E402
     ART_FIELDS, SETTING as METADATA_SETTING, MetadataError, MetadataPrefs, TmdbClient, merge_providers,
 )
-from .skip_segments import (  # noqa: E402
-    MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
-    MediaId, SkipPrefs, SkipProvider,
-)
-from .av_settings import (  # noqa: E402
-    HWDEC_SETTING, SETTING as AV_SETTING, AVPrefs, hwdec_mode, mpv_options,
-)
+from .skip_segments import SkipProvider  # noqa: E402
 from .display import FrameRateMatcher  # noqa: E402
-from .playback_prefs import (  # noqa: E402
-    SERIES_SETTING, SETTING as PLAYBACK_SETTING, PlaybackPrefs, SeriesPrefs, recall_series,
-    remember_series,
-)
-from .stream_selector import (  # noqa: E402
-    MEMORY_SETTING, SETTING as SMART_SETTING, StreamPrefs, recall, remember,
-)
 from .views.trakt import TraktSettings  # noqa: E402
+from .controllers.library import LibraryController  # noqa: E402
+from .controllers.navigation import PANEL_PAGES, NavigationController  # noqa: E402
+from .controllers.playback import PlaybackController  # noqa: E402
 from .controllers.settings import SettingsController  # noqa: E402
 from .controllers.avatars import AvatarController  # noqa: E402
 from .controllers.browse import BrowseController  # noqa: E402
@@ -101,18 +82,12 @@ from .simkl import SimklClient  # noqa: E402
 Result = TypeVar("Result")
 
 
-# Settings and its sub-pages: drawn as the floating rounded panel on a black page, no rail.
-PANEL_PAGES = ("Settings", "Addons", "Profiles", "Home rows", "Subtitles", "Trakt")
 log = logging.getLogger(__name__)
-
-DIRECTIONS = {Action.DPAD_UP: "up", Action.DPAD_DOWN: "down",
-              Action.DPAD_LEFT: "left", Action.DPAD_RIGHT: "right"}
-GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
-                  "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
 
 
 class CinemaWindow(SettingsController, AddonsController, SimklController, CollectionsController,
-                   BrowseController, AvatarController, Adw.ApplicationWindow):
+                   BrowseController, AvatarController, LibraryController, NavigationController,
+                   PlaybackController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
                  database: Database | None = None) -> None:
         super().__init__(application=application, title="xCinemaLab")
@@ -672,44 +647,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.pages["Library"].set_child(library)
         self.pages["Discover"].set_child(discover)
 
-    def page_focus(self) -> Gtk.Widget | None:
-        focus = self.get_focus()
-        if self.section() == "Search" and self.search is not None and focus is not None:
-            if focus.is_ancestor(self.search.entry):
-                return self.search.entry
-        return focus
-
-    def focus_rows(self, section: str) -> list[list[Gtk.Widget]]:
-        if section == "Home" and self.home is not None:
-            return self.home.focus_rows()
-        if section == "Search" and self.search is not None:
-            return self.search.focus_rows()
-        if section == "Library" and self.library is not None:
-            return self.library.focus_rows()
-        if section == "Discover" and self.discover is not None:
-            return self.discover.focus_rows()
-        if section == "Addons":
-            return self.addon_rows
-        if section == "Settings":
-            return [self.settings_hub.categories, *self.settings_hub.rows.values()]
-        if section == "Details" and self.details is not None:
-            return self.details.focus_rows()
-        if section == "Person" and self.person is not None:
-            return self.person.focus_rows()
-        if section == "Streams" and self.streams is not None:
-            return self.streams.focus_rows()
-        cards = self.cards.get(section, [])
-        return [cards] if cards else []
-
-    def content_ready(self, section: str) -> None:
-        if self.section() != section:
-            return
-        focus = self.page_focus()
-        if focus in self.rail.buttons.values() and (section != "Home" or section in self.last_focus):
-            return
-        if not any(focus in row for row in self.focus_rows(section)):
-            self.restore_focus()
-
     def open_details(self, card: PosterCard) -> None:
         profile = self.active_profile
         if profile is None:
@@ -855,18 +792,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
         load()
 
-    def push_page(self, page: Adw.NavigationPage, *, replacing: tuple[str, ...]) -> None:
-        """Push a page; an older copy of the same kind (a tag can only be used once) and the
-        pages above it are dropped, so Back returns to where that chain started."""
-        stack = self.nav.get_navigation_stack()
-        pages = [stack.get_item(index) for index in range(stack.get_n_items())]
-        first = next((index for index, item in enumerate(pages)
-                      if item.get_tag() in replacing), None)
-        if first is None:
-            self.nav.push(page)
-        else:
-            self.nav.replace([*pages[:first], page])
-
     def hydrate_card(self, profile: ProfileData, scroll: ScrollBody, card: PosterCard) -> None:
         """Fill a card made from bare ids (Trakt) with artwork from the addons, when shown."""
         type_, item_id = card.meta["type"], card.meta["id"]
@@ -924,445 +849,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
 
         load()
 
-    def request_playback(self, request: Playback, preferred_addon: int | None = None) -> None:
-        profile, details = self.active_profile, self.details
-        if profile is None or details is None:
-            return
-        if not parental.visible(details.meta):
-            self.notify("This title is above this profile's age limit.")
-            return
-        auto_addon = preferred_addon
-        generation = 0
-
-        def load() -> None:
-            nonlocal generation
-            generation += 1
-            attempt = generation
-            if attempt > 1:
-                auto.cancel()  # Retry is a manual choice
-            view.reset()
-
-            def current() -> bool:
-                return (not self.closed and self.active_profile is profile
-                        and self.streams is view and generation == attempt)
-
-            def result_ready(result: AddonResult) -> bool:
-                nonlocal auto_addon
-                if not current():
-                    return GLib.SOURCE_REMOVE
-                view.add_result(result)
-                auto.update()
-                automatic = auto.prefs is not None and auto.prefs.automatic
-                if result.addon.id == auto_addon and not automatic:
-                    auto_addon = None
-                    playable = (Stream.parse(data) for data in (result.data or []))
-                    stream = next((stream for stream in playable if not stream.unavailable), None)
-                    if stream is not None and self.section() == "Streams":
-                        play(stream, result.addon.id)
-                return GLib.SOURCE_REMOVE
-
-            def query() -> None:
-                for result in self.addon_client.query(profile.list_addons(), "stream",
-                                                      request.type, request.video_id, refresh=attempt > 1):
-                    GLib.idle_add(result_ready, result)
-
-            def answered(_: object = None) -> None:
-                view.finish()
-                auto.finished()
-
-            self.submit_browse(profile, current, query, answered,
-                               lambda error: (view.finish(error), auto.finished()))
-
-        def play(stream: Stream, addon_id: int, automatic: bool = False) -> None:
-            nonlocal auto_addon
-            auto_addon = None
-            if not automatic:
-                auto.cancel()
-            entry = view.entry_for(stream)
-
-            def started() -> None:
-                # Remember the source that actually played, for this movie or series.
-                if entry is None:
-                    return
-                chosen = candidate(entry)
-
-                def store() -> None:
-                    profile.set_setting(MEMORY_SETTING, remember(
-                        profile.get_setting(MEMORY_SETTING), request.type, request.meta_id,
-                        chosen, stream.lines[0]))
-
-                self.worker.submit(store)
-
-            self.start_playback(profile, view, request, stream, addon_id, started=started,
-                                failed=(lambda _reason: auto.failed()) if automatic else None)
-
-        heading = f"Streams · {title(details.meta)}"
-        episode_line = ""
-        for season, videos in details.seasons.items():
-            episode = next((video for video in videos if video["id"] == request.video_id), None)
-            if episode is not None:
-                number = episode_number(episode, "episode")
-                heading += f" · S{season:02d}E{number:02d}"
-                episode_line = f"S{season:02d}E{number:02d}"
-                name = str(episode.get("title") or episode.get("name") or "").strip()
-                if name:
-                    episode_line += f" · {name}"
-                break
-
-        def chip_changed(name: str) -> None:
-            self.stream_chip = name
-            self.worker.submit(lambda: profile.set_setting("stream_chip", name))
-
-        view = StreamsView(heading, play, load, self.handle_back,
-                           lambda: self.content_ready("Streams"), meta=details.meta,
-                           images=self.images, episode=episode_line, chip=self.stream_chip,
-                           chip_changed=chip_changed)
-        auto = AutoPick(view, lambda entry: play(entry.stream, entry.addon_id, True))
-        if self.auto_pick is not None:
-            self.auto_pick.cancel()
-        self.auto_pick = auto
-        self.submit_browse(
-            profile, lambda: self.streams is view and self.active_profile is profile,
-            lambda: (StreamPrefs.load(profile.get_setting(SMART_SETTING)),
-                     recall(profile.get_setting(MEMORY_SETTING), request.type, request.meta_id)),
-            lambda result: auto.configure(*result), self.notify)
-        self.streams = view
-        self.last_focus.pop("Streams", None)
-        page = Adw.NavigationPage.new(view, "Streams")
-        page.set_tag("Streams")
-        self.nav.push(page)
-        load()
-
-    def start_playback(self, profile: ProfileData, origin: StreamsView, request: Playback,
-                       stream: Stream, addon_id: int, *,
-                       started: Callable[[], None] | None = None,
-                       failed: Callable[[str], bool] | None = None) -> None:
-        """``failed`` returns True when it has started another stream (Smart Playback)."""
-        if self.pending_playback is not None or self.section() != "Streams":
-            return
-        ticket = self.pending_playback = object()
-        origin.failure.set_visible(False)
-
-        local = self.local
-        account = self.local_config.jellyfin.copy()
-        jellyfin_id = request.video_id if request.type == "series" else request.meta_id
-        reporting = (local is not None and bool(account)
-                     and jellyfin_id.startswith(local_source.PREFIX_JELLYFIN)
-                     and f"Authorization: {local.jf_auth(account)}" in stream.headers)
-        remote_progress = (local_source.jellyfin_progress(self.details.meta)
-                           if reporting and self.details is not None else [])
-        session_started = False
-        last_report = 0.0
-
-        def report(event: str, item: Progress) -> None:
-            nonlocal session_started, last_report
-            if not reporting or local is None:
-                return
-            if event == "progress" and (not session_started or time.monotonic() - last_report < 15):
-                return
-            if event == "start":
-                event = "resume" if session_started else "start"
-                session_started = True
-            last_report = time.monotonic()
-            local.report_ordered(event, item.type, jellyfin_id, item.position_s, account,
-                                 stream.jellyfin)
-
-        def options() -> tuple[float, bool, str, str, float, bool, dict[str, str], str,
-                               PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
-                               SubtitlePrefs, str, AVPrefs]:
-            items = [item for item in merge_progress(list_progress(profile), remote_progress)
-                     if (item.type, item.meta_id) == (request.type, request.meta_id)
-                     and (request.type == "movie" or item.video_id == request.video_id)]
-            item = next(iter(items), None)
-            prefs = PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING))
-            position = request.position_s if item is None else (
-                item.position_s if resumable(item) else 0)
-            if prefs.resume == "Start over":
-                position = 0
-            series = (recall_series(profile.get_setting(SERIES_SETTING), request.meta_id)
-                      if request.type == "series" else SeriesPrefs())
-            return (position, bool(item and item.watched),
-                    str(profile.get_setting("alang", "") or ""),
-                    str(profile.get_setting("slang", "") or ""),
-                    subtitle_scale(profile),
-                    bool(profile.get_setting("next_episode", True)),
-                    SubtitleStyle.load(profile.get_setting(SUBTITLE_SETTING)).mpv_options(),
-                    hwdec_mode(profile.get_setting(HWDEC_SETTING, "auto")),
-                    prefs, series, SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
-                    (profile.get_setting(SKIP_SERIES_SETTING) or {}).get(request.meta_id)
-                    if request.type == "series" and isinstance(
-                        profile.get_setting(SKIP_SERIES_SETTING), dict) else None,
-                    SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
-                    str((profile.get_setting(SUBS_SERIES_SETTING) or {}).get(request.meta_id, ""))
-                    if request.type == "series" and isinstance(
-                        profile.get_setting(SUBS_SERIES_SETTING), dict) else "",
-                    AVPrefs.load(profile.get_setting(AV_SETTING)))
-
-        def save(progress: Progress) -> None:
-            def store() -> None:
-                try:
-                    profile.put_progress(progress)
-                except Exception:
-                    log.exception("Could not save playback progress")
-
-            if self.details is not None:
-                self.details.record_progress(progress)
-            self.worker.submit(store)
-            report("progress", progress)
-
-        def fail(reason: str) -> None:
-            self.stop_playback()
-            if failed is not None and failed(reason):
-                self.notify("That stream didn't play. Trying the next best match…")
-                return
-            origin.show_failure(reason)
-            self.notify(f"Playback failed. {reason}")
-
-        def begin(settings: tuple[float, bool, str, str, float, bool, dict[str, str], str,
-                                  PlaybackPrefs, SeriesPrefs, SkipPrefs, str | None,
-                                  SubtitlePrefs, str, AVPrefs]) -> None:
-            self.pending_playback = None
-            (position, watched, alang, slang, sub_scale, next_enabled, sub_options,
-             hwdec_choice, prefs, series, skip, skip_series, sub_prefs, series_sub,
-             av) = settings
-            av_options = mpv_options(av, hwdec_choice)
-            hwdec = av_options.pop("hwdec")
-            # The language last picked for this series goes first; "off" keeps them off.
-            if series_sub and series_sub != "off":
-                slang = ",".join(dict.fromkeys([series_sub, *[
-                    code for code in slang.split(",") if code.strip()]]))
-            next_id = self.details.next_episode(request.video_id) if self.details else None
-
-            def play_episode(video_id: str, automatic: bool = False) -> None:
-                self.autoplay_chain = self.autoplay_chain + 1 if automatic else 0
-                self.stop_playback()
-                if self.section() == "Streams":
-                    self.nav.pop()
-                self.request_playback(Playback(request.type, request.meta_id, video_id, 0),
-                                      preferred_addon=addon_id)
-
-            def advance(automatic: bool = False) -> None:
-                if next_id is not None:
-                    play_episode(next_id, automatic)
-
-            def series_changed(updated: SeriesPrefs) -> None:
-                if request.type != "series":
-                    return  # movies: only for this viewing
-                self.worker.submit(lambda: profile.set_setting(SERIES_SETTING, remember_series(
-                    profile.get_setting(SERIES_SETTING), request.meta_id, updated)))
-
-            def skip_series_changed(mode: str | None) -> None:
-                def store() -> None:
-                    stored = profile.get_setting(SKIP_SERIES_SETTING)
-                    modes = dict(stored) if isinstance(stored, dict) else {}
-                    modes.pop(request.meta_id, None)
-                    if mode in SKIP_MODES:
-                        modes[request.meta_id] = mode
-                    profile.set_setting(SKIP_SERIES_SETTING, modes)
-
-                self.worker.submit(store)
-
-            def subtitle_chosen(lang: str) -> None:
-                if request.type != "series":
-                    return
-
-                def store() -> None:
-                    stored = profile.get_setting(SUBS_SERIES_SETTING)
-                    chosen = dict(stored) if isinstance(stored, dict) else {}
-                    chosen.pop(request.meta_id, None)
-                    chosen[request.meta_id] = lang
-                    while len(chosen) > 200:
-                        chosen.pop(next(iter(chosen)))
-                    profile.set_setting(SUBS_SERIES_SETTING, chosen)
-
-                self.worker.submit(store)
-
-            def load_subtitle(subtitle: ExternalSubtitle) -> None:
-                def done(future: Future) -> bool:
-                    if self.playback is view:
-                        if future.exception() is None:
-                            view.subtitle_loaded(future.result(), subtitle)
-                        else:
-                            log.info("Subtitle download failed (%s)",
-                                     type(future.exception()).__name__)
-                            view.subtitle_failed(subtitle)
-                    return GLib.SOURCE_REMOVE
-
-                self.browse_worker.submit(self.subtitle_cache.fetch, subtitle).add_done_callback(
-                    lambda future: GLib.idle_add(done, future))
-
-            details = self.details
-            episodes: list[tuple[str, str]] = []
-            heading = title(details.meta) if details is not None else ""
-            subheading = ""
-            if details is not None:
-                for season, videos in details.seasons.items():
-                    for video in videos:
-                        number = episode_number(video, "episode")
-                        name = str(video.get("title") or video.get("name") or "").strip()
-                        code = f"S{season:02d}E{number:02d}"
-                        episodes.append((video["id"], f"{code} · {name}" if name else code))
-                        if video["id"] == request.video_id:
-                            subheading = episodes[-1][1]
-
-            try:
-                view = PlaybackView(request, save, fail,
-                                    advance if next_enabled and next_id else None,
-                                    self.show_popover,
-                                    lambda event, item: (self.trakt.event(profile, event,
-                                                                          item),
-                                                         report(event, item),
-                                                         self.simkl_event(profile, event, item)),
-                                    heading=heading, subheading=subheading,
-                                    episodes=episodes if request.type == "series" else None,
-                                    play_episode=play_episode, switch_stream=self.stop_playback,
-                                    started=started, prefs=prefs, series=series,
-                                    series_changed=series_changed, chain=self.autoplay_chain,
-                                    keep_awake=self.keep_awake, skip=skip,
-                                    skip_series=skip_series,
-                                    skip_series_changed=skip_series_changed,
-                                    subtitle_prefs=sub_prefs, load_subtitle=load_subtitle,
-                                    subtitle_chosen=subtitle_chosen,
-                                    provider=next((entry.addon_name for entry in
-                                                   origin.entries.values()
-                                                   if entry.stream is stream), ""),
-                                    audio_offset_ms=av.audio_delay_ms,
-                                    match_refresh=self.match_refresh if av.match_refresh
-                                    and self.afr.available() else None)
-                self.playback = view
-                self.player_stop = self.stop_playback
-                self.mpv_version = view.player.mpv_version()
-                page = Adw.NavigationPage.new(view, "Playback")
-                page.set_tag("Playback")
-                page.add_css_class("playback-page")
-                self.nav.push(page)
-                view.start(stream, position, watched, alang, slang, sub_scale,
-                           sub_options=sub_options, hwdec=hwdec, forced_only=sub_prefs.forced,
-                           subtitles_off=series_sub == "off", options=av_options)
-                addons_snapshot = profile.list_addons
-
-                def find_subtitles() -> list[ExternalSubtitle]:
-                    found: list[ExternalSubtitle] = []
-                    for result in self.addon_client.query(addons_snapshot(), "subtitles",
-                                                          request.type, request.video_id):
-                        if result.error is None:
-                            found.extend(parse_addon(result.name, result.data))
-                    return found + local_files()
-
-                def subtitles_ready(future: Future) -> bool:
-                    if self.playback is view:
-                        view.set_external(future.result() if future.exception() is None else [])
-                    return GLib.SOURCE_REMOVE
-
-                self.browse_worker.submit(find_subtitles).add_done_callback(
-                    lambda future: GLib.idle_add(subtitles_ready, future))
-                if skip.online and skip.for_series(skip_series).mode != "Off":
-                    media = MediaId(request.type, request.meta_id, request.video_id)
-
-                    def segments_ready(future: Future) -> bool:
-                        if self.playback is view and future.exception() is None:
-                            view.set_online_segments(future.result())
-                        return GLib.SOURCE_REMOVE
-
-                    self.browse_worker.submit(self.skip_provider.lookup, media).add_done_callback(
-                        lambda future: GLib.idle_add(segments_ready, future))
-            except Exception:
-                log.exception("Could not start playback")
-                fail("Could not open this stream on the local player.")
-
-        def ready(future: Future) -> bool:
-            if (self.closed or self.pending_playback is not ticket
-                    or self.active_profile is not profile or self.streams is not origin):
-                return GLib.SOURCE_REMOVE
-            try:
-                settings = future.result()
-            except Exception:
-                self.pending_playback = None
-                log.exception("Could not load playback preferences")
-                fail("Could not load playback preferences.")
-            else:
-                begin(settings)
-            return GLib.SOURCE_REMOVE
-
-        self.worker.submit(options).add_done_callback(lambda future: GLib.idle_add(ready, future))
-
-    def keep_awake(self, on: bool) -> None:
-        """Stop the screen from dimming, locking or the PC suspending while a video plays."""
-        app = self.get_application()
-        if app is None:
-            return
-        if on and not self.inhibit_cookie:
-            flags = Gtk.ApplicationInhibitFlags.IDLE | Gtk.ApplicationInhibitFlags.SUSPEND
-            self.inhibit_cookie = app.inhibit(self, flags, "Playing a video")
-        elif not on and self.inhibit_cookie:
-            app.uninhibit(self.inhibit_cookie)
-            self.inhibit_cookie = 0
-
-    def match_refresh(self, fps: float | None) -> None:
-        """Switch the TV to a refresh rate that fits the video (KDE / X11 tools)."""
-        view = self.playback
-
-        def done(future: Future) -> bool:
-            label = future.result() if future.exception() is None else None
-            self.afr_switched = self.afr_switched or bool(label)
-            if self.playback is view and view is not None:
-                view.show_osd(f"Display: {label}" if label else
-                              "This display has no matching refresh rate; keeping the current one")
-            return GLib.SOURCE_REMOVE
-
-        if fps:
-            self.browse_worker.submit(self.afr.match, fps).add_done_callback(
-                lambda future: GLib.idle_add(done, future))
-
-    def play_trailer(self, yt_id: str, heading: str) -> None:
-        """Play a YouTube trailer in the player; nothing is saved to progress or Trakt."""
-        if not yt_id or self.playback is not None or self.pending_playback is not None:
-            return
-        if self.details is not None and not parental.visible(self.details.meta):
-            self.notify("This title is above this profile's age limit.")
-            return
-        stream = Stream.parse({"ytId": yt_id, "title": "Trailer"})
-        if stream.unavailable:
-            self.notify(stream.unavailable)
-            return
-
-        def fail(reason: str) -> None:
-            self.stop_playback()
-            self.notify(f"The trailer didn't play. {reason}")
-
-        try:
-            view = PlaybackView(Playback("movie", f"trailer:{yt_id}", f"trailer:{yt_id}", 0),
-                                lambda _progress: None, fail, None, self.show_popover, None,
-                                heading=heading, subheading="Trailer",
-                                keep_awake=self.keep_awake)
-            self.playback = view
-            self.player_stop = self.stop_playback
-            page = Adw.NavigationPage.new(view, "Playback")
-            page.set_tag("Playback")
-            page.add_css_class("playback-page")
-            self.nav.push(page)
-            view.start(stream, 0, False, "", "")
-        except Exception:
-            log.exception("Could not start the trailer")
-            fail("Could not open it on the local player.")
-
-    def stop_playback(self) -> None:
-        if self.afr_switched:
-            self.afr_switched = False
-            self.browse_worker.submit(self.afr.restore)  # back to the desktop's own mode
-        view, self.playback = self.playback, None
-        self.player_stop = None
-        if view is not None:
-            self.close_popover()
-            try:
-                view.close()
-            except Exception:
-                log.exception("Could not close playback")
-            if self.section() == "Playback":
-                self.nav.pop()
-            if not self.closed and view.last_sample is not None:
-                self.refresh_continue_watching()
-
     def refresh_trakt(self) -> None:
         profile, home, details = self.active_profile, self.home, self.details
         if profile is None or home is None:
@@ -1382,62 +868,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             return profile.list_addons(), watchlist, merge_progress(profile.list_progress(), remote)
 
         self.submit_browse(profile, lambda: self.home is home, snapshot, loaded, self.notify)
-
-    def refresh_continue_watching(self) -> None:
-        profile, home = self.active_profile, self.home
-        if profile is None or home is None:
-            return
-
-        def refresh(future: Future[tuple[list[Addon], list[Progress]]]) -> bool:
-            if self.closed or self.active_profile is not profile or self.home is not home:
-                return GLib.SOURCE_REMOVE
-            try:
-                addons, progress = future.result()
-            except Exception:
-                log.exception("Could not refresh Continue Watching")
-                return GLib.SOURCE_REMOVE
-            previous = self.last_focus.get("Home")
-            previous_key = ((previous.meta["type"], previous.meta["id"])
-                            if isinstance(previous, PosterCard)
-                            and previous in home.continue_row.buttons else None)
-            home.update_continue(addons, progress)
-            home.update_up_next(addons, progress)
-            home.update_upcoming(addons, progress)
-            if previous_key is not None:
-                replacement = next((card for card in home.continue_row.buttons
-                                    if isinstance(card, PosterCard)
-                                    and (card.meta["type"], card.meta["id"]) == previous_key), None)
-                if replacement is not None:
-                    self.last_focus["Home"] = replacement
-                    if self.section() == "Home":
-                        self.restore_focus()
-            return GLib.SOURCE_REMOVE
-
-        job = self.worker.submit(lambda: (profile.list_addons(), list_progress(profile)))
-        job.add_done_callback(lambda future: GLib.idle_add(refresh, future))
-
-    def set_library(self, meta: Json, saved: bool, done: Callable[[bool], None],
-                    failed: Callable[[str], None]) -> None:
-        profile = self.active_profile
-        if profile is None:
-            return
-        type_, item_id = meta["type"], meta["id"]
-
-        def change() -> bool:
-            if saved:
-                profile.put_library(type_, item_id, json.dumps(meta))
-            else:
-                profile.delete_library(type_, item_id)
-            return saved
-
-        def changed(added: bool) -> None:
-            if self.library is not None:
-                self.library.dirty = True
-                if self.section() == "Library":
-                    self.library.load()
-            done(added)
-
-        self.submit_browse(profile, lambda: True, change, changed, failed)
 
     def load_ratings(self, profile: ProfileData, prefs: RatingsPrefs, meta: Json,
                      current: Callable[[], bool], done: Callable[[str], None],
@@ -1651,336 +1081,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
         self.close_popover()
         self.run_db(self.database.restore, self.choose_initial_profile)
 
-    def section(self) -> str:
-        return self.nav.get_visible_page().get_tag()
-
-    def remember_focus(self, *_args: object) -> None:
-        focus = self.page_focus()
-        page = self.nav.get_visible_page()
-        self.rail.set_expanded(focus in self.rail.buttons.values() and self.rail.get_visible())
-        if (focus is not None and page is not None and self.popover is None
-                and focus.is_ancestor(page)):
-            self.last_focus[self.section()] = focus
-            reveal_focus(focus)
-            if self.section() == "Settings":
-                category = self.settings_hub.category_of(focus)
-                if category is not None:
-                    self.settings_hub.show(category)
-                self.settings_hub.remember(focus)
-            if self.section() == "Home" and self.home is not None:
-                self.home.follow_focus(focus)
-                if isinstance(focus, PosterCard):
-                    self.home.preview(focus.meta)
-
-    def restore_focus(self) -> None:
-        name = self.section()
-        rows = self.focus_rows(name)
-        previous = self.last_focus.get(name)
-        if name == "Playback" and self.playback is not None:
-            self.playback.grab_focus()
-        elif any(previous in row for row in rows):
-            previous.grab_focus()
-        elif rows:
-            rows[0][0].grab_focus()
-        elif self.rail.get_visible():
-            self.rail_button(name).grab_focus()
-
-    def on_page(self, *_args: object) -> None:
-        self.reset_exit()
-        section = self.section()
-        page = self.nav.get_visible_page()
-        if page is not None and page.get_child() is not None and section != "Playback":
-            restart_animation(page.get_child(), "page-enter")
-        if section != "Trakt":
-            self.trakt.cancel_sign_in()
-        if section != "Playback" and self.playback is not None:
-            self.stop_playback()
-        self.stage_frame.set_visible(section == "Home" and bool(self.stage_url)
-                                     and self.stage_stack.get_visible_child() is not None)
-        size = layout.current
-        # Root pages leave room for the rail; nested pages use a smaller margin; video is edge
-        # to edge.
-        self.nav.set_margin_start(0 if section == "Playback" or section in PANEL_PAGES else
-                                  size.px(size.content_start) - size.px(size.focus_pad)
-                                  if section in DESTINATIONS else size.px(64))
-        show_rail = (self.active_profile is not None and section in DESTINATIONS
-                     and section not in PANEL_PAGES)
-        self.rail.set_visible(show_rail)
-        self.rail.set_active(section)
-        if not show_rail:
-            self.rail.set_expanded(False)
-        if section not in ("Streams", "Playback"):
-            if self.auto_pick is not None:
-                self.auto_pick.cancel()
-                self.auto_pick = None
-            self.pending_playback = None
-            self.streams = None
-            self.last_focus.pop("Streams", None)
-        if section not in ("Details", "Streams", "Playback", "Person"):
-            self.details = None
-            self.last_focus.pop("Details", None)
-        if section not in ("Person", "Details", "Streams", "Playback"):
-            self.person = None
-            self.last_focus.pop("Person", None)
-        if section == "Home":
-            self.prepare_home()
-        if section == "Library" and self.library is not None:
-            self.library.load()
-        if section == "Discover" and self.discover is not None:
-            self.discover.load()
-        if section == "Settings":
-            self.load_settings_values()
-        if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams",
-                           "Person"):
-            self.set_tint(None)
-        self.restore_focus()
-
-    def open_section(self, name: str) -> None:
-        self.reset_exit()
-        if self.active_profile is None or self.busy:
-            return
-        if (name in ("Settings", "Addons") and self.profile_lock.settings_locked
-                and not self.settings_unlocked):
-            def unlocked() -> None:
-                self.settings_unlocked = True
-                self.open_section(name)
-
-            self.ask_pin(self.page_focus() or self.rail_button("Home"), "Settings are locked",
-                         self.profile_lock.pin, unlocked)
-            return
-        if self.playback is not None:
-            self.stop_playback()
-        if name == self.section():
-            if name == "Home":
-                self.scroll_home_to_top()
-            return
-        if name == "Addons":
-            self.render_addons([], "Loading addons…", loading=True)
-        if self.section() != "Home":
-            self.nav.pop_to_tag("Home")
-        if name != "Home":
-            self.nav.push_by_tag(name)
-            if name == "Addons":
-                self.load_addons()
-        self.restore_focus()
-
-    def scroll_home_to_top(self) -> None:
-        if self.home is None:
-            return
-        rows = self.home.focus_rows()
-        if rows:
-            rows[0][0].grab_focus()
-        adjustment = self.home.scroll.get_vadjustment()
-        adjustment.set_value(adjustment.get_lower())
-
-    def reset_exit(self) -> None:
-        self.policy.reset()
-        if self.exit_toast is not None:
-            self.exit_toast.dismiss()
-            self.exit_toast = None
-
-    def context_menu(self, card: PosterCard) -> None:
-        profile = self.active_profile
-        home = self.home
-        origin = self.section()
-        if profile is None or home is None or origin not in ("Home", "Search", "Library", "Discover"):
-            return
-        type_, item_id = card.meta["type"], card.meta["id"]
-
-        def current() -> bool:
-            return (self.home is home and self.section() == origin
-                    and self.get_focus() is card)
-
-        def status() -> tuple[bool, Progress | None, list[MediaCollection], set[int]]:
-            saved = any((item.type, item.meta_id) == (type_, item_id)
-                        for item in profile.list_library())
-            item = next((item for item in list_progress(profile)
-                         if (item.type, item.meta_id) == (type_, item_id)
-                         and not item.watched and item.position_s > 0), None)
-            return saved, item, profile.list_collections(), profile.title_collections(type_, item_id)
-
-        def show(result: tuple[bool, Progress | None, list[MediaCollection], set[int]]) -> None:
-            saved, item, collections, members = result
-
-            def toggle() -> None:
-                self.close_popover()
-                self.set_library(card.meta, not saved, lambda added: self.notify(
-                    "Added to Library" if added else "Removed from Library"), self.notify)
-
-            def mark() -> None:
-                self.close_popover()
-                video_id = item.video_id if item is not None else ""
-                position = item.position_s if item is not None else 0
-                duration = item.duration_s if item is not None else 0
-                progress = Progress(type_, item_id, video_id, max(position, duration),
-                                    duration, True, datetime.now(timezone.utc).isoformat())
-
-                def push() -> bool:
-                    if not self.closed:
-                        self.trakt.mark(profile, progress)
-                        self.simkl_mark(profile, progress)
-                    return GLib.SOURCE_REMOVE
-
-                def change() -> tuple[list[Addon], list[Progress]]:
-                    profile.put_progress(progress)
-                    GLib.idle_add(push)
-                    return profile.list_addons(), list_progress(profile)
-
-                def done(result: tuple[list[Addon], list[Progress]]) -> None:
-                    home.update_continue(*result)
-                    self.notify("Marked watched")
-
-                self.submit_browse(profile, lambda: self.home is home, change, done, self.notify)
-
-            first = dialog_button("Remove from Library" if saved else "Add to Library", toggle,
-                                  menu=True)
-            items = [first, *self.collection_actions(card, profile, collections, members)]
-            # A series poster can mark the episode currently being resumed.
-            if type_ != "series" or item is not None:
-                items.append(dialog_button("Mark watched", mark, menu=True))
-            if item is not None and getattr(card, "progress", None) is not None:
-                def forget() -> None:
-                    self.close_popover()
-                    cleared = replace(item, position_s=0,
-                                      updated_at=datetime.now(timezone.utc).isoformat())
-
-                    def change() -> tuple[list[Addon], list[Progress]]:
-                        profile.put_progress(cleared)
-                        return profile.list_addons(), list_progress(profile)
-
-                    def done(result: tuple[list[Addon], list[Progress]]) -> None:
-                        home.update_continue(*result)
-                        self.notify("Removed from Continue Watching")
-
-                    self.submit_browse(profile, lambda: self.home is home, change, done,
-                                       self.notify)
-
-                items.append(dialog_button("Remove from Continue Watching", forget, menu=True))
-            self.show_popover(card, menu_list(items), first, title=title(card.meta))
-
-        self.submit_browse(profile, current, status, show, self.notify)
-
-    def move_settings_focus(self, focus: Gtk.Widget | None, direction: str) -> bool:
-        """Categories on the left, the current category's rows on the right."""
-        hub = self.settings_hub
-        categories = [button for button in hub.categories if button.get_visible()]
-        category = hub.category_of(focus)
-        pane = hub.pane_of(focus)
-        if category is not None:
-            if direction in ("up", "down"):
-                categories[next_index(categories.index(focus), direction, len(categories))
-                           ].grab_focus()
-            elif direction == "right":
-                row = hub.entry_row(category)
-                if row is not None:
-                    row.grab_focus()
-        elif pane is not None:
-            rows = hub.rows[pane]
-            if direction in ("up", "down"):
-                rows[next_index(rows.index(focus), direction, len(rows))].grab_focus()
-            elif direction == "left":
-                hub.category_buttons[pane].grab_focus()
-        else:
-            self.restore_focus()
-        return True
-
-    def rail_button(self, section: str) -> Gtk.Button:
-        """The rail entry for a page; pages without one (Addons, hidden Discover) use Home."""
-        button = self.rail.buttons.get(section)
-        if button is None or not button.get_visible():
-            button = self.rail.buttons["Home" if section != "Addons" else "Settings"]
-        return button
-
-    def move_browse_focus(self, section: str, focus: Gtk.Widget | None, direction: str) -> bool:
-        """D-pad between rows of cards. Every row remembers its last focused card."""
-        rail_button = self.rail_button(section) if self.rail.get_visible() else None
-        rows = self.focus_rows(section)
-        for row_index, row in enumerate(rows):
-            try:
-                index = row.index(focus)
-            except ValueError:
-                continue
-            if direction == "left" and index == 0:
-                if rail_button is not None:
-                    rail_button.grab_focus()
-            elif direction in ("left", "right"):
-                target = row[next_index(index, direction, len(row))]
-                self.row_memory[id(row)] = target
-                target.grab_focus()
-            else:
-                self.row_memory[id(row)] = focus
-                target_row = rows[next_index(row_index, direction, len(rows))]
-                remembered = self.row_memory.get(id(target_row))
-                if remembered in target_row:
-                    remembered.grab_focus()
-                else:
-                    target_row[min(index, len(target_row) - 1)].grab_focus()
-            return True
-        self.restore_focus()
-        return True
-
-    def show_dialog(self, dialog: Gtk.Window) -> None:
-        self.dialog = dialog
-        dialog.set_transient_for(self)
-        dialog.set_modal(True)
-        self.remote.attach_back_controller(dialog)
-        dialog.connect("close-request", self.dialog_closed)
-        dialog.present()
-
-    def dialog_closed(self, *_args: object) -> bool:
-        self.dialog = None
-        self.restore_focus()
-        return False
-
-    def handle_back(self) -> None:
-        if self.section() == "Settings" and self.popover is None and self.dialog is None:
-            pane = self.settings_hub.pane_of(self.page_focus())
-            if pane is not None:
-                self.reset_exit()
-                self.settings_hub.category_buttons[pane].grab_focus()
-                return
-        if (self.playback is not None and self.popover is None and self.dialog is None
-                and self.playback.hide_hud()):
-            self.reset_exit()
-            return
-        pop = self.popover
-        section = self.section()
-        adjustment = self.home.scroll.get_vadjustment() if section == "Home" and self.home else None
-        result = self.policy.decide(time.monotonic(), overlay=pop is not None or self.dialog is not None,
-                                    playing=self.player_stop is not None,
-                                    depth=self.nav.get_navigation_stack().get_n_items(),
-                                    root=section in DESTINATIONS and section != "Home",
-                                    scrolled_home=adjustment is not None
-                                    and adjustment.get_value() > adjustment.get_lower())
-        if self.busy and result in (Back.HOME, Back.POP):
-            return
-        if result == Back.CLOSE_OVERLAY:
-            if pop is not None:
-                pop.popdown()
-            elif self.dialog is not None:
-                self.dialog.close()
-        elif result == Back.STOP_PLAYER:
-            stop, self.player_stop = self.player_stop, None
-            if stop is not None:
-                stop()
-            self.restore_focus()
-        elif result == Back.HOME:
-            # Addons is opened from Settings, so Back returns there.
-            self.open_section("Settings" if section == "Addons" else "Home")
-        elif result == Back.TOP:
-            self.reset_exit()
-            self.scroll_home_to_top()
-        elif result == Back.POP:
-            self.nav.pop()
-        elif result == Back.EXIT:
-            self.close()
-        else:
-            if self.exit_toast is not None:
-                self.exit_toast.dismiss()
-            self.exit_toast = Adw.Toast.new("Press Back again to exit")
-            self.exit_toast.set_timeout(2)
-            self.toast.add_toast(self.exit_toast)
-
     def check_idle(self) -> bool:
         if self.closed:
             return GLib.SOURCE_REMOVE
@@ -1993,73 +1093,6 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                             for card in row.buttons if isinstance(card, PosterCard)]
             self.ambient.start(self.ambient_prefs, artwork)
         return GLib.SOURCE_CONTINUE
-
-    def handle_action(self, action: Action, digit: int | None = None) -> bool:
-        self.last_input = time.monotonic()
-        if self.ambient.active:
-            self.ambient.stop()  # the press only wakes the screen; focus is where it was
-            return True
-        if action == Action.BACK:
-            self.handle_back()
-            return True
-        self.reset_exit()
-        if self.auto_pick is not None and self.section() == "Streams":
-            self.auto_pick.cancel()  # any button: the viewer chooses
-        if self.busy:
-            return True
-        root = self.dialog or self
-        focus = self.page_focus() if root is self else root.get_focus()
-        pop = self.popover
-        if self.playback is not None and pop is None and self.dialog is None:
-            if action == Action.OK_LONG:
-                view = self.playback
-                self.remote.after_ok_release(lambda: view.handle_action(action, focus)
-                                             if self.playback is view else None)
-                return True
-            return self.playback.handle_action(action, focus)
-        if action in DIRECTIONS:
-            direction = DIRECTIONS[action]
-            if pop is not None or self.dialog is not None:
-                (pop or root).child_focus(GTK_DIRECTIONS[direction])
-                return True
-            section = self.section()
-            rail = self.rail.visible_buttons()
-            if focus in rail:
-                if direction == "right":
-                    self.restore_focus()
-                elif direction in ("up", "down"):
-                    rail[next_index(rail.index(focus), direction, len(rail))].grab_focus()
-                return True
-            if section == "Settings":
-                return self.move_settings_focus(focus, direction)
-            if section in ("Home", "Details", "Search", "Library", "Discover", "Streams", "Addons",
-                           "Person"):
-                return self.move_browse_focus(section, focus, direction)
-            cards = self.cards.get(section, [])
-            if not cards:
-                return True
-            index = cards.index(focus) if focus in cards else 0
-            if section in ("Profiles", "Choose a profile", "Loading"):
-                target = grid_index(index, direction, len(cards))
-            elif direction == "left" and section in ("Settings", "Addons"):
-                self.rail_button(section).grab_focus()
-                return True
-            elif section in ("Addons", "Home rows", "Subtitles"):
-                target = next_index(index, direction, len(cards)) if direction in ("up", "down") else index
-            else:
-                target = next_index(index, direction, len(cards)) if direction in ("left", "right") else index
-            cards[target].grab_focus()
-            return True
-        if action == Action.OK_SHORT:
-            if isinstance(focus, Gtk.Button):
-                focus.emit("clicked")
-            return True
-        if action == Action.OK_LONG:
-            if (self.section() in ("Home", "Search", "Library")
-                    and isinstance(focus, PosterCard) and pop is None):
-                self.remote.after_ok_release(lambda: self.context_menu(focus))
-            return True
-        return False
 
     def on_close(self, *_args: object) -> bool:
         self.closed = True
