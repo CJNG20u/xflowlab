@@ -60,6 +60,11 @@ from .external_subtitles import (  # noqa: E402
     parse_addon,
 )
 from . import diagnostics, sync_queue, updates  # noqa: E402
+from .ambient_prefs import (  # noqa: E402
+    MODES as AMBIENT_MODES, SETTING as AMBIENT_SETTING, TIMEOUTS as AMBIENT_TIMEOUTS,
+    AmbientPrefs, due as ambient_due,
+)
+from .views.ambient import AmbientScreen  # noqa: E402
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -192,6 +197,12 @@ class CinemaWindow(Adw.ApplicationWindow):
         stage.add_overlay(self.scrim)
         self.dialog_host = Gtk.Box(hexpand=True, vexpand=True, can_target=False)
         stage.add_overlay(self.dialog_host)
+        # Ambient mode covers everything; any button dismisses it (see handle_action).
+        self.ambient = AmbientScreen(self.images)
+        stage.add_overlay(self.ambient)
+        self.ambient_prefs = AmbientPrefs()
+        self.last_input = time.monotonic()
+        GLib.timeout_add_seconds(30, self.check_idle)
         self.addon_editor_pending = False
         self.addon_selected: int | None = None
         self.auto_pick: AutoPick | None = None
@@ -383,14 +394,16 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.stream_chip = "All"
         active = self.active_profile
 
-        def chip_loaded(values: tuple[object, object]) -> None:
-            name, timeout = values
+        def chip_loaded(values: tuple[object, object, object]) -> None:
+            name, timeout, ambient = values
+            self.ambient_prefs = AmbientPrefs.load(ambient)
             self.stream_chip = name if isinstance(name, str) and name else "All"
             self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
 
         self.submit_browse(active, lambda: True,
                            lambda: (active.get_setting("stream_chip", "All"),
-                                    active.get_setting(TIMEOUT_SETTING, TIMEOUT)),
+                                    active.get_setting(TIMEOUT_SETTING, TIMEOUT),
+                                    active.get_setting(AMBIENT_SETTING)),
                            chip_loaded, lambda _: None)
         self.submit_browse(active, lambda: True,
                            lambda: updates.due(active.get_setting(updates.SETTING), time.time()),
@@ -1379,6 +1392,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "subtitles": SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
                 "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
                 "diagnostics": self.system_facts(len(addons)),
+                "ambient": AmbientPrefs.load(profile.get_setting(AMBIENT_SETTING)),
                 "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
                 if isinstance(profile.get_setting(updates.SETTING), dict) else True,
                 "audio_devices": self.audio_devices(),
@@ -1386,6 +1400,9 @@ class CinemaWindow(Adw.ApplicationWindow):
 
         def loaded(values: dict[str, object]) -> None:
             self.settings_values = values
+            ambient = values.get("ambient")
+            if isinstance(ambient, AmbientPrefs):
+                self.ambient_prefs = ambient
             timeout = values.get("addon_timeout")
             self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
             self.render_settings()
@@ -1587,6 +1604,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 ]),
             ],
         }
+        panes["Appearance"].append(self.ambient_group(values))
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
@@ -1659,6 +1677,29 @@ class CinemaWindow(Adw.ApplicationWindow):
                        switch=prefs.forced,
                        action=lambda _: store(replace(prefs, forced=not prefs.forced))),
         ]
+
+    def ambient_group(self, values: dict[str, object]) -> SettingGroup:
+        stored = values.get("ambient")
+        prefs = stored if isinstance(stored, AmbientPrefs) else AmbientPrefs()
+
+        def store(**changes: object) -> Callable[[Gtk.Button], None]:
+            return lambda _: self.save_setting(AMBIENT_SETTING, replace(prefs, **changes).dump())
+
+        rows = [SettingRow("Ambient mode", "When nothing is pressed for a while: a slow "
+                           "artwork slideshow, or a black screen for OLED TVs",
+                           prefs.mode, action=store(mode=cycle(AMBIENT_MODES, prefs.mode)))]
+        if prefs.mode != "Off":
+            rows += [
+                SettingRow("Start after", "Never while a video plays",
+                           f"{prefs.timeout_min} min",
+                           action=store(timeout_min=cycle(AMBIENT_TIMEOUTS, prefs.timeout_min))),
+                SettingRow("Clock", "Shown on the ambient screen (moves on black)",
+                           switch=prefs.clock, action=store(clock=not prefs.clock)),
+            ]
+            if prefs.mode == "Artwork":
+                rows.append(SettingRow("Dim artwork", "Darker pictures, easier on the screen",
+                                       switch=prefs.dim, action=store(dim=not prefs.dim)))
+        return SettingGroup("Ambient mode", rows)
 
     def home_theater_groups(self, values: dict[str, object]) -> list[SettingGroup]:
         stored = values.get("av")
@@ -2763,7 +2804,24 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.exit_toast.set_timeout(2)
             self.toast.add_toast(self.exit_toast)
 
+    def check_idle(self) -> bool:
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        if (not self.ambient.active and self.popover is None and ambient_due(
+                self.ambient_prefs, time.monotonic() - self.last_input,
+                self.playback is not None)):
+            artwork = [self.stage_url] if self.stage_url else []
+            if self.home is not None:
+                artwork += [str(card.meta.get("background") or "") for row in self.home.rows
+                            for card in row.buttons if isinstance(card, PosterCard)]
+            self.ambient.start(self.ambient_prefs, artwork)
+        return GLib.SOURCE_CONTINUE
+
     def handle_action(self, action: Action, digit: int | None = None) -> bool:
+        self.last_input = time.monotonic()
+        if self.ambient.active:
+            self.ambient.stop()  # the press only wakes the screen; focus is where it was
+            return True
         if action == Action.BACK:
             self.handle_back()
             return True

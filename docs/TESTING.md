@@ -277,3 +277,9 @@ the checks above.
 - [ ] Settings → Tracking (signed in): Sync now → toast, then "Last synced 2026-…"; a failure shows "Failed: <reason>" (e.g. sign-in expired).
 - [ ] Unplug the network, mark a movie watched and a season unwatched: "…will be sent to Trakt later"; "Waiting to send" shows the count. Plug back in and Sync now: the count drops to 0 and Trakt's history matches (season removed).
 - [ ] Mark the same episode watched then unwatched while offline: only the unwatched change is sent.
+
+### 1.22.0 — Ambient mode (Milestone 15)
+
+- [ ] Settings → Appearance → Ambient mode: Artwork. Leave the remote for the chosen time (try 2 min) on Home: backdrops crossfade every 20 s, dimmed, with a clock. Any button wakes it and focus is exactly where it was (that press does nothing else).
+- [ ] Black: a black screen whose clock moves every minute. Clock off: fully black.
+- [ ] Never starts during playback or while a dialog is open. CPU use stays low (top shows near idle).

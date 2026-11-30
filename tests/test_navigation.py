@@ -150,6 +150,15 @@ def test_window(tmp_path, monkeypatch):
     assert window.rail.buttons["Home"].has_css_class("active")
     resume_row[0].grab_focus()
     assert window.rail.expanded is False
+    # Ambient mode: starts after the idle time, the next press only wakes the screen.
+    from src.ambient_prefs import AmbientPrefs
+    window.ambient_prefs = AmbientPrefs(mode="Black", timeout_min=2)
+    window.last_input -= 121
+    window.check_idle()
+    assert window.ambient.active
+    window.handle_action(Action.DPAD_DOWN)
+    assert not window.ambient.active and window.get_focus() == resume_row[0]
+    window.ambient_prefs = AmbientPrefs()
     window.handle_action(Action.DPAD_LEFT)
     assert window.get_focus() == window.rail.buttons["Home"]
     assert window.rail.expanded is True

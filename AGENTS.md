@@ -65,6 +65,7 @@ src/
   updates.py            GitHub Releases check (read-only; never installs)
   library_logic.py      Watch states, Library filters/sorts/completion, bulk watched marks
   sync_queue.py         Offline Trakt history queue and sync status
+  ambient_prefs.py      Ambient mode settings, idle rule and clock walk (pure logic)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -84,6 +85,7 @@ src/
     settings_hub.py     Floating Settings panel: categories, groups and rows
     tv.py               TVDialog (centred popover) and dialog/menu pill buttons
     auto_pick.py        Smart Playback on the picker: wait, pick, fall back, cancel
+    ambient.py          Ambient screen (slideshow / black + clock) over the whole window
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
 xcinemalab.spec
@@ -198,6 +200,8 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   text/background/outline colors, background opacity and styled (ASS) subtitles, with a live
   preview. Stored as `subtitle_style` (`src/subtitles.py`) and passed to mpv `sub-*` options at
   the start of each video. Player → Hardware decoding (`hwdec` auto/off) maps to mpv `hwdec`.
+- Ambient mode (Appearance, setting `ambient`, off by default): after the idle time and never
+  during playback, `AmbientScreen` covers the window; the first remote action only dismisses it.
 - Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,
   where Back scrolls to the top before arming the exit prompt.
 

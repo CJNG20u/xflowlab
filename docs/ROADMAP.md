@@ -30,7 +30,7 @@ Release tags are created by the owner only.
 | 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | Partial (grows with each milestone) | all |
-| 15 | Ambient mode / OLED protection | Missing | — |
+| 15 | Ambient mode / OLED protection | **Done (1.22.0)** — HW check pending | — |
 | 16 | Updates, security, reliability | **Done (1.19.0)** — license Blocked | — |
 | 17 | Architecture refactoring | Partial | ongoing |
 
@@ -235,10 +235,19 @@ Current categories: Profiles | Content & Discovery, Appearance | Playback, Track
 About. Add Integrations only when a provider (5, 8) exists. Every new setting goes in through
 `SettingGroup`/`SettingRow` (no empty pages).
 
-## 15 — Ambient mode — Missing
+## 15 — Ambient mode — Done (1.22.0)
 
-Idle timer from `remote_input` activity, artwork slideshow from cached backdrops, dim/black
-modes, optional clock, off during playback, restore focus on dismissal.
+Code: `src/ambient_prefs.py`, `src/views/ambient.py`, `window.check_idle` (30 s) and the
+first lines of `handle_action`. Tests: `tests/test_ambient.py`, navigation test.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Inactivity timeout | Done | 2–30 min from the last remote action |
+| Artwork slideshow + dimming | Done | Backdrops from Home rows; 20 s crossfade |
+| OLED black screen + optional clock | Done | Clock walks a 4×3 grid every minute |
+| Dismiss on remote input, restore page and focus | Done | The waking press is consumed; nothing underneath changes |
+| Off during playback | Done | Also never over an open dialog |
+| Low CPU/GPU | Done | Two slow timers, no animation besides the crossfade |
 
 ## 16 — Updates, security, reliability — Done (1.19.0), license Blocked
 

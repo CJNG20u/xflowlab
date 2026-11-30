@@ -306,6 +306,9 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
 
         /* Dialogs: centred floating panel over a dimmed screen; pill actions. */
         .scrim {{ background-color: alpha(black, 0.62); }}
+        .ambient {{ background-color: #000000; }}
+        .ambient-shade {{ background-color: alpha(black, 0.45); }}
+        .ambient-clock {{ font-size: {px(120)}; font-weight: 300; color: alpha(white, 0.82); }}
         popover.tv-dialog {{ background: none; box-shadow: none; }}
         popover.tv-dialog > contents {{
             background-color: @panel; color: @text_primary; border-radius: {px(40)};
