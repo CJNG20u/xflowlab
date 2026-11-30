@@ -165,7 +165,7 @@ class TraktClient:
         if not self.configured:
             raise TraktError("Trakt is not configured. Enter your application credentials in Settings.")
         headers = {"trakt-api-version": "2", "trakt-api-key": self.client_id,
-                   "Content-Type": "application/json", "User-Agent": f"xCinemaLab/{VERSION}"}
+                   "Content-Type": "application/json", "User-Agent": f"xFlowLab/{VERSION}"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:

@@ -2,27 +2,27 @@
 # Run in a fresh Fedora container with the built binary RPM mounted read-only.
 set -euo pipefail
 rpm_path=${1:?Pass the path to the binary RPM}
-appid=io.github.cjng20u.xcinemalab
+appid=io.github.cjng20u.xflowlab
 desktop=/usr/share/applications/$appid.desktop
 icon=/usr/share/icons/hicolor/scalable/apps/$appid.svg
 
 . /etc/os-release
 [[ $ID == fedora ]]
-if rpm -q xcinemalab; then
-    echo "Expected xCinemaLab to be absent" >&2
+if rpm -q xflowlab; then
+    echo "Expected xFlowLab to be absent" >&2
     exit 1
 fi
 test ! -e "$desktop"
 test ! -e "$icon"
-test ! -e /usr/share/xcinemalab
-test ! -e /usr/bin/xcinemalab
+test ! -e /usr/share/xflowlab
+test ! -e /usr/bin/xflowlab
 
 dnf install -y desktop-file-utils xorg-x11-server-Xvfb xauth xdotool dbus-daemon
 dnf install -y "$rpm_path"
-rpm -V xcinemalab
+rpm -V xflowlab
 desktop-file-validate "$desktop"
 # Verify the installed audio engine runs without opening a playback window or audio device.
-PYTHONPATH=/usr/share/xcinemalab:/usr/share/xcinemalab/vendor timeout 15s python3 -B - <<'AUDIO'
+PYTHONPATH=/usr/share/xflowlab:/usr/share/xflowlab/vendor timeout 15s python3 -B - <<'AUDIO'
 import tempfile
 import time
 import wave
@@ -90,7 +90,7 @@ from gi.repository import Gdk, GioUnix, Gtk
 app_id = sys.argv[1]
 Gtk.init()
 entry = GioUnix.DesktopAppInfo.new(app_id + ".desktop")
-assert entry is not None and entry.should_show() and entry.get_name() == "xCinemaLab"
+assert entry is not None and entry.should_show() and entry.get_name() == "xFlowLab"
 assert entry.get_icon().to_string() == app_id
 theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
 assert theme.has_icon(app_id)
@@ -99,8 +99,8 @@ assert Path(icon.get_file().get_path()) == Path("/usr/share/icons/hicolor/scalab
 assert entry.launch([], None)
 PY
 
-window=$(timeout 30 xdotool search --sync --limit 1 --onlyvisible --name '^xCinemaLab$')
-db="$XDG_DATA_HOME/xcinemalab/xcinemalab.sqlite3"
+window=$(timeout 30 xdotool search --sync --limit 1 --onlyvisible --name '^xFlowLab$')
+db="$XDG_DATA_HOME/xflowlab/xflowlab.sqlite3"
 ready() {
     python3 - "$db" <<'PY'
 import sqlite3
@@ -116,21 +116,21 @@ for ((attempt = 0; attempt < 100; attempt++)); do
     sleep 0.1
 done
 ready
-test -f "$XDG_STATE_HOME/xcinemalab/xcinemalab.log"
+test -f "$XDG_STATE_HOME/xflowlab/xflowlab.log"
 xdotool windowfocus --sync "$window" key --delay 150 Escape Escape
 for ((attempt = 0; attempt < 100; attempt++)); do
     if ! xdotool getwindowname "$window" >/dev/null 2>&1; then exit 0; fi
     sleep 0.1
 done
-echo "xCinemaLab window remained open after double Back" >&2
+echo "xFlowLab window remained open after double Back" >&2
 exit 1
 SESSION
 
-rpm -V xcinemalab
-rpm -ql xcinemalab > "$scratch/rpm-files"
-dnf remove -y xcinemalab
-if rpm -q xcinemalab; then
-    echo "Expected xCinemaLab to be absent" >&2
+rpm -V xflowlab
+rpm -ql xflowlab > "$scratch/rpm-files"
+dnf remove -y xflowlab
+if rpm -q xflowlab; then
+    echo "Expected xFlowLab to be absent" >&2
     exit 1
 fi
 while IFS= read -r path; do
@@ -139,7 +139,7 @@ while IFS= read -r path; do
         exit 1
     fi
 done < "$scratch/rpm-files"
-test ! -e /usr/share/xcinemalab
-test -s "$XDG_DATA_HOME/xcinemalab/xcinemalab.sqlite3"
-test -f "$XDG_STATE_HOME/xcinemalab/xcinemalab.log"
+test ! -e /usr/share/xflowlab
+test -s "$XDG_DATA_HOME/xflowlab/xflowlab.sqlite3"
+test -f "$XDG_STATE_HOME/xflowlab/xflowlab.log"
 echo "Fedora $VERSION_ID RPM install, launcher, icon, startup and removal passed."

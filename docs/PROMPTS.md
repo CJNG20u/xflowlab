@@ -1,4 +1,4 @@
-# Build prompts for xCinemaLab
+# Build prompts for xFlowLab
 
 Paste these into ChatGPT (Codex, connected to `CJNG20u/xlab-cinema`) **one at a time, in order**.
 Let each one finish and push before the next. Every prompt relies on `AGENTS.md`.
@@ -12,14 +12,14 @@ If ChatGPT hits its limit mid-milestone, note the milestone number and hand it t
 ## M1 — Strip the seed down to a running shell
 
 > Read AGENTS.md. The repo was seeded with modules copied from xStreamLab. Rename everything to
-> xCinemaLab / `xcinemalab` / `io.github.cjng20u.xcinemalab` (spec, launcher, desktop file, icon,
+> xFlowLab / `xflowlab` / `io.github.cjng20u.xflowlab` (spec, launcher, desktop file, icon,
 > workflows, paths, data dirs). Remove all IPTV-only code. Create `src/main.py` and `src/window.py`:
 > a fullscreen Adw.ApplicationWindow with a left sidebar (Home, Search, Library, Settings) and an
 > Adw.NavigationView page stack, driven entirely by `remote_input.py` Actions. Implement the full
 > Back order from AGENTS.md including "Press Back again to exit". Home shows a placeholder row of
 > focusable cards. Make `packaging/build-rpm.sh`, the spec and both workflows build and test this.
 > Add `tests/test_navigation.py` for focus and back order. README in the xStreamLab style
-> (logo, tagline, "Why xCinemaLab?", Features, Install, Upgrade, Uninstall). Version 0.1.0.
+> (logo, tagline, "Why xFlowLab?", Features, Install, Upgrade, Uninstall). Version 0.1.0.
 
 ## M2 — Database and profiles
 

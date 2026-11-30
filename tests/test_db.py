@@ -109,7 +109,7 @@ def test_backup_restore_round_trip(db: Database) -> None:
     with pytest.raises(ValueError, match="restored"):
         data.set_setting("language", "persistence")
     # The state replaced by the restore was kept, privately.
-    safety = db.path.with_name("xcinemalab-before-restore.sqlite3")
+    safety = db.path.with_name("xflowlab-before-restore.sqlite3")
     assert safety.exists() and safety.stat().st_mode & 0o077 == 0
     assert db.backup_path.stat().st_mode & 0o077 == 0
     assert db.path.stat().st_mode & 0o077 == 0

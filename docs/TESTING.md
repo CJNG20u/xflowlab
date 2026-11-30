@@ -1,4 +1,4 @@
-# xCinemaLab testing
+# xFlowLab testing
 
 ## Physical HTPC release checklist
 
@@ -11,6 +11,10 @@ after installing the candidate RPM published by the owner.
 
 ### Install, startup and navigation
 
+- [ ] Rebrand (1.62.0): with xCinemaLab 1.61.0 installed and used, install the new RPM with the
+  old `xcinemalab.noarch.rpm` link. Confirm `xcinemalab` is replaced, Plasma lists **xFlowLab**
+  with the new icon (also on the fedoratv Home), and profiles, addons, progress and Trakt
+  sign-in survive. `~/.local/share/xflowlab` exists and `~/.local/share/xcinemalab` is gone.
 - [ ] Check a fresh install and an upgrade from the previous RPM. Launch from Plasma's app list.
   Confirm the About version and existing profiles, addons, settings and progress.
 - [ ] Try a USB or Bluetooth remote and HDMI-CEC if available. Verify short and held OK,
@@ -90,7 +94,7 @@ after installing the candidate RPM published by the owner.
 
 ## Historical regression checks
 
-# xCinemaLab 1.10.0 Settings, Addons and motion
+# xFlowLab 1.10.0 Settings, Addons and motion
 
 - [ ] Settings: categories on the left in rounded items with icons and ›, grouped by lines.
   Moving Up/Down changes the right pane; Right/OK enters it; Left/Back returns. Toggle OLED
@@ -106,7 +110,7 @@ after installing the candidate RPM published by the owner.
 - [ ] The whole app uses the same near-black look (if it looks blue, Appearance → Theme is on
   Cobalt; press OK until it says Cinema).
 
-# xCinemaLab 1.8.0 Nuvio-style redesign
+# xFlowLab 1.8.0 Nuvio-style redesign
 
 - [ ] Home on the TV: backdrop fills the top-right and fades to black on the left and bottom with
   no visible edge; logo/title, "Movie · Genre · 2h 22m · Year", IMDb badge and synopsis sit in the
@@ -123,7 +127,7 @@ after installing the candidate RPM published by the owner.
   player still look right, and that playback is edge to edge.
 - [ ] If the TV runs at 4K with 100 % scaling, or 720p, sizes still match the 1080p look.
 
-# xCinemaLab 1.6.0 UI pass (do this once, end to end, with the remote only)
+# xFlowLab 1.6.0 UI pass (do this once, end to end, with the remote only)
 
 - [ ] Fresh profile with only Cinemeta: Home, Discover, Search, Library, Settings all load
   without errors; Streams says "No streams found." Add your stream addon and repeat.
@@ -133,7 +137,7 @@ after installing the candidate RPM published by the owner.
 - [ ] At the end of an episode with the HUD open, the next-episode prompt takes focus.
 - [ ] Long rows and the Discover grid scroll smoothly on the i3 mini PC.
 
-# xCinemaLab 1.5.0 settings hub and subtitles
+# xFlowLab 1.5.0 settings hub and subtitles
 
 - [ ] Settings shows categories on the left and a description panel on the right that changes
   (crossfade) as you move. With Reduce motion on, it switches without the fade.
@@ -144,7 +148,7 @@ after installing the candidate RPM published by the owner.
 - [ ] Settings → Player → Hardware decoding Off, play a 4K HEVC file, and compare CPU use and
   smoothness with Auto.
 
-# xCinemaLab 1.4.0 player HUD
+# xFlowLab 1.4.0 player HUD
 
 - [ ] Start a stream. Press OK: playback pauses and the HUD appears (title, episode, seek bar,
   times, actions). OK on the seek bar resumes; the HUD hides after 4 s of no keys.
@@ -158,7 +162,7 @@ after installing the candidate RPM published by the owner.
   Skip intro / Skip credits during that chapter; OK on it jumps past.
 - [ ] Back closes an open menu, then the HUD, then stops playback.
 
-# xCinemaLab 1.3.0 details and stream picker
+# xFlowLab 1.3.0 details and stream picker
 
 - [ ] Open a movie: the backdrop banner fills the width with the logo/title over a dark fade.
   Play, Add to Library and Mark watched are reachable with the D-pad; Mark watched shows
@@ -170,7 +174,7 @@ after installing the candidate RPM published by the owner.
 - [ ] Stream cards show badges (4K / 1080p, HDR / Dolby Vision, Atmos / 5.1, HEVC, size, Cached)
   and are ordered by addon then resolution. Torrent-only entries are greyed out.
 
-# xCinemaLab 1.2.0 hero, Discover and Home rows
+# xFlowLab 1.2.0 hero, Discover and Home rows
 
 - [ ] On the TV (1080p), Home shows a hero above the rows. Move along a row: the hero follows the
   focused poster after a short pause (logo or title, year · runtime · genres · rating, synopsis).
@@ -183,7 +187,7 @@ after installing the candidate RPM published by the owner.
 - [ ] Settings → Home rows: hide a row, move another up and down, go back to Home and confirm the
   new order. Switch profiles and confirm each profile keeps its own layout.
 
-# xCinemaLab 1.1.0 design system and side rail
+# xFlowLab 1.1.0 design system and side rail
 
 - [ ] Confirm Cobalt on a fresh profile. In Settings → Appearance, select Emerald, Sunset, and
   Mono. Check text readability on the TV and the ring, tinted fill, and subtle scale on focused
@@ -202,7 +206,7 @@ after installing the candidate RPM published by the owner.
   selecting Home on the rail. At the top, check that Back prompts and a second press within two
   seconds exits. Verify About and the RPM both report 1.1.0.
 
-# xCinemaLab 1.0.0 verification
+# xFlowLab 1.0.0 verification
 
 Record the RPM version and build commit, Fedora and Plasma versions, session type, TV resolution and scaling, remote models, and stream fixtures with each run. Mark each check pass, fail, or skipped with a reason. Use a disposable profile and a Trakt test account for watch history and restore checks.
 
@@ -214,21 +218,21 @@ From the repo root, build and test in separate containers. Use a checkout with a
 docker run --rm -v "$PWD:/src" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   fedora:latest bash /src/packaging/build-rpm.sh
 
-rpm=(dist/xcinemalab-1.0.0-*.noarch.rpm)
+rpm=(dist/xflowlab-1.0.0-*.noarch.rpm)
 docker run --rm -v "$PWD:/src:ro" fedora:latest \
   bash /src/packaging/test-rpm.sh "/src/${rpm[0]}"
 ```
 
 - [ ] RPM build runs the pytest suite under Xvfb. The spec and Python version both report 1.0.0.
 - [ ] DNF installs the noarch RPM into a fresh Fedora container. RPM verification passes before and after launch.
-- [ ] GIO discovers the desktop entry and GTK resolves its installed icon. Launching from the desktop entry maps an xCinemaLab window, creates the Default profile and log, and exits on double Back.
-- [ ] DNF removes xCinemaLab and all RPM paths, including the whole application directory. The user database and log remain.
+- [ ] GIO discovers the desktop entry and GTK resolves its installed icon. Launching from the desktop entry maps an xFlowLab window, creates the Default profile and log, and exits on double Back.
+- [ ] DNF removes xFlowLab and all RPM paths, including the whole application directory. The user database and log remain.
 
 ## Fedora KDE and Plasma Bigscreen
 
 ### Package and remote
 
-- [ ] Install with DNF alongside xStreamLab. Check each app has its own launcher, icon, and data directory. Launch xCinemaLab from Plasma Bigscreen and from the terminal. A second launch activates the existing window.
+- [ ] Install with DNF alongside xStreamLab. Check each app has its own launcher, icon, and data directory. Launch xFlowLab from Plasma Bigscreen and from the terminal. A second launch activates the existing window.
 - [ ] Verify fullscreen, readable type from the couch, visible focus, 2:3 posters, and the 5% safe area at 720p, 1080p, and the target TV's resolution and scaling. Check the URL keyboard and playback controls fit.
 - [ ] With keyboard, USB/Bluetooth remote, and HDMI-CEC where available, reach every sidebar section, row, action, and dialog using arrows, OK, and Back. Check short and held OK, key repeat, and XF86Back. Confirm Backspace edits text in an entry.
 - [ ] Hold OK on a poster, press Back, and check focus returns to the poster. Open Details and return to the same row and poster. On Home, press Back, wait past two seconds, and check that the next Back prompts again. Press twice within two seconds to exit.
@@ -337,7 +341,7 @@ the checks above.
 
 - [ ] HUD → Options → Show playback info: resolution, codec, fps vs display refresh, bitrate, HDR (source), hardware decoder (e.g. vaapi-copy), dropped frames, audio codec/channels/output, buffer, speed, position and the addon. Values update every second; anything mpv doesn't report says Unknown.
 - [ ] Settings → Advanced → Diagnostics: operating system, version + build, GTK/libadwaita, libmpv, Wayland (KDE), VA-API driver and decodable profiles (install `libva-utils` for vainfo), database/artwork/metadata sizes, addon count.
-- [ ] Export diagnostics: ~/xcinemalab-diagnostics.txt exists; open it and check there are no addon links (only `<host>`), no tokens, keys or passwords.
+- [ ] Export diagnostics: ~/xflowlab-diagnostics.txt exists; open it and check there are no addon links (only `<host>`), no tokens, keys or passwords.
 
 ### 1.18.0 — Home theater (Milestone 10) — needs the real TV/receiver
 
@@ -352,8 +356,8 @@ the checks above.
 
 - [ ] Settings → About → Check for updates: "Up to date" or "X available" with "What's new in X" (release notes) and "How to update" (the dnf command). Nothing is downloaded or installed by the app.
 - [ ] With Check automatically on, a notice appears once a day after a new release is tagged.
-- [ ] `ls -l ~/.local/share/xcinemalab/` shows -rw------- for the database and backups; after a Restore, `xcinemalab-before-restore.sqlite3` holds the replaced data.
-- [ ] Install an addon with a key in its link, play something, then open ~/.local/state/xcinemalab/xcinemalab.log: only `<host>` appears, never the full link or token.
+- [ ] `ls -l ~/.local/share/xflowlab/` shows -rw------- for the database and backups; after a Restore, `xflowlab-before-restore.sqlite3` holds the replaced data.
+- [ ] Install an addon with a key in its link, play something, then open ~/.local/state/xflowlab/xflowlab.log: only `<host>` appears, never the full link or token.
 - [ ] About → Open-source components lists the licenses.
 
 ### 1.20.0 — Home, Library, Discover (Milestone 6, part 1)
@@ -383,7 +387,7 @@ the checks above.
 - [ ] Age limit "Kids (up to 7)": titles the addons rate PG-13/R/TV-14/TV-MA disappear from rows, Search and Discover; a direct Details page says it's above the limit and Play is disabled. "Titles without a rating: Block" also hides unrated titles (most Cinemeta catalog items have no rating — expect fewer titles).
 - [ ] Changing the PIN, the limit or the unrated rule asks for the current PIN.
 - [ ] At startup → Open last profile: with several profiles the app opens the last one (asking its PIN if set).
-- [ ] `sqlite3 ~/.local/share/xcinemalab/xcinemalab.sqlite3 "select value from settings where key='profile_lock'"` shows only a scrypt hash, never the PIN.
+- [ ] `sqlite3 ~/.local/share/xflowlab/xflowlab.sqlite3 "select value from settings where key='profile_lock'"` shows only a scrypt hash, never the PIN.
 
 ### 1.24.0 — Set up from phone (Milestone 8)
 
@@ -436,7 +440,7 @@ or HTPC hardware. The test also verifies a single download for concurrent size r
   subtitles, and absence of false display capability claims. Check sleep inhibition
   during playback and its release afterward.
 
-**Renderer limitation.** GTK composites xCinemaLab's libmpv OpenGL render target. The app
+**Renderer limitation.** GTK composites xFlowLab's libmpv OpenGL render target. The app
 renders SDR sRGB even when the desktop reports HDR support. A future HDR path would need
 color-state-aware buffer presentation through GTK/GDK and verification on KDE and the TV.
 An audio API bitstream report also does not establish what the HDMI receiver decoded.

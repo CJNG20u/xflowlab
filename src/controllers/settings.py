@@ -560,7 +560,7 @@ class SettingsController:
                 ]),
             ],
             "About": [
-                SettingGroup("xCinemaLab", [
+                SettingGroup("xFlowLab", [
                     SettingRow("Version", value=VERSION),
                     SettingRow("Build", value=str(values.get("commit") or "…")),
                 ]),
@@ -852,7 +852,7 @@ class SettingsController:
         cache = self.images.directory.parent
         return [
             ("Operating system", diagnostics.os_name()),
-            ("xCinemaLab", f"{VERSION} ({(build_commit() or 'unknown')[:7]})"),
+            ("xFlowLab", f"{VERSION} ({(build_commit() or 'unknown')[:7]})"),
             ("GTK", f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}."
                     f"{Gtk.get_micro_version()} · libadwaita {Adw.get_major_version()}."
                     f"{Adw.get_minor_version()}"),
@@ -1407,10 +1407,10 @@ class SettingsController:
             self.update_status = (f"{release.version} available" if newer
                                   else "Up to date")
             if newer:
-                self.notify(f"xCinemaLab {release.version} is available. "
+                self.notify(f"xFlowLab {release.version} is available. "
                             "See Settings → About.")
             elif manual:
-                self.notify("xCinemaLab is up to date.")
+                self.notify("xFlowLab is up to date.")
             if self.active_profile is not None:
                 self.render_settings()
 
@@ -1451,13 +1451,13 @@ class SettingsController:
     def show_release_notes(self, anchor: Gtk.Widget) -> None:
         release = self.update_release
         if release is not None:
-            self.text_dialog(anchor, f"xCinemaLab {release.version}",
+            self.text_dialog(anchor, f"xFlowLab {release.version}",
                              release.notes or "No release notes were published.")
 
     def show_update_help(self, anchor: Gtk.Widget) -> None:
         self.text_dialog(anchor, "How to update", updates.INSTALL_COMMAND,
                          message="Run this on the HTPC in a terminal (it asks for your "
-                                 "password), then restart xCinemaLab. Your profiles, addons "
+                                 "password), then restart xFlowLab. Your profiles, addons "
                                  "and settings are kept.")
 
     def show_licenses(self, anchor: Gtk.Widget) -> None:
@@ -1470,7 +1470,7 @@ class SettingsController:
             "qrencode — LGPL-2.1-or-later",
             "IntroDB timestamps — ODbL",
             "",
-            "xCinemaLab's own license hasn't been chosen by its owner yet.",
+            "xFlowLab's own license hasn't been chosen by its owner yet.",
         ]))
 
     def export_diagnostics(self) -> None:
@@ -1480,7 +1480,7 @@ class SettingsController:
 
         def job() -> Path:
             facts = self.system_facts(len(profile.list_addons()))
-            path = Path.home() / "xcinemalab-diagnostics.txt"
+            path = Path.home() / "xflowlab-diagnostics.txt"
             return diagnostics.export(path, facts, log_path())
 
         self.run_db(job, lambda path: self.notify(f"Diagnostics saved to {path}"))

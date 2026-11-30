@@ -157,7 +157,7 @@ class TraktAuth:
 
 def default_path() -> Path:
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    return data / "xcinemalab" / "xcinemalab.sqlite3"
+    return data / "xflowlab" / "xflowlab.sqlite3"
 
 
 def migrate(conn: sqlite3.Connection) -> None:
@@ -174,7 +174,7 @@ def migrate(conn: sqlite3.Connection) -> None:
 class Database:
     def __init__(self, path: Path | None = None) -> None:
         self.path = default_path() if path is None else Path(path)
-        self.backup_path = self.path.with_name("xcinemalab-backup.sqlite3")
+        self.backup_path = self.path.with_name("xflowlab-backup.sqlite3")
         self._lock = RLock()
         self._generation = 0
 
@@ -297,7 +297,7 @@ class Database:
                 if staged.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                     raise ValueError("The backup failed its integrity check.")
                 if not staged.execute("PRAGMA user_version").fetchone()[0]:
-                    raise ValueError("This file is not an xCinemaLab backup.")
+                    raise ValueError("This file is not an xFlowLab backup.")
                 staged.execute("BEGIN IMMEDIATE")
                 migrate(staged)
                 schema = "SELECT type, name, sql FROM sqlite_master ORDER BY name"
@@ -311,7 +311,7 @@ class Database:
                 if not profiles:
                     raise ValueError("The backup contains no profiles.")
             # Keep what we're about to replace, so a wrong restore can itself be undone.
-            self.backup(self.path.with_name("xcinemalab-before-restore.sqlite3"))
+            self.backup(self.path.with_name("xflowlab-before-restore.sqlite3"))
             with self._open() as live:
                 staged.backup(live)
             self._generation += 1

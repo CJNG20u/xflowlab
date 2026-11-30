@@ -69,7 +69,7 @@ def test_window(tmp_path, monkeypatch):
             yield from iter_widgets(child)
             child = child.get_next_sibling()
 
-    app = Adw.Application(application_id="io.github.cjng20u.xcinemalab.test")
+    app = Adw.Application(application_id="io.github.cjng20u.xflowlab.test")
     app.register()
     db = Database(tmp_path / "test.db")
     def catalog_manifest(_client, _url):

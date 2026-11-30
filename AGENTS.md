@@ -1,4 +1,4 @@
-# xCinemaLab (repo `xlab-cinema`) — agent guide
+# xFlowLab (repo `xlab-cinema`) — agent guide
 
 A remote-first, Nuvio/Stremio-style movies & series app for a Linux HTPC (Fedora KDE / Plasma
 Bigscreen), shipped as a native **noarch RPM**. It browses catalogs and finds streams through
@@ -20,13 +20,13 @@ Read this whole file before every task. Keep it up to date when you change archi
 | Playback | libmpv embedded in a `Gtk.GLArea` through `python-mpv` (vendored wheel, as in xStreamLab) |
 | Remote input | `src/remote_input.py` (keyboard, USB/BT IR/RF remotes, HDMI-CEC via libcec) |
 | HTTP | `requests` with a shared `Session`, run off the UI thread |
-| Storage | SQLite (`sqlite3`), one DB in `$XDG_DATA_HOME/xcinemalab/` |
-| Packaging | `xcinemalab.spec` + `packaging/build-rpm.sh` in `fedora:latest`; GitHub Actions release |
+| Storage | SQLite (`sqlite3`), one DB in `$XDG_DATA_HOME/xflowlab/` |
+| Packaging | `xflowlab.spec` + `packaging/build-rpm.sh` in `fedora:latest`; GitHub Actions release |
 
 Never block the GTK main loop: network and disk work go to a worker thread
 (`concurrent.futures.ThreadPoolExecutor`) and results come back with `GLib.idle_add`.
 Target hardware is weak (i3 8th gen mini PC): lazy-load and cache poster images
-(`$XDG_CACHE_HOME/xcinemalab/images`, size-limited), keep rows lazy, no heavy animation.
+(`$XDG_CACHE_HOME/xflowlab/images`, size-limited), keep rows lazy, no heavy animation.
 Profile startup loads related settings in one worker query. Settings panes populate on
 entry. Artwork shares in-flight bytes by URL before decoding to each size. Keep obsolete
 Hero requests cancellable and check the current profile/view before publishing results.
@@ -40,8 +40,14 @@ These files arrive in the first commit, copied from `CJNG20u/xlab-tv`:
 - `src/display.py`, `src/theme.py` — fullscreen/display helpers and the 10-foot theme.
 - `packaging/` (launcher script, `.desktop`, icon, `build-rpm.sh`), `*.spec`, `.github/workflows/`.
 
-Rename everything from `xstreamlab` / xStreamLab to `xcinemalab` / xCinemaLab
-(app id `io.github.cjng20u.xcinemalab`). Strip IPTV-only parts (EPG, channels, recorder,
+Rename everything from `xstreamlab` / xStreamLab to `xflowlab` / xFlowLab
+(app id `io.github.cjng20u.xflowlab`).
+
+**Rebrand (1.62.0, M64):** the app was called **xCinemaLab** (`xcinemalab`) until 1.61.0. The spec
+`Obsoletes`/`Provides` `xcinemalab`, releases also carry an `xcinemalab.noarch.rpm` copy for old
+installs, and `src/rebrand.py` moves `~/.local/share|~/.cache|~/.local/state/xcinemalab` to
+`xflowlab` on first start. Keep these, the `io.github.cjng20u.xcinemalab.local` addon id and
+`xcllocal:` ids: stored data depends on them. The repo is still `CJNG20u/xlab-cinema`. Strip IPTV-only parts (EPG, channels, recorder,
 multiview, Stalker/Xtream/M3U, timeshift) instead of carrying them along.
 
 ## Folder layout
@@ -105,7 +111,7 @@ src/
     person.py           Actor page (Trakt credits as Movies/Series poster rows)
     common.py           PosterCard, Row, focus helpers, toasts, error/empty states
 packaging/              launcher, desktop file, icon, build-rpm.sh
-xcinemalab.spec
+xflowlab.spec
 tests/                  pytest: backend (addons, db, trakt with mocked HTTP) + navigation
 ```
 
@@ -240,7 +246,7 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   links, they hold keys — health line after Check, Edit / Disable / Delete / Up / Down and
   Configure for configurable addons, which shows a QR code of `{base}/configure`); D-pad grid.
   Installing a second copy of an addon (same manifest id) is refused. Meta answers are also
-  cached on disk (`~/.cache/xcinemalab/meta`, 6 h). Per-profile `addon_timeout` (5–30 s).
+  cached on disk (`~/.cache/xflowlab/meta`, 6 h). Per-profile `addon_timeout` (5–30 s).
 - **Motion:** focus scrolling glides (`common.animate`/`scroll_to`/`reveal_focus`, ease-out
   240 ms; viewports never jump), pages fade/rise in (240 ms), hero text fades when the title
   changes, the backdrop crossfades and the rail slides open. Reduce motion turns all of it off.
@@ -308,7 +314,7 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - External subtitles (`src/external_subtitles.py`, settings `subtitle_prefs`, per series
   `series_subtitles`): addon `subtitles` resource + ~/Subtitles and Downloads files, fetched
   after playback starts; auto-loads the best match only when the file has none in a preferred
-  language; downloads cached in ~/.cache/xcinemalab/subtitles; second line via `secondary-sid`.
+  language; downloads cached in ~/.cache/xflowlab/subtitles; second line via `secondary-sid`.
 - Home theater (`src/av_settings.py`, setting `av`; hardware decoding keeps key `hwdec`
   auto/vaapi/off): options applied before each file via `Player.play(options=…)`. Refresh-rate
   matching (`display.FrameRateMatcher`) targets the playback monitor and shares one serial
@@ -391,15 +397,15 @@ disconnection scoped to the initiating profile.
 
 ## Packaging and release
 
-- `xcinemalab.spec`, `BuildArch: noarch`. Requires: `python3`, `python3-gobject`, `gtk4`,
+- `xflowlab.spec`, `BuildArch: noarch`. Requires: `python3`, `python3-gobject`, `gtk4`,
   `libadwaita`, `mpv-libs`, `python3-requests`, `libcec`, `hicolor-icon-theme`, `qrencode`;
   Recommends: `yt-dlp`. Vendored `python-mpv` wheel exactly as xStreamLab does.
 - `packaging/build-rpm.sh` runs in `fedora:latest` with the repo at `/src` and writes `dist/`.
 - `.github/workflows/release.yml`: on tag `v*` build and publish the release with both the versioned
-  RPM and a fixed-name copy `xcinemalab.noarch.rpm`. Both workflows run
+  RPM and a fixed-name copy `xflowlab.noarch.rpm`. Both workflows run
   `packaging/test-rpm.sh` in a second Fedora container to verify the installed package before
   publication. Install on the HTPC with:
-  `sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xcinemalab.noarch.rpm`
+  `sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xflowlab.noarch.rpm`
 - `.github/workflows/tests.yml`: pytest on every push to main.
 
 ## Coding rules
@@ -407,7 +413,7 @@ disconnection scoped to the initiating profile.
 - Type hints everywhere; `ruff` clean; small modules; no new dependencies without a reason in the
   commit message (prefer what Fedora ships as RPMs).
 - Every network call shows loading, empty and error states with a focusable **Retry**.
-- Log to `$XDG_STATE_HOME/xcinemalab/xcinemalab.log`; `--debug` flag for verbose logs. The
+- Log to `$XDG_STATE_HOME/xflowlab/xflowlab.log`; `--debug` flag for verbose logs. The
   file handler runs `diagnostics.sanitize` (links → host, tokens masked); still never log
   secrets on purpose. Data files are 0600.
 - Run `pytest` before committing. Commit and push straight to `main`; messages start with `M<n>:`.

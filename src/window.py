@@ -99,7 +99,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                    PlaybackController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
                  database: Database | None = None) -> None:
-        super().__init__(application=application, title="xCinemaLab")
+        super().__init__(application=application, title="xFlowLab")
         self.set_default_size(1280, 720)
         self.fullscreen()
         self.database = database if database is not None else Database()

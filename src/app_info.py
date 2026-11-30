@@ -8,13 +8,13 @@ from pathlib import Path
 try:
     from .build_config import BUILD_COMMIT, VERSION
 except ImportError:
-    VERSION = "1.61.0"
+    VERSION = "1.62.0"
     BUILD_COMMIT = ""
 
 
 def log_path() -> Path:
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return state / "xcinemalab/xcinemalab.log"
+    return state / "xflowlab/xflowlab.log"
 
 
 def build_commit() -> str:

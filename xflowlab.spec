@@ -1,12 +1,15 @@
-%global appid io.github.cjng20u.xcinemalab
+%global appid io.github.cjng20u.xflowlab
 %global pympv_ver 1.0.8
 
-Name:           xcinemalab
-Version:        1.61.0
+Name:           xflowlab
+Version:        1.62.0
 Release:        1%{?dist}
-Summary:        xCinemaLab
+Summary:        xFlowLab
 License:        Proprietary
 URL:            https://github.com/CJNG20u
+# Renamed from xCinemaLab in 1.62.0: dnf replaces the old package.
+Obsoletes:      xcinemalab < 1.62.0
+Provides:       xcinemalab = %{version}-%{release}
 BuildArch:      noarch
 Source0:        %{name}-%{version}.tar.gz
 # python-mpv is not shipped as a matching Fedora package everywhere, so its
@@ -38,7 +41,7 @@ Requires:       hicolor-icon-theme
 Recommends:     yt-dlp
 
 %description
-xCinemaLab is a remote-first movies and series application for Linux HTPCs.
+xFlowLab is a remote-first movies and series application for Linux HTPCs.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -55,7 +58,7 @@ python3 -m pip install --no-deps --no-index --no-compile --disable-pip-version-c
     --target %{buildroot}%{_datadir}/%{name}/vendor %{SOURCE1}
 rm -rf %{buildroot}%{_datadir}/%{name}/vendor/bin
 
-install -Dm0755 packaging/xcinemalab %{buildroot}%{_bindir}/xcinemalab
+install -Dm0755 packaging/xflowlab %{buildroot}%{_bindir}/xflowlab
 install -Dm0644 packaging/%{appid}.desktop %{buildroot}%{_datadir}/applications/%{appid}.desktop
 install -Dm0644 packaging/%{appid}.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
@@ -67,12 +70,16 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
     %{buildroot}%{_datadir}/%{name}/vendor/mpv.py
 
 %files
-%{_bindir}/xcinemalab
+%{_bindir}/xflowlab
 %{_datadir}/%{name}/
 %{_datadir}/applications/%{appid}.desktop
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Mon Nov 30 2026 xlab <packager@xlabserver.com> - 1.62.0-1
+- Rebrand xCinemaLab as xFlowLab: new name, icon and app id; replaces the xcinemalab package
+  and moves existing data on first start
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.61.0-1
 - Reuse profile-scoped music covers, discard stale playback events and verify installed audio
 

@@ -102,7 +102,7 @@ class SubsonicClient:
 
     def parameters(self) -> dict[str, str]:
         config = self.config
-        common = {"v": API_VERSION, "c": "xCinemaLab", "f": "json"}
+        common = {"v": API_VERSION, "c": "xFlowLab", "f": "json"}
         if config.api_key:
             return {**common, "apiKey": config.api_key}
         salt = secrets.token_hex(12)

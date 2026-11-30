@@ -2,7 +2,7 @@
 
 Simkl apps are free to register at https://simkl.com/settings/developer/ — registered as
 "TV, devices & command line" they have no client secret, so the client ID (public by design)
-is all xCinemaLab needs. It is stored per profile; nothing is built into the package.
+is all xFlowLab needs. It is stored per profile; nothing is built into the package.
 
 API (AUTH V2, https://api.simkl.org):
 - Device sign-in: ``POST /oauth2/device`` (client_id, scope) → user_code, verification_uri,
@@ -32,7 +32,7 @@ SETTING = "simkl"  # {"client_id", "access_token", "refresh_token", "expires_at"
 QUEUE = "simkl_history_queue"
 STATUS = "simkl_sync_status"
 CACHE = "simkl_snapshot"  # {"activities": str, "progress": [Progress dicts]}
-APP_NAME = "xcinemalab"
+APP_NAME = "xflowlab"
 SCOPE = "media:read media:write"
 CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 IMDB = re.compile(r"tt[0-9]+")

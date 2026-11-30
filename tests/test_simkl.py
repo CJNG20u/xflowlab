@@ -113,7 +113,7 @@ def test_sync_uses_activities_and_merges_into_snapshot(profile):
     first, second = session.request.call_args_list
     assert first.args == ("GET", API + "/sync/activities")
     params = second.kwargs["params"]
-    assert params["client_id"] == CLIENT and params["app-name"] == "xcinemalab"
+    assert params["client_id"] == CLIENT and params["app-name"] == "xflowlab"
     assert params["extended"] == "full" and "app-version" in params
     assert second.kwargs["headers"]["Authorization"] == "Bearer at"
     assert client.sync(profile) is False  # unchanged activities: no all-items call

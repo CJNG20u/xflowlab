@@ -39,7 +39,7 @@ class Stream:
         unavailable = ""
         if not url:
             unavailable = ("Torrent – needs a debrid addon" if string(data.get("infoHash"))
-                           else "This stream cannot be played in xCinemaLab.")
+                           else "This stream cannot be played in xFlowLab.")
 
         hints = data.get("behaviorHints")
         proxy = hints.get("proxyHeaders") if isinstance(hints, dict) else None

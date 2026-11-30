@@ -1,18 +1,20 @@
-<h1 align="center">xCinemaLab</h1>
-<p align="center"><img src="packaging/io.github.cjng20u.xcinemalab.svg" width="128" alt="xCinemaLab logo"></p>
+<h1 align="center">xFlowLab</h1>
+<p align="center"><img src="packaging/io.github.cjng20u.xflowlab.svg" width="128" alt="xFlowLab logo"></p>
 <p align="center"><b>Movies and series from your couch.</b></p>
 
-xCinemaLab is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigscreen HTPCs.
+xFlowLab is a fullscreen GTK 4 and libadwaita app for Fedora KDE and Plasma Bigscreen HTPCs.
 
 ## Install and launch
 
 Install the latest published noarch RPM with DNF.
 
 ```bash
-sudo dnf install -y 'https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xcinemalab.noarch.rpm'
+sudo dnf install -y 'https://github.com/CJNG20u/xlab-cinema/releases/latest/download/xflowlab.noarch.rpm'
 ```
 
-Open **xCinemaLab** from the application launcher or run `xcinemalab`. For an upgrade, close the app and run the same command. Use `xcinemalab --debug` for verbose logs.
+Open **xFlowLab** from the application launcher or run `xflowlab`. For an upgrade, close the app and run the same command. Use `xflowlab --debug` for verbose logs.
+
+> **Formerly xCinemaLab.** Version 1.62.0 renames the app to xFlowLab. Installing it replaces the old `xcinemalab` package, and your profiles, addons, settings, progress and caches move over automatically on first start.
 
 ## Browse and watch
 
@@ -87,16 +89,16 @@ Use a keyboard, USB/Bluetooth remote, or compatible HDMI-CEC hardware. On a keyb
 ## Uninstall and local files
 
 ```bash
-sudo dnf remove -y xcinemalab
+sudo dnf remove -y xflowlab
 ```
 
 DNF removes the launcher, icon, and application files. User files remain in these locations.
 
 | Contents | Default directory |
 |---|---|
-| Database and Settings backup | `${XDG_DATA_HOME:-$HOME/.local/share}/xcinemalab/` |
-| Artwork | `${XDG_CACHE_HOME:-$HOME/.cache}/xcinemalab/images/` |
-| Logs | `${XDG_STATE_HOME:-$HOME/.local/state}/xcinemalab/` |
+| Database and Settings backup | `${XDG_DATA_HOME:-$HOME/.local/share}/xflowlab/` |
+| Artwork | `${XDG_CACHE_HOME:-$HOME/.cache}/xflowlab/images/` |
+| Logs | `${XDG_STATE_HOME:-$HOME/.local/state}/xflowlab/` |
 
 See the [Fedora package verification and full HTPC checklist](docs/TESTING.md#physical-htpc-release-checklist).
 GitHub Actions builds, tests and publishes the Fedora RPM when the project owner pushes

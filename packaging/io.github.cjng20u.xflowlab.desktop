@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=xCinemaLab
-Exec=xcinemalab
-Icon=io.github.cjng20u.xcinemalab
+Name=xFlowLab
+Exec=xflowlab
+Icon=io.github.cjng20u.xflowlab
 Terminal=false
 Categories=AudioVideo;Video;Player;
 Keywords=Movies;Series;Cinema;HTPC;
 StartupNotify=true
-StartupWMClass=io.github.cjng20u.xcinemalab
+StartupWMClass=io.github.cjng20u.xflowlab

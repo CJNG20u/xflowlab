@@ -16,9 +16,10 @@ from gi.repository import Adw, Gio  # noqa: E402
 
 from .app_info import log_path  # noqa: E402
 from .diagnostics import open_log, sanitize  # noqa: E402
+from .rebrand import migrate as migrate_rebrand  # noqa: E402
 from .window import CinemaWindow  # noqa: E402
 
-APP_ID = "io.github.cjng20u.xcinemalab"
+APP_ID = "io.github.cjng20u.xflowlab"
 
 
 class SanitizingFilter(logging.Filter):
@@ -52,6 +53,7 @@ class CinemaApplication(Adw.Application):
 
 def main() -> int:
     debug = "--debug" in sys.argv
+    moved = migrate_rebrand()     # xCinemaLab -> xFlowLab folders, before anything opens them
     path = log_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     messages = SimpleQueue()
@@ -74,6 +76,8 @@ def main() -> int:
     threading.excepthook = lambda args: log_crash(f"error in thread {args.thread}", args.exc_value)
     listener = QueueListener(messages, file_handler)
     listener.start()
+    for folder in moved:
+        logging.getLogger(__name__).info("Moved xCinemaLab data to %s", folder)
     try:
         return CinemaApplication().run([arg for arg in sys.argv if arg != "--debug"])
     finally:

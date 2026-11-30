@@ -3,7 +3,7 @@
 - Addons that declare the ``subtitles`` resource (e.g. OpenSubtitles v3) answer
   ``GET {base}/subtitles/{type}/{id}.json`` with ``{"subtitles": [{"id", "url", "lang"}]}``.
 - Local SRT/ASS/SSA/VTT files come from ~/Subtitles and the Downloads folder (newest first).
-- Downloads go to ``~/.cache/xcinemalab/subtitles`` (size-limited) and are added to mpv with
+- Downloads go to ``~/.cache/xflowlab/subtitles`` (size-limited) and are added to mpv with
   ``sub-add``; the styling settings still apply to them.
 
 Language codes are compared loosely (``en``/``eng``/``English``). Hearing-impaired and forced

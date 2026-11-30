@@ -1,6 +1,6 @@
 [project]
-name = "xcinemalab"
-version = "1.61.0"
+name = "xflowlab"
+version = "1.62.0"
 requires-python = ">=3.10"
 dependencies = ["requests"]
 

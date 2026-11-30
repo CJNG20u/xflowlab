@@ -192,7 +192,7 @@ def report(facts: list[tuple[str, str]], log_file: Path, lines: int = 300) -> st
             tail = stream.read(1024 * 1024).decode(errors="replace").splitlines()[-lines:]
     except OSError:
         tail = ["(no log file)"]
-    return sanitize("\n".join(["xCinemaLab diagnostics", "", *body, "", "Recent log:", *tail]))
+    return sanitize("\n".join(["xFlowLab diagnostics", "", *body, "", "Recent log:", *tail]))
 
 
 

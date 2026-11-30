@@ -1,4 +1,4 @@
-# xCinemaLab roadmap
+# xFlowLab roadmap
 
 Status of the native Fedora app through the M49 production-readiness pass. The feature tables
 track implementation and physical verification separately.
@@ -14,6 +14,9 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M64 (1.62.0) rebrands xCinemaLab as **xFlowLab**: name, icon, app id, package (replaces
+  `xcinemalab`), release assets (plus an `xcinemalab.noarch.rpm` copy) and a one-time data
+  folder move in `src/rebrand.py`. The repo name stays `xlab-cinema`.
 - M63 (1.61.0) completes the Phase 2 software pass. Music cover cache identities stay
   stable across profile switches while audio grants expire. Libmpv callbacks match the
   active playlist entry. Popped music pages release their focus references and hot audio
@@ -183,7 +186,7 @@ and credits. Tests: `tests/test_skip_segments.py` (mocked HTTP).
 | Intro / Recap / Opening / Ending / Credits buttons | Done | |
 | Automatic skipping | Done | Once per segment per playback |
 | Per-series preference | Done | `series_skip` |
-| Cache | Done | `~/.cache/xcinemalab/skip-segments.json`, 7 days; failures not cached |
+| Cache | Done | `~/.cache/xflowlab/skip-segments.json`, 7 days; failures not cached |
 | Duration matching / bad data | Done | Segments past the file's duration are dropped |
 
 ## 4 — External subtitles — Done (1.15.0)
@@ -205,7 +208,7 @@ Code: `src/external_subtitles.py` (parse, rank, local files, cache, prefs), `add
 | Delay | Done | HUD → Options (Milestone 2) |
 | Per-series memory | Done | `series_subtitles` (language or off) |
 | Labels | Done | Language · source · SDH/Forced |
-| Download cache | Done | ~/.cache/xcinemalab/subtitles, 200 MB, 5 MB per file |
+| Download cache | Done | ~/.cache/xflowlab/subtitles, 200 MB, 5 MB per file |
 | Failure handling | Done | Note on screen; playback continues |
 
 ## 5 — Rich metadata and artwork — Done (M39, 1.37.0)
@@ -352,7 +355,7 @@ and migrates its account data while preserving historical progress.
 | Duplicate detection | Done | Same manifest id, different link → refused |
 | Configurable timeout | Done | `addon_timeout` 5–30 s per profile |
 | Concurrent, independent, incremental requests | Done (existing) | `AddonClient.query` |
-| Persistent metadata cache + invalidation | Done | `~/.cache/xcinemalab/meta`, 6 h, newest 2000, Advanced → Clear metadata cache; Retry refreshes |
+| Persistent metadata cache + invalidation | Done | `~/.cache/xflowlab/meta`, 6 h, newest 2000, Advanced → Clear metadata cache; Retry refreshes |
 | Secure handling of authentication URLs | Done | `display_url` on screen, host-only logs |
 
 ## 14 — Settings organization — Done

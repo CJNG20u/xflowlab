@@ -137,6 +137,7 @@ def manifest(config: Config) -> dict[str, Any]:
                       "extra": [{"name": "skip"}]},
                      {"type": "series", "id": "local-series", "name": "Local series",
                       "extra": [{"name": "skip"}]}]
+    # Kept from before the xFlowLab rebrand: stored addon rows are matched by this id.
     return {"id": "io.github.cjng20u.xcinemalab.local", "version": "1.0.0",
             "name": "Local media", "types": ["movie", "series"],
             "idPrefixes": [PREFIX_LOCAL],

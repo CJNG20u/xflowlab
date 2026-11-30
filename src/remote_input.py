@@ -311,7 +311,7 @@ class CecListener:
     def start(self) -> None:
         if not self.available():
             return
-        cmd = ["cec-client", "-d", "16", "-t", "p", "-o", "xCinemaLab", self.device]
+        cmd = ["cec-client", "-d", "16", "-t", "p", "-o", "xFlowLab", self.device]
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL, text=True, bufsize=1)

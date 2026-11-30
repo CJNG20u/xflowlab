@@ -44,7 +44,7 @@ def average_rgb(pixels: bytes, width: int, height: int, rowstride: int,
 class ImageLoader:
     def __init__(self, directory: Path | None = None) -> None:
         root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-        self.directory = directory if directory is not None else root / "xcinemalab/images"
+        self.directory = directory if directory is not None else root / "xflowlab/images"
         self.session = ResourceSession()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="artwork")
         self.lock = Lock()

@@ -193,7 +193,7 @@ def lan_address() -> str:
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>xCinemaLab setup</title><style>
+<title>xFlowLab setup</title><style>
 input[type=checkbox]{{width:auto}}
 body{{margin:0;background:#000;color:#f2f2f2;font:17px system-ui,sans-serif}}
 main{{max-width:640px;margin:0 auto;padding:20px}}
@@ -203,7 +203,7 @@ textarea,input,select{{width:100%;box-sizing:border-box;background:#050505;color
 border:2px solid #343b40;border-radius:16px;padding:12px;font:inherit}}
 button{{width:100%;margin-top:18px;padding:14px;border:0;border-radius:999px;
 background:#f2f2f2;color:#000;font:inherit}} p{{color:#a0a5a8}}</style></head><body><main>
-<h1>xCinemaLab</h1><p>{notice}</p>
+<h1>xFlowLab</h1><p>{notice}</p>
 <form method="post" action="/apply"><input type="hidden" name="csrf" value="{csrf}">
 <section><label for="addons">Install addons — one manifest link per line</label>
 <textarea id="addons" name="addons" rows="4" placeholder="https://…/manifest.json"></textarea>
@@ -297,7 +297,7 @@ class PhoneSetup:
         setup = self
 
         class Handler(BaseHTTPRequestHandler):
-            server_version = "xCinemaLab"
+            server_version = "xFlowLab"
             sys_version = ""
 
             def log_message(self, format: str, *args: object) -> None:

@@ -1,6 +1,6 @@
 # Push a version tag (e.g. git tag v0.1.0 && git push origin v0.1.0) and this builds the
 # RPM in a Fedora container and publishes it as a GitHub release. The tag must match
-# "Version:" in xcinemalab.spec.
+# "Version:" in xflowlab.spec.
 name: Release
 
 on:
@@ -20,9 +20,9 @@ jobs:
       - name: Check the tag matches the spec version
         if: github.ref_type == 'tag'
         run: |
-          spec=$(sed -n 's/^Version:[[:space:]]*//p' xcinemalab.spec)
+          spec=$(sed -n 's/^Version:[[:space:]]*//p' xflowlab.spec)
           if [ "v$spec" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match Version: $spec in xcinemalab.spec"
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match Version: $spec in xflowlab.spec"
             exit 1
           fi
 
@@ -31,13 +31,15 @@ jobs:
           docker run --rm -v "$PWD:/src" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e GITHUB_SHA \
             fedora:latest bash /src/packaging/build-rpm.sh
-          # A copy with a fixed name, so /releases/latest/download/xcinemalab.noarch.rpm always works.
-          cp dist/xcinemalab-*.noarch.rpm dist/xcinemalab.noarch.rpm
+          # A copy with a fixed name, so /releases/latest/download/xflowlab.noarch.rpm always works.
+          cp dist/xflowlab-*.noarch.rpm dist/xflowlab.noarch.rpm
+          # Old xCinemaLab installs (and their update dialog) still ask for the old file name.
+          cp dist/xflowlab-*.noarch.rpm dist/xcinemalab.noarch.rpm
           ls -l dist
 
       - name: Verify the RPM in a clean Fedora container
         run: |
-          rpm=(dist/xcinemalab-*.noarch.rpm)
+          rpm=(dist/xflowlab-*.noarch.rpm)
           test "${#rpm[@]}" -eq 1
           docker run --rm -v "$PWD:/src:ro" fedora:latest \
             bash /src/packaging/test-rpm.sh "/src/${rpm[0]}"
@@ -46,15 +48,16 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          name: xCinemaLab ${{ github.ref_name }}
+          name: xFlowLab ${{ github.ref_name }}
           generate_release_notes: true
           files: |
-            dist/xcinemalab-*.noarch.rpm
+            dist/xflowlab-*.noarch.rpm
+            dist/xflowlab.noarch.rpm
             dist/xcinemalab.noarch.rpm
 
       - name: Keep the build (manual runs)
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
-          name: xcinemalab-rpm
+          name: xflowlab-rpm
           path: dist/*.rpm

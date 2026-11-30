@@ -1,5 +1,0 @@
-#!/bin/sh
-# Launcher for xCinemaLab (installed by the xcinemalab RPM).
-# The app is the package "src" under /usr/share/xcinemalab; python-mpv is vendored alongside it.
-export PYTHONPATH="/usr/share/xcinemalab:/usr/share/xcinemalab/vendor${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 -B -m src.main "$@"

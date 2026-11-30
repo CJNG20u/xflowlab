@@ -1,11 +1,11 @@
-# UI overhaul prompts for xCinemaLab (M10–M15)
+# UI overhaul prompts for xFlowLab (M10–M15)
 
 Paste these into ChatGPT / Codex **one at a time, in order**, after M9. Each one relies on
 `AGENTS.md`. Codex CLI can't push from its sandbox: when it finishes, run in a terminal
 `git add -A && git commit -m "M<n>: …" && git push origin main` (or let it commit and just push).
 
 Design references describe *layout and behaviour only*. Do not copy names, logos, icons, text or
-artwork from any other app; xCinemaLab keeps its own name and look.
+artwork from any other app; xFlowLab keeps its own name and look.
 
 ---
 

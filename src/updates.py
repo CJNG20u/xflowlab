@@ -14,7 +14,7 @@ import requests
 
 LATEST_URL = "https://api.github.com/repos/CJNG20u/xlab-cinema/releases/latest"
 INSTALL_COMMAND = ("sudo dnf install -y https://github.com/CJNG20u/xlab-cinema/releases/"
-                   "latest/download/xcinemalab.noarch.rpm")
+                   "latest/download/xflowlab.noarch.rpm")
 SETTING = "update_check"  # {"auto": bool, "last": unix time}
 DAY = 24 * 3600
 

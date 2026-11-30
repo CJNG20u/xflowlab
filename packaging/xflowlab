@@ -1,0 +1,5 @@
+#!/bin/sh
+# Launcher for xFlowLab (installed by the xflowlab RPM).
+# The app is the package "src" under /usr/share/xflowlab; python-mpv is vendored alongside it.
+export PYTHONPATH="/usr/share/xflowlab:/usr/share/xflowlab/vendor${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 -B -m src.main "$@"
