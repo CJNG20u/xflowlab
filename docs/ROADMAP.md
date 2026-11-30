@@ -12,6 +12,22 @@ use, no IPTV, no torrent engine, no placeholder settings, no main-loop blocking,
 hardware. One milestone at a time; each ends with tests, docs, changelog and a version bump.
 Release tags are created by the owner only.
 
+## Resume Here
+
+- GitHub main baseline: M36 (1.34.0), `53e030c53234eead103e22f65c19106774637154`.
+  M35 added cast pages and related titles. M36 added Upcoming Episodes, Box Office and New
+  on Disc & Digital.
+- M37 candidate (1.35.0) adds personal Trakt lists to Home and its row settings. The viewer
+  enables lists per profile. Only movies and whole series with IMDb IDs enter the carousel.
+- Relevant files: `src/trakt.py`, `src/home_rows.py`, `src/views/home.py`,
+  `src/controllers/settings.py`, `tests/test_trakt.py`, `tests/test_home_ui.py`.
+- Pending verification: full pytest and Ruff, Fedora CI and the physical Trakt/remote
+  checklist in `docs/TESTING.md`. The development shell lacks pytest, Ruff and Xvfb.
+- Next: verify M37 CI, then M38 MDBList ratings. M39–M49 remain queued in the continuation
+  plan: artwork, collections, Discover/Search, avatars, Jellyfin/local media, tracking sync,
+  controller refactoring, Linux home theater, performance, security/reliability and production
+  readiness. The project license remains an owner decision.
+
 ## Milestone order and dependencies
 
 | # | Milestone | Status | Depends on |
@@ -157,7 +173,7 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Up Next | Done (1.29.0) | Opt-in Home row: next released, unwatched episode after the last finished one (series meta via addons, off the main thread) |
 | Trending / recommendations | Done (1.31.0) | Opt-in Trakt rows: Trending Movies/Series (public), Recommended (signed in) |
 | New releases | Done (1.34.0) | Opt-in "Box Office · Trakt" and "New on Disc & Digital · Trakt" (last 30 days, most voted) |
-| Trakt lists | Missing | |
+| Trakt lists | Implemented (M37, 1.35.0 candidate) | Opt-in personal lists, show/hide/reorder, paged movies and series, artwork and per-profile cache. Full CI and HTPC checks pending. |
 | Custom collections, favorites | Missing | Library is the favorites list today |
 | Library filters (type, unwatched, watched, in progress) | Done | |
 | Sorts (title, added, last watched, year, rating) | Done | Unknown year/rating last |

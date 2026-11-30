@@ -300,6 +300,19 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.35.0 — Personal Trakt lists
+
+- [ ] Sign in to Trakt and open Settings → Content & Discovery → Home rows. Existing lists,
+  including private lists, appear hidden by default. Show two, move them relative to addon
+  rows, go Home and restart. Check that the order and visibility remain.
+- [ ] Open a mixed list with more than 24 entries. Use Load more with the remote and confirm
+  focus moves to the first new poster. Open Details and press Back to restore that poster.
+- [ ] Open an empty list. Disconnect the network before requesting an uncached page, confirm
+  Retry receives focus, reconnect and retry. Already loaded posters remain available.
+- [ ] With a restricted profile, verify that blocked titles stay out of the row. Switch to
+  another profile and sign out while a page is loading. Private rows should disappear and
+  stay absent until the appropriate profile is signed in again.
+
 ### 1.34.0 — Upcoming episodes and new releases
 
 - [ ] Home rows → show "Upcoming Episodes": episodes of series you watch airing in the next two weeks, labelled "Today", "Tomorrow" or "Wed 3 Dec".

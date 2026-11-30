@@ -394,6 +394,14 @@ class ProfileData:
         )
         return TraktAuth(*rows[0]) if rows else None
 
+    def replace_trakt_auth(self, expected: TraktAuth, updated: TraktAuth) -> bool:
+        """Apply a token refresh only while the original sign-in is still current."""
+        return bool(self._query("""
+            UPDATE trakt_auth SET access_token = ?2, refresh_token = ?3, expires_at = ?4, username = ?5
+            WHERE profile_id = ?1 AND access_token = ?6 AND refresh_token = ?7
+            RETURNING profile_id
+        """, *astuple(updated), expected.access_token, expected.refresh_token))
+
     def set_trakt_auth(self, auth: TraktAuth | None) -> None:
         if auth is None:
             self._query("DELETE FROM trakt_auth WHERE profile_id = ?")

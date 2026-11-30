@@ -134,3 +134,55 @@ def test_gradient_focus_outline():
     assert "#56E52C" not in themed_css(solid)
     assert focus_image(solid) == "linear-gradient(@focus_ring, @focus_ring)"
     assert Appearance.load({}).focus_gradient is True
+
+
+def test_trakt_list_row_retries_filters_and_ignores_stale_pages(monkeypatch):
+    from unittest.mock import Mock
+
+    gtk_module("window")
+    from gi.repository import Gdk
+
+    from src import parental
+    from src.addons import AddonClient
+    from src.views import home
+
+    if Gdk.Display.get_default() is None:
+        pytest.skip("GTK integration requires a display")
+
+    key = "trakt-list:5"
+    client = Mock()
+    client.custom_lists.return_value = [(key, "Weekend · Trakt")]
+    client.custom_list_items.side_effect = [
+        ([{"id": "tt1", "type": "movie"}, {"id": "tt2", "type": "series"}], True),
+        ([], True),
+    ]
+    ratings = {"tt1": "R", "tt2": "TV-Y"}
+    monkeypatch.setattr(home, "find_meta", lambda _client, _addons, _type, id_:
+                        {"certification": ratings[id_]})
+    monkeypatch.setattr(parental, "current", parental.Lock(limit="7"))
+
+    jobs = []
+    view = home.HomeView(Mock(), AddonClient(), Mock(),
+                         lambda job, done, fail: jobs.append((job, done, fail)),
+                         Mock(), Mock(), trakt_client=client)
+    _, populate, _ = jobs.pop(0)
+    populate(([], [], [], RowLayout().toggled(key)))
+    job, done, _ = jobs.pop(0)
+    done(job())
+    row = view.custom_rows[0]
+    _, _, fail = jobs.pop(0)
+    fail("Offline")
+    assert row.buttons[0].get_label() == "Retry"
+    row.buttons[0].emit("clicked")
+    job, done, _ = jobs.pop(0)
+    done(job())
+    assert [card.meta["id"] for card in row.buttons[:-1]] == ["tt2"]
+    assert row.buttons[-1].get_label() == "Load more"
+
+    row.buttons[-1].emit("clicked")
+    job, done, _ = jobs.pop(0)
+    result = job()
+    view.clear_custom_lists()
+    done(result)
+    assert view.custom_rows == []
+    assert row.box.get_parent() is None

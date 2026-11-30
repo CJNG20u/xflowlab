@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from math import isfinite
+from threading import Lock
 from time import monotonic, sleep, time
 from typing import Any
 from urllib.parse import quote
@@ -13,6 +15,7 @@ import requests
 
 from .app_info import VERSION
 from .db import ProfileData, Progress, TraktAuth
+from .home_rows import TRAKT_LIST_PREFIX
 
 try:
     from .build_config import TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET
@@ -42,6 +45,7 @@ DISCOVER_NAMES = {
     "trakt-boxoffice": "Box Office · Trakt",
     "trakt-new-digital": "New on Disc & Digital · Trakt",
 }
+LIST_TTL = 15 * 60
 IMDB = re.compile(r"tt[0-9]+")
 
 
@@ -78,7 +82,8 @@ def timestamp(value: str | None) -> float:
 
 
 def imdb(media: dict[str, Any]) -> str:
-    item_id = (media.get("ids") or {}).get("imdb") or ""
+    ids = media.get("ids")
+    item_id = ids.get("imdb") if isinstance(ids, dict) else None
     return item_id if isinstance(item_id, str) and IMDB.fullmatch(item_id) else ""
 
 
@@ -119,6 +124,9 @@ class TraktClient:
         self.client_id = client_id
         self.secret = secret
         self.session = session if session is not None else requests.Session()
+        self.list_cache: OrderedDict[tuple[ProfileData, str, str, int],
+                                     tuple[float, tuple[list[dict[str, Any]], bool]]] = OrderedDict()
+        self.list_lock = Lock()
         self.memo: dict[str, tuple[float, Any]] = {}  # public answers, six hours
 
     @property
@@ -194,7 +202,8 @@ class TraktClient:
         if response.status_code in (400, 401):
             raise TraktError("Trakt sign-in expired. Sign out and sign in again.")
         updated = self.auth(self.data(response), auth.username)
-        profile.set_trakt_auth(updated)
+        if not profile.replace_trakt_auth(auth, updated):
+            raise TraktError("The Trakt session changed. Try again.")
         return updated
 
     def authenticated(self, profile: ProfileData, method: str, path: str,
@@ -232,6 +241,76 @@ class TraktClient:
             if page >= int(response.headers.get("X-Pagination-Page-Count", 1)):
                 return rows
             page += 1
+
+    def custom_lists(self, profile: ProfileData) -> list[tuple[str, str]]:
+        """Return the signed-in viewer's lists. Call from a worker."""
+        if profile.get_trakt_auth() is None:
+            return []
+        output: dict[str, str] = {}
+        page = 1
+        while True:
+            rows, more = self.custom_list_page(profile, "", page, 100)
+            for row in rows:
+                ids = row.get("ids")
+                list_id = ids.get("trakt") if isinstance(ids, dict) else None
+                name = row.get("name")
+                if type(list_id) is int and list_id > 0 and isinstance(name, str) and name.strip():
+                    output.setdefault(f"{TRAKT_LIST_PREFIX}{list_id}", f"{name.strip()} · Trakt")
+            if not more or not rows:
+                return list(output.items())
+            page += 1
+
+    def custom_list_items(self, profile: ProfileData, key: str, page: int
+                          ) -> tuple[list[dict[str, Any]], bool]:
+        """One page in Trakt list order, with playable movie and series identities."""
+        list_id = key.removeprefix(TRAKT_LIST_PREFIX)
+        if key == list_id or re.fullmatch(r"[1-9][0-9]*", list_id) is None:
+            raise TraktError("Invalid Trakt list.")
+        rows, more = self.custom_list_page(profile, f"/{list_id}/items", page, 24)
+        items = {}
+        for row in rows:
+            type_ = {"movie": "movie", "show": "series"}.get(str(row.get("type")))
+            if type_:
+                for meta in discover_metas([row], type_):
+                    items.setdefault((type_, meta["id"]), meta)
+        return list(items.values()), more
+
+    def custom_list_page(self, profile: ProfileData, suffix: str, page: int, limit: int
+                         ) -> tuple[list[dict[str, Any]], bool]:
+        auth = profile.get_trakt_auth()
+        if auth is None:
+            raise TraktError("Sign in to Trakt first.")
+        key = (profile, auth.username, suffix, page)
+        with self.list_lock:
+            cached = self.list_cache.get(key)
+            if cached and monotonic() - cached[0] < LIST_TTL:
+                self.list_cache.move_to_end(key)
+                return cached[1]
+        response = self.authenticated(profile, "GET", f"/users/me/lists{suffix}",
+                                      params={"page": page, "limit": limit})
+        rows = self.data(response)
+        if not isinstance(rows, list):
+            raise TraktError("Trakt returned invalid list data.")
+        try:
+            more = page < int(response.headers.get("X-Pagination-Page-Count", page))
+        except (TypeError, ValueError):
+            raise TraktError("Trakt returned invalid pagination data.") from None
+        result = ([row for row in rows if isinstance(row, dict)], more)
+        with self.list_lock:
+            current = profile.get_trakt_auth()
+            if current is None or current.username != auth.username:
+                raise TraktError("The Trakt account changed. Try again.")
+            self.list_cache[key] = (monotonic(), result)
+            self.list_cache.move_to_end(key)
+            if len(self.list_cache) > 64:
+                self.list_cache.popitem(last=False)
+        return result
+
+    def clear_custom_lists(self, profile: ProfileData) -> None:
+        with self.list_lock:
+            for key in tuple(self.list_cache):
+                if key[0] == profile:
+                    del self.list_cache[key]
 
     def discover(self, profile: ProfileData, key: str, *, now: float | None = None
                  ) -> list[dict[str, Any]]:

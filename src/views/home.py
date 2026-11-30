@@ -7,15 +7,15 @@ from collections.abc import Callable, Iterable
 
 from gi.repository import GLib, Gtk
 
-from ..addons import AddonClient, Json, home_catalogs, stored_manifest
+from ..addons import AddonClient, AddonError, Json, home_catalogs, stored_manifest
 from ..db import Addon, ProfileData, Progress
-from ..home_rows import CONTINUE, SETTING, WATCHLIST, RowLayout, catalog_key
+from ..home_rows import CONTINUE, SETTING, WATCHLIST, TRAKT_LIST_PREFIX, RowLayout, catalog_key
 from ..images import ImageLoader
 from ..library_logic import (
     RECENT, UP_NEXT, UPCOMING, air_label, followed_series, next_episode, recently_watched,
     up_next_candidates, upcoming_episodes,
 )
-from ..trakt import DISCOVER_NAMES, cached_snapshot, merge_progress
+from ..trakt import DISCOVER_NAMES, TraktClient, cached_snapshot, merge_progress
 from .. import layout, parental
 from .common import (
     Job, PosterCard, Row, ScrollBody, SeeAllCard, WideCard, label, make_row, scroll_to, string,
@@ -86,7 +86,8 @@ class HomeView(Gtk.Box):
                  focus_ready: Callable[[], None], *, trakt_configured: bool = False,
                  show_art: Callable[[str], None] = lambda _url: None,
                  see_all: Callable[[Addon, Json], None] | None = None,
-                 discover: Callable[[str], list[Json]] | None = None) -> None:
+                 discover: Callable[[str], list[Json]] | None = None,
+                 trakt_client: TraktClient | None = None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.see_all = see_all
         self.profile = profile
@@ -126,6 +127,9 @@ class HomeView(Gtk.Box):
         self.watchlist: list[Json] | None = None
         # Opt-in Trakt rows (trending, recommendations), filled on first show.
         self.discover = discover
+        self.trakt_client = trakt_client
+        self.custom_rows: list[Row] = []
+        self.custom_generation = 0
         self.discover_rows: dict[str, Row] = {}
         if trakt_configured and discover is not None:
             for key, name in DISCOVER_NAMES.items():
@@ -242,7 +246,124 @@ class HomeView(Gtk.Box):
             if stored_manifest(addon) is None:
                 row = self.make_row("Addon catalogs", self.body)
                 self.load_manifest(addon, row)
+        self.load_custom_lists(addons)
         self.focus_ready()
+
+    def clear_custom_lists(self) -> None:
+        self.custom_generation += 1
+        for row in self.custom_rows:
+            self.keys.pop(row.box, None)
+            self.rows.remove(row)
+            self.body.remove(row.box)
+        self.custom_rows.clear()
+
+    def load_custom_lists(self, addons: list[Addon]) -> None:
+        client = self.trakt_client
+        if client is None or not any(key.startswith(TRAKT_LIST_PREFIX)
+                                     for key in self.layout.shown):
+            return
+        self.clear_custom_lists()
+        generation = self.custom_generation
+        status = self.make_row("Trakt custom lists", self.body)
+        self.custom_rows.append(status)
+        status.loading("Loading lists…")
+
+        def loaded(names: list[tuple[str, str]]) -> None:
+            if generation != self.custom_generation:
+                return
+            self.clear_custom_lists()
+            for key, name in names:
+                if self.layout.visible(key):
+                    row = self.make_row(name, self.body, key)
+                    self.custom_rows.append(row)
+                    self.load_custom_page(client, addons, row, key)
+            boxes = {key: box for box, key in self.keys.items()}
+            previous = None
+            for key in self.layout.arrange(boxes):
+                self.body.reorder_child_after(boxes[key], previous)
+                previous = boxes[key]
+            self.focus_ready()
+
+        def failed(error: str) -> None:
+            if generation == self.custom_generation:
+                self.retry(status, error, lambda: self.load_custom_lists(addons))
+
+        self.submit(lambda: client.custom_lists(self.profile), loaded, failed)
+
+    def load_custom_page(self, client: TraktClient, addons: list[Addon],
+                         row: Row, key: str) -> None:
+        generation = self.custom_generation
+        lock = parental.current
+        seen: set[tuple[str, str]] = set()
+        page = 1
+        busy = False
+        more = Gtk.Button(label="Load more")
+
+        def fetch(number: int) -> tuple[list[Json], bool]:
+            metas, has_more = client.custom_list_items(self.profile, key, number)
+            if not lock.kids:
+                return metas, has_more
+            enriched = []
+            for meta in metas:
+                try:
+                    data = find_meta(self.client, addons, meta["type"], meta["id"])
+                except AddonError:
+                    data = {}
+                enriched.append({**meta, **data})
+            return enriched, has_more
+
+        def load(_button: Gtk.Button | None = None) -> None:
+            nonlocal busy
+            if busy:
+                return
+            busy = True
+            more.set_label("Loading…")
+            row.loading("Loading titles…")
+            self.submit(lambda: fetch(page), done, failed)
+
+        def done(result: tuple[list[Json], bool]) -> None:
+            nonlocal page, busy
+            if generation != self.custom_generation:
+                return
+            busy = False
+            page += 1
+            metas, has_more = result
+            focused = more.has_focus()
+            if more in row.buttons:
+                row.items.remove(more)
+                row.buttons.remove(more)
+            added = []
+            for meta in metas:
+                identity = (meta["type"], meta["id"])
+                if identity in seen or not parental.visible(meta):
+                    continue
+                seen.add(identity)
+                card = self.poster(row, meta)
+                added.append(card)
+                if not lock.kids:
+                    self.hydrate_poster(addons, row, card, "")
+            row.message("" if seen else ("No available titles on this page." if has_more
+                                         else "No available movies or series in this list."))
+            if has_more:
+                more.set_label("Load more")
+                row.append(more)
+            if focused and (added or row.buttons):
+                (added or row.buttons[-1:])[0].grab_focus()
+            self.focus_ready()
+
+        def failed(error: str) -> None:
+            nonlocal busy
+            if generation != self.custom_generation:
+                return
+            busy = False
+            row.message(error)
+            more.set_label("Retry")
+            if more not in row.buttons:
+                row.append(more)
+            self.focus_ready()
+
+        more.connect("clicked", load)
+        load()
 
     def load_discover(self, addons: list[Addon], key: str) -> None:
         row, discover = self.discover_rows[key], self.discover

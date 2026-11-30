@@ -167,6 +167,9 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - Settings → Home rows reorders and shows/hides every Home row; stored per profile as
   `home_rows` = `{"order": [...], "hidden": [...]}` with keys `continue`, `watchlist` and
   `<addon url>|<type>|<catalog id>`. New catalogs appear after the saved ones.
+  Personal Trakt lists are opt-in (`trakt-list:<numeric id>` in `shown`). Fetch the signed-in
+  viewer's lists and item pages off the GTK thread. The 15-minute cache is bounded and scoped
+  to the profile and Trakt account. Load more and Retry stay in the row's focus order.
 - With a TMDB key (`metadata` setting; shown only as "•••• last4"), Details is enriched after
   the addon meta loads (`window.enrich_details`): TMDB fills empty fields, adds TMDB rating,
   certification, directors, studios, collection; artwork priority per profile.

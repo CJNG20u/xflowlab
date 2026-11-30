@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 import requests
 
 from src.db import Database, Progress, TraktAuth
+from src.home_rows import RowLayout
 from src.trakt import API, Pending, TraktClient, TraktError, cached_snapshot, list_progress
 
 OLD = "2026-11-28T21:30:00-05:00"
@@ -37,6 +38,78 @@ class TraktTests(unittest.TestCase):
 
     def authorize(self, expires: int = 4_000_000_000) -> None:
         self.profile.set_trakt_auth(TraktAuth("access", "refresh", expires, "viewer"))
+
+    def test_custom_lists_pagination_and_profile_cache(self) -> None:
+        self.authorize()
+        self.session.request.side_effect = [
+            response(200, [{"ids": {"trakt": 5}, "name": "Weekend"}],
+                     **{"X-Pagination-Page-Count": "2"}),
+            response(200, [{"ids": {"trakt": 8}, "name": "Family"}]),
+            response(200, []),
+        ]
+        expected = [("trakt-list:5", "Weekend · Trakt"), ("trakt-list:8", "Family · Trakt")]
+        self.assertEqual(self.client.custom_lists(self.profile), expected)
+        self.assertEqual(self.client.custom_lists(self.profile), expected)
+        other = self.db.for_profile(self.db.add_profile("Other").id)
+        other.set_trakt_auth(self.profile.get_trakt_auth())
+        self.assertEqual(self.client.custom_lists(other), [])
+        self.assertEqual(self.session.request.call_count, 3)
+        first, second, _ = self.session.request.call_args_list
+        self.assertEqual(first.args, ("GET", API + "/users/me/lists"))
+        self.assertEqual(first.kwargs["params"], {"page": 1, "limit": 100})
+        self.assertEqual(second.kwargs["params"], {"page": 2, "limit": 100})
+        self.assertEqual(first.kwargs["headers"]["Authorization"], "Bearer access")
+        self.profile.set_trakt_auth(None)
+        self.assertEqual(self.client.custom_lists(self.profile), [])
+        with self.assertRaisesRegex(TraktError, "Sign in"):
+            self.client.custom_list_items(self.profile, "trakt-list:5", 1)
+
+    def test_custom_list_items_order_empty_and_retry(self) -> None:
+        self.authorize()
+        self.session.request.side_effect = [
+            response(503),
+            response(200, [{"type": "show", "show": SHOW},
+                           {"type": "movie", "movie": MOVIE},
+                           {"type": "movie", "movie": MOVIE},
+                           {"type": "episode", "show": SHOW},
+                           {"type": "movie", "movie": {"ids": []}}],
+                     **{"X-Pagination-Page-Count": "2"}),
+            response(200, []),
+        ]
+        with self.assertRaisesRegex(TraktError, "503"):
+            self.client.custom_list_items(self.profile, "trakt-list:5", 1)
+        items, more = self.client.custom_list_items(self.profile, "trakt-list:5", 1)
+        self.assertEqual([(item["type"], item["id"]) for item in items],
+                         [("series", "tt02"), ("movie", "tt01")])
+        self.assertTrue(more)
+        self.assertEqual(self.client.custom_list_items(self.profile, "trakt-list:5", 2),
+                         ([], False))
+        self.assertEqual(self.session.request.call_args.args, ("GET", API + "/users/me/lists/5/items"))
+        self.assertEqual(self.session.request.call_args.kwargs["params"], {"page": 2, "limit": 24})
+
+    def test_trakt_row_preferences_round_trip_and_keep_missing_list(self) -> None:
+        key = "trakt-list:5"
+        default = RowLayout(order=(key, "continue", "watchlist"))
+        self.assertFalse(default.visible(key))
+        shown = default.toggled(key)
+        moved = shown.moved(["continue", "watchlist"], "watchlist", -1)
+        restored = RowLayout.load(moved.dump())
+        self.assertTrue(restored.visible(key))
+        self.assertEqual(restored.arrange(["continue", "watchlist", key]),
+                         [key, "watchlist", "continue"])
+
+    def test_sign_out_during_refresh_cannot_restore_tokens(self) -> None:
+        self.authorize(0)
+
+        def sign_out(*args: object, **kwargs: object) -> Mock:
+            self.profile.set_trakt_auth(None)
+            return response(200, {"access_token": "updated", "refresh_token": "updated-refresh",
+                                  "created_at": 1_800_000_000, "expires_in": 3600})
+
+        self.session.request.side_effect = sign_out
+        with self.assertRaisesRegex(TraktError, "session changed"):
+            self.client.custom_list_items(self.profile, "trakt-list:5", 1)
+        self.assertIsNone(self.profile.get_trakt_auth())
 
     def test_device_code_and_polling(self) -> None:
         self.session.request.side_effect = [

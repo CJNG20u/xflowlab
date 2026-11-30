@@ -234,6 +234,7 @@ class TraktSettings:
                         current=current)
 
         def signed_in(_: None) -> None:
+            self.window.home_dirty = True
             self.load()
             self.sync(profile)
 
@@ -256,9 +257,12 @@ class TraktSettings:
         def remove() -> None:
             profile.set_setting(CACHE, {})
             profile.set_trakt_auth(None)
+            self.client.clear_custom_lists(profile)
 
         def done(_: None) -> None:
+            self.window.home_dirty = True
             if self.window.home is not None:
+                self.window.home.clear_custom_lists()
                 self.window.home.set_watchlist_status("")
             self.window.refresh_trakt()
             if self.window.section() == "Trakt":

@@ -29,7 +29,7 @@ from .navigation import Back, BackPolicy, next_index  # noqa: E402
 from .remote_input import Action, RemoteInput  # noqa: E402
 from . import layout  # noqa: E402
 from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
-from .trakt import cached_snapshot, list_progress, merge_progress  # noqa: E402
+from .trakt import TraktError, cached_snapshot, list_progress, merge_progress  # noqa: E402
 
 from .views.common import (  # noqa: E402
     PosterCard, ScrollBody, picture, restart_animation, reveal_focus, title,
@@ -560,7 +560,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                 return GLib.SOURCE_REMOVE
             try:
                 result = future.result()
-            except AddonError as error:
+            except (AddonError, TraktError) as error:
                 failed(str(error))
             except Exception:
                 log.exception("Browsing operation failed")
@@ -586,7 +586,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController,
                         lambda: self.content_ready("Home"),
                         trakt_configured=self.trakt.client.configured,
                         show_art=self.set_stage_art, see_all=self.see_all,
-                        discover=lambda key: self.trakt.client.discover(profile, key))
+                        discover=lambda key: self.trakt.client.discover(profile, key),
+                        trakt_client=self.trakt.client if self.trakt.client.configured else None)
         self.home = view
         view.set_window_height(self.window_height)
         self.pages["Home"].set_child(view)

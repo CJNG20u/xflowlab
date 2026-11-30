@@ -38,7 +38,7 @@ from ..views.tv import (  # noqa: E402
     action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
 )
 from ..library_logic import RECENT, UP_NEXT, UPCOMING  # noqa: E402
-from ..trakt import DISCOVER_NAMES  # noqa: E402
+from ..trakt import DISCOVER_NAMES, TraktError  # noqa: E402
 from ..simkl import SETTING as SIMKL_SETTING, Account as SimklAccount  # noqa: E402
 from ..external_subtitles import (  # noqa: E402
     SETTING as SUBS_SETTING, HI_MODES, NAMES as LANGUAGE_NAMES, SubtitlePrefs, language_name,
@@ -141,26 +141,38 @@ class SettingsController:
             return
         configured = self.trakt.client.configured
 
-        def read() -> tuple[list[tuple[str, str]], RowLayout]:
+        def read() -> tuple[list[tuple[str, str]], RowLayout, str, bool]:
             names = [(CONTINUE, "Continue Watching"), (UP_NEXT, "Up Next"),
                      (UPCOMING, "Upcoming Episodes"),
                      (RECENT, "Recently Watched")]
+            list_error = ""
+            retry_lists = False
             if configured:
                 names.append((WATCHLIST, "Trakt Watchlist"))
                 names.extend(DISCOVER_NAMES.items())
+                if profile.get_trakt_auth() is not None:
+                    try:
+                        lists = self.trakt.client.custom_lists(profile)
+                    except TraktError as exc:
+                        list_error = str(exc)
+                        retry_lists = True
+                    else:
+                        names.extend(lists)
+                        if not lists:
+                            list_error = "No custom lists on Trakt."
             names.extend((key, name) for key, name, _, _ in catalog_rows(profile.list_addons()))
-            return names, RowLayout.load(profile.get_setting(SETTING))
+            return names, RowLayout.load(profile.get_setting(SETTING)), list_error, retry_lists
 
         self.submit_browse(profile, lambda: self.section() == "Home rows", read,
                            lambda result: self.render_home_rows(result, selected), self.notify)
 
-    def render_home_rows(self, result: tuple[list[tuple[str, str]], RowLayout] | None,
+    def render_home_rows(self, result: tuple[list[tuple[str, str]], RowLayout, str, bool] | None,
                          selected: str = "") -> None:
         if result is None:
             self.build_page("Home rows", [self.button("Back", self.handle_back)],
                             note="Loading rows…", vertical=True)
             return
-        names, layout = result
+        names, layout, list_error, retry_lists = result
         labels = dict(names)
         order = layout.arrange(labels)
         buttons = []
@@ -172,8 +184,16 @@ class SettingsController:
             buttons.append(button)
             if key == selected:
                 focus = button
-        self.build_page("Home rows", buttons, vertical=True,
-                        note="Choose a row to show, hide or move it.")
+        note = list_error or "Choose a row to show, hide or move it."
+        if retry_lists:
+            def retry() -> None:
+                retry_button.set_label("Loading Trakt lists…")
+                retry_button.set_sensitive(False)
+                self.load_home_rows(selected)
+
+            retry_button = self.button("Retry Trakt lists", retry)
+            buttons.insert(0, retry_button)
+        self.build_page("Home rows", buttons, vertical=True, note=note)
         if focus is not None:
             self.last_focus["Home rows"] = focus
             focus.grab_focus()

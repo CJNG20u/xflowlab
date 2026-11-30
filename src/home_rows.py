@@ -7,10 +7,15 @@ from dataclasses import dataclass
 CONTINUE = "continue"
 WATCHLIST = "watchlist"
 SETTING = "home_rows"
+TRAKT_LIST_PREFIX = "trakt-list:"
 # Rows added in later versions that stay off until the viewer shows them (no surprise rows).
 OPT_IN = frozenset({"recent", "upnext", "trakt-trending-movies", "trakt-trending-series",
                     "trakt-recommended-movies", "trakt-recommended-series",
                     "trakt-boxoffice", "trakt-new-digital", "upcoming"})
+
+
+def opt_in(key: str) -> bool:
+    return key in OPT_IN or key.startswith(TRAKT_LIST_PREFIX)
 
 
 def catalog_key(addon_url: str, type_: str, catalog_id: str) -> str:
@@ -36,7 +41,7 @@ class RowLayout:
             tuple(key for key in order if isinstance(key, str)) if isinstance(order, list) else (),
             frozenset(key for key in hidden if isinstance(key, str))
             if isinstance(hidden, list) else frozenset(),
-            frozenset(key for key in shown if key in OPT_IN)
+            frozenset(key for key in shown if isinstance(key, str) and opt_in(key))
             if isinstance(shown, list) else frozenset(),
         )
 
@@ -48,17 +53,17 @@ class RowLayout:
         """Known keys in the saved order, then new keys in their default order."""
         available = list(dict.fromkeys(keys))
         present = set(available)
-        saved = [key for key in self.order if key in present]
+        saved = list(dict.fromkeys(key for key in self.order if key in present))
         placed = set(saved)
         return saved + [key for key in available if key not in placed]
 
     def visible(self, key: str) -> bool:
-        if key in OPT_IN:
+        if opt_in(key):
             return key in self.shown
         return key not in self.hidden
 
     def toggled(self, key: str) -> RowLayout:
-        if key in OPT_IN:
+        if opt_in(key):
             return RowLayout(self.order, self.hidden, self.shown ^ {key})
         return RowLayout(self.order, self.hidden ^ {key}, self.shown)
 
@@ -71,4 +76,7 @@ class RowLayout:
         if not 0 <= target < len(order):
             return self
         order[index], order[target] = order[target], order[index]
-        return RowLayout(tuple(order), self.hidden, self.shown)
+        visible = set(order)
+        reordered = iter(order)
+        saved = [next(reordered) if old in visible else old for old in dict.fromkeys(self.order)]
+        return RowLayout((*saved, *reordered), self.hidden, self.shown)
