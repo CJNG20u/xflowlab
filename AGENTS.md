@@ -47,6 +47,9 @@ multiview, Stalker/Xtream/M3U, timeshift) instead of carrying them along.
 src/
   main.py               Adw.Application entry, logging, single instance
   window.py             Main window: side rail + Adw.NavigationView page stack, back handling
+  controllers/settings.py  SettingsController mixin: Settings panes, Home rows/Subtitles pages,
+                        profile lock, metadata/local media/phone setup, updates dialogs
+  controllers/addons.py    AddonsController mixin: the Addons page and addon jobs
   remote_input.py       (seeded)
   player.py             (seeded) + progress/scrobble hooks
   display.py            (seeded)

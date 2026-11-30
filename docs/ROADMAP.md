@@ -311,7 +311,10 @@ first lines of `handle_action`. Tests: `tests/test_ambient.py`, navigation test.
 
 ## 17 — Architecture — Partial
 
-`window.py` is ~2,100 lines. New logic goes into pure modules (`stream_selector.py`,
+1.27.1: `window.py` went from ~3,500 to ~1,800 lines; Settings and the Addons page moved
+verbatim into mixins (`src/controllers/settings.py`, `src/controllers/addons.py`) that
+`CinemaWindow` inherits. Remaining candidate: playback start/stop → `controllers/playback.py`.
+Earlier notes: `window.py` was ~2,100 lines. New logic goes into pure modules (`stream_selector.py`,
 `home_rows.py`, `subtitles.py`, `playback_logic.py`) and small view controllers
 (`views/auto_pick.py`, `views/tv.py`, `views/settings_hub.py`). Next extraction candidates:
 Settings panes (`render_settings`, `smart_playback_groups`) → `controllers/settings.py`;
