@@ -18,6 +18,7 @@ from pathlib import Path
 
 import requests
 
+from .http_client import ResourceSession
 from .db import Addon
 from .jellyfin_playback import PREFIX_JELLYFIN
 
@@ -235,7 +236,7 @@ class AddonClient:
     def __init__(self, session: requests.Session | None = None, *,
                  clock: Callable[[], float] = time.monotonic,
                  disk_dir: Path | None = None) -> None:
-        self._session = session if session is not None else requests.Session()
+        self._session = session if session is not None else ResourceSession()
         if session is None:
             self._session.headers.update(HEADERS)
         self._clock = clock

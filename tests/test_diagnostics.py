@@ -1,4 +1,4 @@
-from src.diagnostics import hdr_format, human, playback_lines, report, sanitize
+from src.diagnostics import export, hdr_format, human, playback_lines, report, sanitize
 
 
 def test_sanitize_removes_links_and_secrets():
@@ -45,3 +45,17 @@ def test_report_and_sizes(tmp_path):
     assert "App: 1.0" in text and "<secret.test>" in text and "key=1" not in text
     assert "(no log file)" in report([], tmp_path / "missing.log")
     assert human(512) == "512 B" and human(3 * 1024 ** 2) == "3.0 MB"
+
+
+
+def test_diagnostics_export_is_private_and_masks_auth_header(tmp_path):
+    log = tmp_path / "app.log"
+    log.write_text("Authorization: Bearer example123\nx-emby-token: other123")
+    existing = tmp_path / "existing"
+    existing.write_text("original")
+    output = tmp_path / "report.txt"
+    output.symlink_to(existing)
+    assert export(output, [], log) == output
+    assert not output.is_symlink() and existing.read_text() == "original"
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert "example123" not in output.read_text() and "other123" not in output.read_text()

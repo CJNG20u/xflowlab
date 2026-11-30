@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -21,7 +22,8 @@ from .playback_logic import format_time
 URL = re.compile(r"\b(?:https?|stremio)://[^\s\"'<>]+", re.IGNORECASE)
 SECRET = re.compile(
     r"(?i)\b(access_token|refresh_token|api[_-]?key|apikey|token|password|secret|authorization"
-    r"|client_secret)(\s*[=:]\s*|\"\s*:\s*\")[^\s\"&,;]+")
+    r"|x-emby-token|x-mediabrowser-token|client_secret)"
+    r"(\s*[=:]\s*|\"\s*:\s*\")(?:(?:Bearer|Basic)\s+)?[^\s\"&,;]+")
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_-]{32,}\b")
 
 
@@ -165,3 +167,18 @@ def report(facts: list[tuple[str, str]], log_file: Path, lines: int = 300) -> st
     except OSError:
         tail = ["(no log file)"]
     return sanitize("\n".join(["xCinemaLab diagnostics", "", *body, "", "Recent log:", *tail]))
+
+
+
+def export(path: Path, facts: list[tuple[str, str]], log_file: Path) -> Path:
+    """Write a private report without following a pre-existing destination symlink."""
+    content = report(facts, log_file)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+        staged = Path(file.name)
+        try:
+            file.write(content)
+            file.close()
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
+    return path

@@ -1093,16 +1093,16 @@ class SettingsController:
             ])
         return rows
 
-    def sync_local_addon(self, profile: ProfileData) -> None:
+    def sync_local_addon(self, profile: ProfileData, config: local_source.Config) -> None:
         """Keep the built-in addon installed with the current link and catalogs (worker)."""
         if self.local is None:
             return
-        info = local_source.manifest(self.local_config)
+        info = local_source.manifest(config)
         url = self.local.url
         installed = next((addon for addon in profile.list_addons()
                           if (stored_manifest(addon) or {}).get("id") == info["id"]), None)
         if installed is None:
-            if self.local_config.active:
+            if config.active:
                 profile.install_addon(url, json.dumps(info))
         elif installed.url != url:
             profile.replace_addon(installed.url, url, json.dumps(info))
@@ -1123,10 +1123,12 @@ class SettingsController:
 
         def job() -> None:
             profile.set_setting(local_source.SETTING, config.dump())
-            self.local_config = config
-            self.sync_local_addon(profile)
+            self.sync_local_addon(profile, config)
 
         def done(_: None) -> None:
+            if self.active_profile is not profile:
+                return
+            self.local_config = config
             if note:
                 self.notify(note)
             self.load_settings_values()
@@ -1220,28 +1222,30 @@ class SettingsController:
         step()
 
     def jellyfin_sign_in(self, server: str, user: str, password: str) -> None:
-        if self.local is None:
+        local, profile = self.local, self.active_profile
+        if local is None or profile is None:
             return
-        local = self.local
         server = server if "://" in server else "http://" + server
 
-        def job() -> None:
+        def job() -> local_source.Config:
             account = local_source.jellyfin_sign_in(local.session, server, user, password,
                                                     local.device_id, VERSION)
-            config = local_source.Config(self.local_config.folders, account)
-            profile = self.active_profile
-            if profile is not None:
-                profile.set_setting(local_source.SETTING, config.dump())
-                self.local_config = config
-                self.sync_local_addon(profile)
+            current = local_source.Config.load(profile.get_setting(local_source.SETTING))
+            config = local_source.Config(current.folders, account)
+            profile.set_setting(local_source.SETTING, config.dump())
+            self.sync_local_addon(profile, config)
+            return config
 
         def finished(future: Future) -> bool:
+            if self.closed or self.active_profile is not profile or future.cancelled():
+                return GLib.SOURCE_REMOVE
             error = future.exception()
             if isinstance(error, local_source.JellyfinError):
                 self.notify(str(error))
             elif error is not None:
                 self.notify("Couldn't sign in to Jellyfin.")
             else:
+                self.local_config = future.result()
                 self.notify("Connected to Jellyfin. Its rows appear on Home.")
                 self.load_settings_values()
             return GLib.SOURCE_REMOVE
@@ -1251,10 +1255,13 @@ class SettingsController:
 
     def start_phone_setup(self, anchor: Gtk.Widget) -> None:
         self.stop_phone_setup()
+        profile = self.active_profile
+        if profile is None:
+            return
         installed = [str(name) for _, name, _, _ in self.settings_values.get("addon_list") or []]
         try:
-            phone = PhoneSetup(lambda changes: GLib.idle_add(self.phone_changes, changes),
-                               installed)
+            phone = PhoneSetup(lambda changes: GLib.idle_add(
+                self.phone_changes, phone, profile, changes), installed)
         except OSError as error:
             self.notify(f"Couldn't start the setup page: {error.strerror or error}")
             return
@@ -1299,18 +1306,20 @@ class SettingsController:
         if phone is not None:
             self.browse_worker.submit(phone.stop)
 
-    def phone_changes(self, changes: Changes) -> bool:
+    def phone_changes(self, phone: PhoneSetup, profile: ProfileData, changes: Changes) -> bool:
         """Changes typed on the phone: shown on the TV, applied only after OK here."""
-        self.stop_phone_setup()
-        profile = self.active_profile
-        if profile is None or self.closed:
+        if self.phone is not phone or self.active_profile is not profile or self.closed:
             return GLib.SOURCE_REMOVE
+        self.stop_phone_setup()
         self.close_popover()
 
         def apply() -> None:
             self.close_popover()
+            if self.active_profile is not profile:
+                return
 
-            def job() -> list[str]:
+            def job() -> tuple[list[str], local_source.Config]:
+                config = local_source.Config.load(profile.get_setting(local_source.SETTING))
                 problems = []
                 for url in changes.addons:
                     try:
@@ -1330,21 +1339,20 @@ class SettingsController:
                     path = os.path.expanduser(folder)
                     if not os.path.isdir(path):
                         problems.append(f"{folder} isn't a folder on this PC")
-                    elif path not in self.local_config.folders:
-                        self.local_config = local_source.Config(
-                            [*self.local_config.folders, path], self.local_config.jellyfin)
+                    elif path not in config.folders:
+                        config = local_source.Config(
+                            [*config.folders, path], config.jellyfin)
                 if changes.jellyfin_server and self.local is not None:
                     try:
                         account = local_source.jellyfin_sign_in(
                             self.local.session, changes.jellyfin_server, changes.jellyfin_user,
                             changes.jellyfin_password, self.local.device_id, VERSION)
-                        self.local_config = local_source.Config(self.local_config.folders,
-                                                                account)
+                        config = local_source.Config(config.folders, account)
                     except local_source.JellyfinError as error:
                         problems.append(str(error))
                 if changes.folders or changes.jellyfin_server:
-                    profile.set_setting(local_source.SETTING, self.local_config.dump())
-                    self.sync_local_addon(profile)
+                    profile.set_setting(local_source.SETTING, config.dump())
+                    self.sync_local_addon(profile, config)
                 if changes.simkl_client_id:
                     account = SimklAccount.load(profile.get_setting(SIMKL_SETTING))
                     if account.client_id != changes.simkl_client_id:
@@ -1362,9 +1370,12 @@ class SettingsController:
                     smart = StreamPrefs.load(profile.get_setting(SMART_SETTING))
                     profile.set_setting(SMART_SETTING, {**smart.dump(),
                                                         "resolution": changes.resolution})
-                return problems
+                return problems, config
 
-            def done(problems: list[str]) -> None:
+            def done(result: tuple[list[str], local_source.Config]) -> None:
+                if self.active_profile is not profile:
+                    return
+                problems, self.local_config = result
                 self.home_dirty = True
                 self.load_settings_values()
                 self.notify("Applied from your phone." if not problems
@@ -1475,8 +1486,7 @@ class SettingsController:
         def job() -> Path:
             facts = self.system_facts(len(profile.list_addons()))
             path = Path.home() / "xcinemalab-diagnostics.txt"
-            path.write_text(diagnostics.report(facts, log_path()))
-            return path
+            return diagnostics.export(path, facts, log_path())
 
         self.run_db(job, lambda path: self.notify(f"Diagnostics saved to {path}"))
 

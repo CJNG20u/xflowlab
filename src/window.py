@@ -425,9 +425,19 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
     def ask_pin(self, anchor: Gtk.Widget, heading: str, stored: str,
                 unlocked: Callable[[], None]) -> None:
         """PIN keypad dialog; the check runs off the main loop (scrypt is deliberately slow)."""
+        pending = False
+
         def entered(pin: str) -> None:
+            nonlocal pending
+            prompt = self.popover
+            if pending or prompt is None:
+                return
+            pending = True
+
             def verdict(future: Future) -> bool:
-                if future.exception() is None and future.result():
+                if self.closed or self.popover is not prompt:
+                    return GLib.SOURCE_REMOVE
+                if not future.cancelled() and future.exception() is None and future.result():
                     self.close_popover()
                     unlocked()
                 else:
@@ -444,8 +454,9 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
     def activate_profile(self, profile: Profile, data: ProfileData, lock: parental.Lock,
                          values: dict[str, object]) -> None:
         self.local_config = local_source.Config.load(values.get(local_source.SETTING))
+        self.stop_phone_setup()
         if self.local_config.active:
-            self.worker.submit(self.sync_local_addon, data)
+            self.worker.submit(self.sync_local_addon, data, self.local_config)
         self.profile_lock = lock
         parental.set_current(lock)
         self.settings_unlocked = False

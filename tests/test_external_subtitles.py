@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import pytest
 
@@ -62,6 +63,12 @@ class Response:
     def __init__(self, data, status=200):
         self.data, self.status_code = data, status
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.closed = True
+
     def raise_for_status(self):
         if self.status_code >= 400:
             raise OSError("HTTP error")
@@ -88,5 +95,16 @@ def test_cache(tmp_path):
     assert cache.fetch(sub) == path and session.calls == 1  # cached
     with pytest.raises(OSError):
         cache.fetch(ExternalSubtitle("https://subs.test/empty.vtt", "en", "OS"))
-    local = ExternalSubtitle("/home/me/Subtitles/x.srt", "en", "Local file")
+    local = ExternalSubtitle("/home/me/Subtitles/x.srt", "en", "Local file", local=True)
     assert cache.fetch(local) == local.url
+
+
+
+def test_addon_display_name_cannot_bypass_download(tmp_path):
+    response = Response(b"subtitle")
+    cache = SubtitleCache(tmp_path, Session(response))
+    subtitle, = parse_addon("Local file", [{"url": "https://subs.test/file.srt"}])
+    saved = Path(cache.fetch(subtitle))
+    assert saved.read_bytes() == b"subtitle"
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert response.closed

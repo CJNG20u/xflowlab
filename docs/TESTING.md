@@ -300,6 +300,20 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.46.0 — Security and reliability
+
+- Automated checks cover single-use QR redemption and form submission, browser authority checks,
+  subtitle cache provenance and permissions, refusal of HTTPS resource downgrades, and sanitized
+  private diagnostic exports.
+- [ ] Scan from an actual phone on the same trusted Wi-Fi, send a change, dismiss on the TV and
+  check that settings stay the same. Open a fresh session, send and confirm.
+- [ ] Close or change profiles with a setup session open. Check that a pending submission cannot
+  apply to the new profile. Back out of a PIN prompt during verification.
+- [ ] Check an HTTPS addon that redirects to an HTTPS CDN and an explicitly configured LAN
+  HTTP addon. Play an addon subtitle and a file from the local subtitle picker.
+- [ ] Export diagnostics and verify permissions and credential redaction. Restore a disposable
+  profile backup and verify that an invalid SQLite file is rejected.
+
 ### 1.45.0 — Startup and artwork performance
 
 - [ ] With several profiles and a warm artwork cache, record launcher-to-first-focus time

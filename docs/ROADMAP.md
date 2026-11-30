@@ -14,17 +14,17 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37–M46 implemented Trakt lists, metadata and artwork, local collections, Browse and Search,
-  avatars, Jellyfin playback, tracking, controller extraction and home theater improvements.
-- M47 candidate (1.45.0) batches profile reads off the UI thread, delays Settings pane creation,
-  cancels queued obsolete Hero requests, shares artwork downloads across dimensions, and
-  indexes profile progress by recency.
-- Relevant files: `src/images.py`, `src/db.py`, `src/window.py`, `src/views/hero.py`,
-  `src/views/settings_hub.py`, `tests/test_performance.py`, `tests/test_navigation.py`.
-- Pending: M47 Fedora CI and real HTPC startup, idle and long-session measurements. The local
-  cache-write benchmark and hardware checklist are in `docs/TESTING.md`.
-- Next: M48 security and reliability, then M49 production readiness. The project license is
-  an owner decision. True HDR/HDMI output remains unverified through GTK4/libmpv.
+- M37–M47 are on main through 1.45.0 with Fedora CI. M47 adds batched profile startup reads,
+  lazy Settings, shared artwork downloads and a recent-progress index.
+- M48 (1.46.0) hardens phone session authorization and profile binding, resource redirects,
+  subtitle downloads and diagnostic exports. Cancelled PIN prompts discard delayed results.
+- Tests: `tests/test_phone_setup.py`, `tests/test_http_client.py`,
+  `tests/test_external_subtitles.py`, `tests/test_diagnostics.py`, `tests/test_navigation.py`.
+- Phone setup needs a trusted LAN. Local HTTPS would require trusted certificates or pairing;
+  using the remote is the option for entering credentials without transmitting them over HTTP.
+  Fedora CI for M48 and physical HTPC checks are pending.
+- Next: M49 production readiness, including the end-to-end physical checklist. Project licensing
+  is the owner's decision. Genuine HDR output remains unverified through GTK4/libmpv.
 
 ## Milestone order and dependencies
 

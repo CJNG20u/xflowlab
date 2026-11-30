@@ -17,10 +17,13 @@ import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
+
+from .http_client import ResourceSession
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +104,7 @@ class ExternalSubtitle:
     name: str = ""
     hearing_impaired: bool = False
     forced: bool = False
+    local: bool = False
 
     @property
     def label(self) -> str:
@@ -109,7 +113,7 @@ class ExternalSubtitle:
             parts.append("SDH")
         if self.forced:
             parts.append("Forced")
-        if self.name and self.source == "Local file":
+        if self.name and self.local:
             parts.append(self.name)
         return " · ".join(parts)
 
@@ -162,7 +166,7 @@ def local_files(folders: list[Path] | None = None, limit: int = 30) -> list[Exte
         tags = path.stem.lower().split(".")[1:]
         lang = next((language(tag) for tag in reversed(tags) if language(tag) in LANGUAGES), "")
         found.append(ExternalSubtitle(str(path), lang, "Local file", path.name,
-                                      bool(HI.search(path.stem)), "forced" in tags))
+                                      bool(HI.search(path.stem)), "forced" in tags, local=True))
     return found
 
 
@@ -197,11 +201,11 @@ class SubtitleCache:
 
     def __init__(self, directory: Path, session: requests.Session | None = None) -> None:
         self.directory = directory
-        self.session = session or requests.Session()
+        self.session = session or ResourceSession()
 
     def fetch(self, subtitle: ExternalSubtitle) -> str:
         """Local path for mpv. Raises OSError / requests errors on failure."""
-        if subtitle.source == "Local file":
+        if subtitle.local:
             return subtitle.url
         suffix = Path(urlsplit(subtitle.url).path).suffix.lower()
         suffix = suffix if suffix in EXTENSIONS else ".srt"
@@ -210,24 +214,31 @@ class SubtitleCache:
         if path.is_file() and path.stat().st_size:
             os.utime(path)
             return str(path)
-        response = self.session.get(subtitle.url, timeout=15, stream=True)
-        response.raise_for_status()
-        data = bytearray()
-        for chunk in response.iter_content(65536):
-            data.extend(chunk)
-            if len(data) > MAX_BYTES:
-                raise OSError("The subtitle file is too large.")
-        if not data:
-            raise OSError("The subtitle file is empty.")
-        self.directory.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(bytes(data))
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with NamedTemporaryFile(dir=self.directory, delete=False) as temporary:
+            staged = Path(temporary.name)
+        try:
+            with (self.session.get(subtitle.url, timeout=15, stream=True) as response,
+                  staged.open("wb") as output):
+                response.raise_for_status()
+                size = 0
+                for chunk in response.iter_content(65536):
+                    size += len(chunk)
+                    if size > MAX_BYTES:
+                        raise OSError("The subtitle file is too large.")
+                    output.write(chunk)
+                if not size:
+                    raise OSError("The subtitle file is empty.")
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
         self.trim()
         return str(path)
 
     def trim(self) -> None:
         try:
             files = sorted((path.stat().st_mtime, path.stat().st_size, path)
-                           for path in self.directory.iterdir() if path.is_file())
+                           for path in self.directory.iterdir() if path.suffix in EXTENSIONS and path.is_file())
         except OSError:
             return
         total = sum(size for _, size, _ in files)

@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 LIFETIME_S = 10 * 60
 RATE_LIMIT = 40  # requests per minute per address
 BAD_TOKEN_LIMIT = 8
+MAX_CLIENTS = 64
 MAX_BODY = 16 * 1024
 RESOLUTIONS = ("", "Best available", "4K", "1440p", "1080p", "720p")
 
@@ -237,16 +238,17 @@ class PhoneSetup:
         self.installed = installed  # addon names only, never links
         self.clock = clock
         self.allow_loopback = allow_loopback
+        self.lock = threading.Lock()
         self.session = Session(clock(), secrets.token_urlsafe(18))
         self.server = ThreadingHTTPServer((host or lan_address(), 0), self.handler())
+        self.authority = f"{self.server.server_address[0]}:{self.server.server_port}"
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True,
                                        name="phone-setup")
 
     @property
     def url(self) -> str:
-        host, port = self.server.server_address[:2]
-        return f"http://{host}:{port}/?t={self.session.token}"
+        return f"http://{self.authority}/?t={self.session.token}"
 
     def start(self) -> None:
         self.thread.start()
@@ -269,7 +271,13 @@ class PhoneSetup:
             def log_message(self, format: str, *args: object) -> None:
                 return  # never log URLs (they carry the token)
 
+            def setup(self) -> None:
+                self.request.settimeout(5)
+                super().setup()
+
             def allowed(self) -> bool:
+                if self.headers.get_all("Host") != [setup.authority]:
+                    return False
                 address = self.client_address[0]
                 try:
                     ip = ipaddress.ip_address(address)
@@ -282,9 +290,17 @@ class PhoneSetup:
                     return False
                 now = setup.clock()
                 hits = [hit for hit in setup.session.hits.get(address, []) if now - hit < 60]
-                hits.append(now)
-                setup.session.hits[address] = hits
-                return len(hits) <= RATE_LIMIT
+                if address not in setup.session.hits and len(setup.session.hits) >= MAX_CLIENTS:
+                    expired = [client for client, times in setup.session.hits.items()
+                               if now - times[-1] >= 60 and client not in setup.session.bad]
+                    for client in expired:
+                        del setup.session.hits[client]
+                    if len(setup.session.hits) >= MAX_CLIENTS:
+                        return False
+                if len(hits) >= RATE_LIMIT:
+                    return False
+                setup.session.hits[address] = [*hits, now]
+                return True
 
             def send(self, status: int, body: str, cookie: str = "") -> None:
                 data = body.encode()
@@ -307,9 +323,9 @@ class PhoneSetup:
                 jar = SimpleCookie(self.headers.get("Cookie", ""))
                 value = jar["xcl"].value if "xcl" in jar else ""
                 return bool(setup.session.cookie) and secrets.compare_digest(
-                    value, setup.session.cookie)
+                    value.encode(), setup.session.cookie.encode())
 
-            def page(self, notice: str, cookie: str = "") -> None:
+            def page(self, notice: str, csrf: str, cookie: str = "") -> None:
                 options = "".join(f'<option value="{value}">{value or "Leave as is"}</option>'
                                   for value in RESOLUTIONS)
                 installed = ", ".join(html.escape(name) for name in setup.installed) or "none"
@@ -320,55 +336,80 @@ class PhoneSetup:
                 art_languages = unchanged + "".join(
                     f'<option value="{code}">{html.escape(name)}</option>'
                     for code, name in ARTWORK_LANGUAGES.items())
-                self.send(200, PAGE.format(notice=html.escape(notice), csrf=setup.session.csrf,
+                self.send(200, PAGE.format(notice=html.escape(notice), csrf=csrf,
                                            installed=installed, resolutions=options,
                                            artwork=artwork, art_languages=art_languages), cookie)
 
             def do_GET(self) -> None:  # noqa: N802
-                if not self.allowed():
-                    self.send(403, "Not available.")
+                try:
+                    token = parse_qs(urlsplit(self.path).query).get("t", [""])[0]
+                except ValueError:
+                    self.send(400, "Invalid request.")
                     return
-                query = parse_qs(urlsplit(self.path).query)
-                token = query.get("t", [""])[0]
+                cookie = ""
+                csrf = ""
                 session = setup.session
-                if session.token and token and secrets.compare_digest(token, session.token):
-                    session.token = ""  # one use
-                    session.cookie = secrets.token_urlsafe(24)
-                    session.csrf = secrets.token_urlsafe(24)
+                with setup.lock:
+                    if self.allowed():
+                        if session.token and token and secrets.compare_digest(
+                                token.encode(), session.token.encode()):
+                            session.token = ""
+                            session.cookie = cookie = secrets.token_urlsafe(24)
+                            session.csrf = csrf = secrets.token_urlsafe(24)
+                        elif self.has_cookie():
+                            csrf = session.csrf
+                        else:
+                            address = self.client_address[0]
+                            session.bad[address] = session.bad.get(address, 0) + 1
+                if csrf:
                     self.page("Type here, then confirm on the TV. This page works for 10 "
-                              "minutes and only on your home network.", session.cookie)
-                elif self.has_cookie():
-                    self.page("Type here, then confirm on the TV.")
+                              "minutes and only on your home network.", csrf, cookie)
                 else:
-                    address = self.client_address[0]
-                    session.bad[address] = session.bad.get(address, 0) + 1
-                    self.send(403, "This setup link has expired or was already used. "
-                                   "Start Set up from phone on the TV again.")
+                    self.send(403, "This setup link is unavailable. Start Set up from phone "
+                                   "on the TV again.")
 
             def do_POST(self) -> None:  # noqa: N802
-                if not self.allowed() or not self.has_cookie() or self.path != "/apply":
+                origin = self.headers.get_all("Origin")
+                with setup.lock:
+                    allowed = self.allowed() and self.has_cookie()
+                if (not allowed or self.path != "/apply"
+                        or origin not in (None, [f"http://{setup.authority}"])):
                     self.send(403, "Not available.")
                     return
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
                 except ValueError:
-                    length = MAX_BODY + 1
+                    length = 0
                 if length > MAX_BODY:
                     self.send(413, "Too much text.")
                     return
+                if length <= 0 or self.headers.get_content_type() != (
+                        "application/x-www-form-urlencoded"):
+                    self.send(400, "Invalid form.")
+                    return
                 body = self.rfile.read(length).decode("utf-8", "replace")
+                session = setup.session
                 try:
                     csrf, changes = parse_form(body)
                 except ValueError as error:
-                    self.page(str(error))
+                    with setup.lock:
+                        current_csrf = session.csrf if self.has_cookie() else ""
+                    if current_csrf:
+                        self.page(str(error), current_csrf)
+                    else:
+                        self.send(403, "Not available.")
                     return
-                if not secrets.compare_digest(csrf, setup.session.csrf):
+                with setup.lock:
+                    valid = (not setup.expired and self.has_cookie() and secrets.compare_digest(
+                        csrf.encode(), session.csrf.encode()))
+                    if valid and not changes.empty:
+                        session.cookie = session.csrf = ""
+                if not valid:
                     self.send(403, "This form is out of date. Reload the page.")
-                    return
-                if changes.empty:
-                    self.page("Nothing to send — fill in at least one field.")
-                    return
-                setup.submit(changes)
-                self.page("Sent. Check the TV and press OK there to apply.")
+                elif changes.empty:
+                    self.page("Nothing to send — fill in at least one field.", csrf)
+                else:
+                    setup.submit(changes)
+                    self.send(200, "Sent. Check the TV and press OK there to apply.")
 
         return Handler

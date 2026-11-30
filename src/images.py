@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 import gi
 import requests
 
+from .http_client import ResourceSession
+
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "4.0")
@@ -43,7 +45,7 @@ class ImageLoader:
     def __init__(self, directory: Path | None = None) -> None:
         root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
         self.directory = directory if directory is not None else root / "xcinemalab/images"
-        self.session = requests.Session()
+        self.session = ResourceSession()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="artwork")
         self.lock = Lock()
         self.pending: dict[tuple[str, int, int, int], Future] = {}

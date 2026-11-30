@@ -1,5 +1,6 @@
 import http.client
 import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode, urlsplit
 
 import pytest
@@ -7,12 +8,13 @@ import pytest
 from src.phone_setup import Changes, PhoneSetup, parse_form
 
 
-def request(setup, method, path, body=None, cookie=""):
+def request(setup, method, path, body=None, cookie="", **extra_headers):
     host, port = setup.server.server_address[:2]
     conn = http.client.HTTPConnection(host, port, timeout=5)
     headers = {"Cookie": cookie} if cookie else {}
     if body is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
+    headers.update(extra_headers)
     conn.request(method, path, body=body, headers=headers)
     response = conn.getresponse()
     text = response.read().decode()
@@ -42,7 +44,9 @@ def test_token_cookie_csrf_and_submit(setup):
     assert request(setup, "GET", f"{path.path}?{path.query}")[0] == 403
     form = {"csrf": csrf, "addons": "https://a.test/key=1/manifest.json\n",
             "audio": "eng, spa", "subtitles": "", "resolution": "1080p"}
-    status, _, page = request(setup, "POST", "/apply", urlencode(form), session)
+    assert request(setup, "POST", "/apply", urlencode({**form, "csrf": "x"}), session)[0] == 403
+    status, _, page = request(setup, "POST", "/apply", urlencode(form), session,
+                              Origin=f"http://{setup.authority}")
     assert status == 200 and "Check the TV" in page
     assert setup.received == [Changes(("https://a.test/key=1/manifest.json",), "eng,spa",
                                       "", "1080p")]
@@ -104,3 +108,23 @@ def test_parse_form_simkl_client_id():
     assert any(line.endswith("bbbb") for line in changes.summary())
     with pytest.raises(ValueError):
         parse_form(urlencode({"csrf": "a", "simkl": "short"}))
+
+
+
+def test_concurrent_submission_and_browser_authority(setup):
+    path = urlsplit(setup.url)
+    link = f"{path.path}?{path.query}"
+    assert request(setup, "GET", link, Host="setup.test")[0] == 403
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: request(setup, "GET", link), range(2)))
+    assert sorted(response[0] for response in results) == [200, 403]
+    _, cookie, page = next(response for response in results if response[0] == 200)
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    session = cookie.split(";")[0]
+    body = urlencode({"csrf": csrf, "audio": "eng"})
+    assert request(setup, "POST", "/apply", body, session, Origin="https://setup.test")[0] == 403
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: request(setup, "POST", "/apply", body, session),
+                                range(2)))
+    assert sorted(response[0] for response in results) == [200, 403]
+    assert setup.received == [Changes(audio_languages="eng")]

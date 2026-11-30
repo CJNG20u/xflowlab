@@ -252,8 +252,12 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   preview. Stored as `subtitle_style` (`src/subtitles.py`) and passed to mpv `sub-*` options at
   the start of each video. Player → Hardware decoding (`hwdec` auto/off) maps to mpv `hwdec`.
 - Set up from phone (`src/phone_setup.py`): only while its dialog is open (≤ 10 min), LAN
-  address, one-time QR token → cookie, CSRF, rate limit; submitted changes are applied only
-  after the TV confirmation. Never put stored links/keys on that page.
+  address, one-time QR token → cookie, CSRF, browser authority checks and bounded rate limits.
+  A submission consumes its session, stays bound to the initiating profile and requires TV
+  confirmation. Never put stored links/keys on that page. The QR page uses trusted-LAN HTTP.
+- Resource downloads use `ResourceSession` for addon responses, artwork and external
+  subtitles. Verified HTTPS redirects and explicitly configured LAN HTTP are supported.
+  Diagnostic exports and cached subtitles use private permissions and atomic replacement.
 - Ambient mode (Appearance, setting `ambient`, off by default): after the idle time and never
   during playback, `AmbientScreen` covers the window; the first remote action only dismisses it.
 - Selecting Home while on Home scrolls to the top. Back from another root page returns to Home,

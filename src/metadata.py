@@ -26,6 +26,8 @@ from typing import Any
 
 import requests
 
+from .http_client import ResourceSession
+
 log = logging.getLogger(__name__)
 
 API = "https://api.themoviedb.org/3"
@@ -186,7 +188,7 @@ class TmdbClient:
     def __init__(self, cache_dir: Path, session: requests.Session | None = None,
                  clock: Any = time.time) -> None:
         self.cache_dir = cache_dir
-        self.session = session or requests.Session()
+        self.session = session or ResourceSession()
         self.clock = clock
 
     def _get(self, key: str, path: str, params: dict[str, str]) -> dict[str, Any]:
