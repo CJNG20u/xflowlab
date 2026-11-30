@@ -74,7 +74,9 @@ class NowPlayingView(MusicView):
         self.backdrop.set_paintable(None)
         if track and (url := self.artwork(track.artwork)):
             size = layout.current
-            current = lambda: self.track == track
+            def current() -> bool:
+                return self.track == track
+
             self.images.show(self.cover_art, url, size.px(620), size.px(620), current=current)
             if not oled:
                 self.images.show(self.backdrop, url, size.px(320), size.px(320), current=current)
