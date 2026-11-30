@@ -474,7 +474,9 @@ def test_window(tmp_path, monkeypatch):
     window.open_section("Settings")
     wait_for(lambda: not window.busy and len(window.settings_values.get("addon_list", [])) == 3)
     wait_for(lambda: window.settings_hub.get_width() > 0)
-    width = window.get_width()
+    from src import layout
+    width = layout.current.px(1920)  # the screen the layout is scaled for
+    # Without the fix the 300-character link alone forced the panel thousands of px wide.
     assert window.settings_hub.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= width
     window.settings_hub.categories[2].grab_focus()  # Appearance: three switches
     wait_for(lambda: window.settings_hub.stack.get_visible_child_name() == "Appearance")
