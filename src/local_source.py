@@ -362,6 +362,7 @@ class LocalSource:
                     if start > end:
                         self.send_response(416)
                         self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
                         self.end_headers()
                         return
                     status = 206

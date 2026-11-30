@@ -1118,19 +1118,18 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             GLib.source_remove(self.simkl_timer)
         self.simkl_worker.submit(self.simkl.close)
         self.simkl_worker.shutdown(wait=False)
+        self.stop_phone_setup()
         self.worker.shutdown(wait=False)
         if self.addon_job is not None:
             self.addon_job.cancel()
         self.images.close()
-        self.skip_provider.close()
-        if self.phone is not None:
-            self.phone.stop()
-        self.subtitle_cache.close()
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 
         def close_clients() -> None:
             self.worker.shutdown(wait=True)
             self.browse_worker.shutdown(wait=True)
+            self.skip_provider.close()
+            self.subtitle_cache.close()
             if self.local is not None:
                 self.local.close()
             self.addon_client.close()

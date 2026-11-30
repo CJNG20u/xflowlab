@@ -374,8 +374,10 @@ class SettingsController:
         def failed(error: str) -> None:
             self.notify(error)
             if self.section() == "Settings" and not self.settings_values:
-                self.settings_hub.set_rows(self.settings_hub.current, [
-                    SettingRow("Retry", "", action=lambda _: self.load_settings_values())], error)
+                for name in self.settings_hub.category_buttons:
+                    self.settings_hub.set_rows(name, [
+                        SettingRow("Retry", "", action=lambda _: self.load_settings_values())],
+                        error)
 
         self.submit_browse(profile, lambda: True, read, loaded, failed)
 
@@ -1237,7 +1239,7 @@ class SettingsController:
     def stop_phone_setup(self) -> None:
         phone, self.phone = self.phone, None
         if phone is not None:
-            self.browse_worker.submit(phone.stop)
+            self.worker.submit(phone.stop)
 
     def phone_changes(self, phone: PhoneSetup, profile: ProfileData, changes: Changes) -> bool:
         """Changes typed on the phone: shown on the TV, applied only after OK here."""

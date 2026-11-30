@@ -14,14 +14,16 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M51 (1.49.0) fixes reproducible Settings retry, HTTP seek error recovery and phone setup
+  shutdown regressions. It keeps subtitle and skip clients open until their workers finish.
+  Regression tests use `tests/test_navigation.py` and `tests/test_local_source.py`.
 - M50 (1.48.0) removes Jellyfin authentication, network clients, settings, phone fields and
   playback reporting. Migration scrubs the retired account from live databases and restored
   backups. Local media, mounted shares, artwork, subtitles and historical progress remain.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M51, auditing reproducible regressions in M37–M49. M52 replaces the existing shared
-  Trakt build mechanism with user-owned credentials and verifies provider setup. M53–M57
+- Next is M52, replacing the existing shared Trakt build mechanism with user-owned credentials and verifies provider setup. M53–M57
   cover playback, tracking, browse and Library, home theater, and security. M58–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.

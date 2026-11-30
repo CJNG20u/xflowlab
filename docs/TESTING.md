@@ -445,6 +445,15 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.49.0 — Settings and shutdown regressions
+
+- Automated coverage checks an unsuccessful initial Settings read, recovery by remote from
+  another category, closing an active phone server off GTK, and an empty HTTP 416 response
+  followed by a successful read from the same local media source.
+- [ ] Start phone setup, close the app with the setup open, and check that the phone page
+  stops responding. Repeat after closing its dialog just before app exit.
+- [ ] Seek repeatedly near the end of a local video and try another title on a mounted share.
+
 ### 1.48.0 — Local media after upgrade
 
 - [ ] Upgrade from 1.47.0 and confirm local folders, addons, settings, collections and watch

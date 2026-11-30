@@ -60,6 +60,8 @@ def test_addon_protocol_and_files(source):
     url = urlsplit(streams["streams"][0]["url"]).path
     status, headers, body = get(source, url, {"Range": "bytes=2-5"})
     assert status == 206 and body == b"2345" and headers["Content-Range"] == "bytes 2-5/10"
+    status, headers, body = get(source, url, {"Range": "bytes=20-"})
+    assert status == 416 and headers["Content-Range"] == "bytes */10" and body == b""
     assert get(source, url)[2] == b"0123456789"
     subs = json.loads(get(source, f"{base}/subtitles/movie/{movies[0]['id']}.json")[2])
     assert subs["subtitles"][0]["lang"] == "en"

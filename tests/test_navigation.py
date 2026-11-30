@@ -262,7 +262,19 @@ def test_window(tmp_path, monkeypatch):
     assert scroll.get_value() == scroll.get_lower()
     window.handle_action(Action.BACK)
     assert window.exit_toast is not None
+    from threading import Event, get_ident
+    stopped_on = []
+    stopped = Event()
+
+    class Phone:
+        def stop(self):
+            stopped_on.append(get_ident())
+            stopped.set()
+
+    window.phone = Phone()
     window.close()
+    assert stopped.wait(5)
+    assert stopped_on != [get_ident()]
 
     # Relaunch with multiple profiles and select the second row by D-pad.
     profiles = [db.add_profile(f"Viewer {index}") for index in range(4)]
@@ -276,8 +288,28 @@ def test_window(tmp_path, monkeypatch):
     window.handle_action(Action.OK_SHORT)
     wait_for(lambda: window.section() == "Home" and window.active_profile is not None)
     assert window.active_profile.profile_id == profiles[-1].id
-    window.open_section("Settings")
+    from src.db import ProfileData
+    original_addons = ProfileData.list_addons
+    load_fails = True
+
+    def list_addons(profile):
+        if load_fails:
+            raise OSError("Settings read failed")
+        return original_addons(profile)
+
     hub = window.settings_hub
+    with monkeypatch.context() as patch:
+        patch.setattr(ProfileData, "list_addons", list_addons)
+        window.open_section("Settings")
+        wait_for(lambda: bool(hub.rows.get("Playback")))
+        window.handle_action(Action.DPAD_DOWN)
+        assert hub.current == "Content & Discovery"
+        assert hub.entry_row(hub.current) is not None
+        load_fails = False
+        window.handle_action(Action.DPAD_RIGHT)
+        window.handle_action(Action.OK_SHORT)
+        wait_for(lambda: bool(window.settings_values))
+        hub.category_buttons["Profiles"].grab_focus()
     categories = hub.category_buttons
     assert list(categories) == ["Profiles", "Content & Discovery", "Appearance", "Playback",
                                 "Tracking", "Advanced", "About"]
