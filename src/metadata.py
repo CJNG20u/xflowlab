@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field as dataclass_field
 from pathlib import Path
 from typing import Any
 
@@ -47,11 +47,11 @@ class MetadataError(Exception):
 
 @dataclass(frozen=True)
 class MetadataPrefs:
-    tmdb_key: str = field(default="", repr=False)
+    tmdb_key: str = dataclass_field(default="", repr=False)
     artwork: str = "Addon first"
-    fanart_key: str = field(default="", repr=False)
+    fanart_key: str = dataclass_field(default="", repr=False)
     artwork_language: str = "en"
-    fanart_personal_key: str = field(default="", repr=False)
+    fanart_personal_key: str = dataclass_field(default="", repr=False)
 
     @classmethod
     def load(cls, stored: object) -> MetadataPrefs:
