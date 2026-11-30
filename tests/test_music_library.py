@@ -44,3 +44,27 @@ class MusicLibraryTests(unittest.TestCase):
         proxy.serve(handler, first.rsplit("/", 1)[1])
         handler.send_error.assert_called_once_with(404)
         self.assertNotEqual(proxy.url(base, "getCoverArt", "a"), first)
+
+    def test_stream_grant_requests_raw_bytes_and_forwards_range(self):
+        from unittest.mock import MagicMock, patch
+
+        proxy = MusicProxy()
+        config = MusicServer.from_input("https://music.example/base", "owner", "password")
+        proxy.configure(1, config)
+        url = proxy.url("http://127.0.0.1/local", "stream", "track")
+        handler = Mock()
+        handler.headers = {"Range": "bytes=1-5"}
+        response = MagicMock(status_code=206)
+        response.__enter__.return_value = response
+        response.headers = {"Content-Type": "audio/flac", "Content-Length": "5",
+                            "Content-Range": "bytes 1-5/7"}
+        response.iter_content.return_value = [b"audio"]
+        with patch("src.music_proxy.SubsonicClient") as connection:
+            client = connection.return_value.__enter__.return_value
+            client.request.return_value = response
+            proxy.serve(handler, url.rsplit("/", 1)[1])
+            client.request.assert_called_once_with(
+                "stream", {"id": "track", "format": "raw"},
+                headers={"Accept-Encoding": "identity", "Range": "bytes=1-5"})
+        handler.wfile.write.assert_called_once_with(b"audio")
+        handler.send_response.assert_called_once_with(206)

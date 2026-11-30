@@ -72,6 +72,8 @@ from .display import FrameRateMatcher  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
 from .music_proxy import MusicProxy  # noqa: E402
 from .subsonic import MusicServer, SETTING as MUSIC_SETTING  # noqa: E402
+from .music_queue import SETTING as MUSIC_QUEUE  # noqa: E402
+from .controllers.music_playback import QUALITY as MUSIC_QUALITY, MusicPlaybackController  # noqa: E402
 from .controllers.music import MusicController  # noqa: E402
 from .controllers.library import LibraryController  # noqa: E402
 from .controllers.navigation import PANEL_PAGES, NavigationController  # noqa: E402
@@ -90,7 +92,7 @@ Result = TypeVar("Result")
 log = logging.getLogger(__name__)
 
 
-class CinemaWindow(MusicController, SettingsController, AddonsController, SimklController, CollectionsController,
+class CinemaWindow(MusicPlaybackController, MusicController, SettingsController, AddonsController, SimklController, CollectionsController,
                    BrowseController, AvatarController, LibraryController, NavigationController,
                    PlaybackController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
@@ -114,6 +116,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
         # Local files are served as a built-in addon on 127.0.0.1.
         self.local_config = local_source.Config()
         self.music_proxy = MusicProxy()
+        self.init_music_playback()
         self.music_home = None
         self.music_page_number = 0
         self.apply_music_config(MusicServer(), None)
@@ -168,6 +171,8 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
         self.rail = SideRail(self.open_section)
         self.rail.set_visible(False)
         root.add_overlay(self.rail)
+        self.music_bar = self.build_music_bar()
+        root.add_overlay(self.music_bar)
         # Full-bleed artwork behind the whole UI: anchored top-right, faded into the background
         # on the left and bottom, with the rail and rows on top. Two pictures crossfade.
         stage = Gtk.Overlay(child=Gtk.Box(hexpand=True, vexpand=True))
@@ -393,6 +398,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
 
     def choose_initial_profile(self, profiles: list[Profile], startup: dict) -> None:
         self.profiles = profiles
+        self.stop_music()
         self.active_profile = None
         self.local_config = local_source.Config()
         self.apply_music_config(MusicServer(), None)
@@ -422,7 +428,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
         data = self.database.for_profile(profile.id)
         keys = (parental.SETTING, local_source.SETTING, "appearance", "stream_chip",
                 TIMEOUT_SETTING, AMBIENT_SETTING, METADATA_SETTING, RATINGS_SETTING, TRAKT_CREDENTIALS,
-                MUSIC_SETTING)
+                MUSIC_SETTING, MUSIC_QUEUE, MUSIC_QUALITY)
 
         def ready(values: dict[str, object]) -> None:
             lock = parental.Lock.load(values.get(parental.SETTING))
@@ -469,6 +475,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
 
     def activate_profile(self, profile: Profile, data: ProfileData, lock: parental.Lock,
                          values: dict[str, object]) -> None:
+        self.stop_music()
         self.local_config = local_source.Config.load(values.get(local_source.SETTING))
         self.stop_phone_setup()
         if self.local_config.active:
@@ -481,6 +488,7 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
             self.search.cancel()
         self.active_profile = active = data
         self.apply_music_config(MusicServer.load(values.get(MUSIC_SETTING)), None)
+        self.load_music_queue(values.get(MUSIC_QUEUE), values.get(MUSIC_QUALITY))
         self.trakt.set_credentials(data, TraktCredentials.load(values.get(TRAKT_CREDENTIALS)))
         self.settings_values = {}
         self.settings_hub.reset_panes()
@@ -1144,6 +1152,8 @@ class CinemaWindow(MusicController, SettingsController, AddonsController, SimklC
         return GLib.SOURCE_CONTINUE
 
     def on_close(self, *_args: object) -> bool:
+        self.stop_music()
+        self.music_player.close()
         self.closed = True
         if self.search is not None:
             self.search.cancel()

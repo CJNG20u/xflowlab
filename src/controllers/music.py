@@ -6,6 +6,8 @@ from collections.abc import Callable
 from gi.repository import Adw, Gtk
 
 from ..db import ProfileData
+from ..music_queue import MusicQueue
+from .music_playback import BITRATES, QUALITY
 from ..music_library import PAGE_SIZE, MusicItem, collection, details, group, items, search
 from ..playback_logic import format_time
 from ..subsonic import SETTING, MusicError, MusicServer, ServerInfo, SubsonicClient, server_url
@@ -35,6 +37,9 @@ class MusicController:
                 SettingRow("Test music connection", "", action=lambda button:
                            self.review_music_server(button, config, saved=True)),
                 SettingRow("Disconnect music server", "", action=self.disconnect_music),
+                SettingRow("Music quality", "Optional server-side maximum bitrate",
+                           f"{self.music_bitrate} kbps" if self.music_bitrate else "Original",
+                           action=lambda _: self.cycle_music_quality()),
             ])
         return SettingGroup("Music server", rows)
 
@@ -135,6 +140,9 @@ class MusicController:
 
     def apply_music_config(self, config: MusicServer, info: ServerInfo | None) -> None:
         old = getattr(self, "music_config", None)
+        if old is not None and old != config:
+            self.stop_music()
+            self.music_queue = MusicQueue()
         self.music_config, self.music_info = config, info
         profile = getattr(self, "active_profile", None)
         profile_id = profile.profile_id if profile is not None else None
@@ -172,6 +180,8 @@ class MusicController:
 
     def update_music_rail(self) -> None:
         available = self.music_available()
+        if self.profile_lock.kids:
+            self.stop_music()
         self.rail.buttons["Music"].set_visible(available)
         if not available and (self.section() == "Music" or self.section().startswith("Music · ")):
             self.open_section("Home")
@@ -227,7 +237,8 @@ class MusicController:
         config = self.music_config
         view.buttons([(name, lambda _button, name=name: self.open_music_catalog(name))
                       for name in ("Artists", "Albums", "Songs", "Genres", "Playlists",
-                                   "Favorites")] + [("Search…", self.music_search)])
+                                   "Favorites")] + [("Search…", self.music_search),
+                                                    ("Queue", lambda _: self.open_music_queue())])
         for name in ("Recently added", "Recently played", "Frequently played", "Random albums",
                      "Favorites", "Playlists"):
             def fetch(offset: int, name: str = name) -> list[MusicItem]:
@@ -282,6 +293,9 @@ class MusicController:
                                             format_time(item.duration) if item.duration else "")))
             if note:
                 view.info(note)
+            view.buttons([("Play", lambda _: self.play_music_items([item])),
+                          ("Play next", lambda _: self.append_music(item, next_=True)),
+                          ("Add to queue", lambda _: self.append_music(item))])
             self.music_related(view, item)
             return
 
@@ -307,6 +321,13 @@ class MusicController:
                 view.info(note)
             if biography:
                 view.info(biography)
+            songs = [entry for entry in entries if entry.kind == "song"]
+            if songs:
+                view.buttons([("Play", lambda _: self.play_music_items(songs)),
+                              ("Shuffle", lambda _: self.play_music_items(songs, shuffled=True))])
+            elif media.kind == "artist" and entries:
+                view.buttons([("Play", lambda _: play_discography(entries, False)),
+                              ("Shuffle", lambda _: play_discography(entries, True))])
             if media.kind == "genre":
                 def tracks(offset: int) -> list[MusicItem]:
                     if not offset:
@@ -330,6 +351,20 @@ class MusicController:
                         view.add_row("Popular songs", lambda _: songs, paged=False)
 
                 view.submit(popular, show_popular, lambda _: None)
+
+        def play_discography(albums: list[MusicItem], shuffled: bool) -> None:
+            def load() -> list[MusicItem]:
+                with SubsonicClient(config) as client:
+                    songs = []
+                    for album in albums:
+                        songs.extend(details(client, album)[1])
+                        if len(songs) >= 500:
+                            break
+                    return songs
+
+            self.notify("Loading the discography…")
+            view.submit(load, lambda songs: self.play_music_items(songs, shuffled=shuffled),
+                        self.notify)
 
         def failed(error: str) -> None:
             status.set_label(error)
@@ -365,6 +400,10 @@ class MusicController:
         actions = self.music_related_actions(item)
         if item.kind != "song":
             actions.insert(0, ("Open", lambda: self.open_music_item(item)))
+        else:
+            actions[:0] = [("Play", lambda: self.play_music_items([item])),
+                           ("Play next", lambda: self.append_music(item, next_=True)),
+                           ("Add to queue", lambda: self.append_music(item))]
         if not actions:
             return
 
@@ -375,3 +414,16 @@ class MusicController:
         buttons = [dialog_button(name, lambda callback=callback: selected(callback), menu=True)
                    for name, callback in actions]
         self.show_popover(anchor, menu_list(buttons), buttons[0], title=item.title)
+
+    def cycle_music_quality(self) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        quality = BITRATES[(BITRATES.index(self.music_bitrate) + 1) % len(BITRATES)]
+
+        def saved(_: None) -> None:
+            if self.active_profile is profile:
+                self.music_bitrate = quality
+                self.render_settings()
+
+        self.run_db(lambda: profile.set_setting(QUALITY, quality), saved)

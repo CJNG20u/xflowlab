@@ -370,7 +370,12 @@ class PlaybackController:
                 log.exception("Could not load playback preferences")
                 fail("Could not load playback preferences.")
             else:
-                begin(settings)
+                def after_audio() -> None:
+                    if (self.pending_playback is ticket and self.active_profile is profile
+                            and self.streams is origin and self.section() == "Streams"):
+                        begin(settings)
+
+                self.stop_music(after_audio)
             return GLib.SOURCE_REMOVE
 
         self.worker.submit(options).add_done_callback(lambda future: GLib.idle_add(ready, future))
@@ -409,6 +414,11 @@ class PlaybackController:
 
     def play_trailer(self, yt_id: str, heading: str) -> None:
         """Play a YouTube trailer in the player; nothing is saved to progress or Trakt."""
+        if self.music_active or self.music_stopping:
+            origin = self.section()
+            self.stop_music(lambda: self.play_trailer(yt_id, heading) if self.section() == origin
+                            else None)
+            return
         if not yt_id or self.playback is not None or self.pending_playback is not None:
             return
         if self.details is not None and not parental.visible(self.details.meta):

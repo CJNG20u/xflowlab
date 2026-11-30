@@ -209,6 +209,11 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         }}
         navigation-view-page {{ padding: {px(48)} {px(64)} {px(36)} 0; }}
         .music-library {{ background: #000000; }}
+        .music-bar {{
+            padding: {px(8)} {px(14)};
+            border-radius: {px(26)};
+            background: #1d2226;
+        }}
         navigation-view-page.home-page, navigation-view-page.playback-page {{ padding: 0; }}
         navigation-view-page.panel-page {{ padding: 0; background-color: #000000; }}
         .profile-avatar {{ min-width: {px(68)}; min-height: {px(68)}; border-radius: {px(34)};

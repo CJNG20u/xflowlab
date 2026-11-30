@@ -56,8 +56,10 @@ server. Test or save a server using username and password or a server-issued API
 HTTPS, non-default ports and reverse-proxy subpaths are supported. A Navidrome reverse
 proxy or Cloudflare Tunnel must route the standard `/rest/` API to Navidrome for native
 clients. The app uses the server's authentication for those requests. Enable **Appearance → Show Music in the menu** to browse
-albums, artists, songs, genres, favorites and playlists, or search your server. Music browsing
-is available in 1.57.0. Playback and queue controls follow in the next milestone.
+albums, artists, songs, genres, favorites and playlists, or search your server. Play
+music with libmpv while browsing and press Info or open **Now playing** from below the rail
+for controls. The profile-local queue supports resume, reorder, Shuffle and Repeat. Video
+takes over the audio device when you start a movie, episode or trailer.
 [Navidrome reverse-proxy authentication](https://www.navidrome.org/docs/usage/integration/authentication/)
 
 ## Home theater

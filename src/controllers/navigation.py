@@ -166,6 +166,7 @@ class NavigationController:
         if section not in ("Home", "Discover", "Search", "Library", "Details", "Streams",
                            "Person"):
             self.set_tint(None)
+        self.update_music_bar()
         self.restore_focus()
 
     def open_section(self, name: str) -> None:
@@ -360,6 +361,8 @@ class NavigationController:
                                              if self.playback is view else None)
                 return True
             return self.playback.handle_action(action, focus)
+        if pop is None and self.dialog is None and self.music_controls(action, focus):
+            return True
         if action in DIRECTIONS:
             direction = DIRECTIONS[action]
             if pop is not None or self.dialog is not None:
@@ -371,7 +374,11 @@ class NavigationController:
                 if direction == "right":
                     self.restore_focus()
                 elif direction in ("up", "down"):
-                    rail[next_index(rail.index(focus), direction, len(rail))].grab_focus()
+                    index = rail.index(focus)
+                    if direction == "down" and index == len(rail) - 1 and self.music_bar.get_visible():
+                        self.music_now_button.grab_focus()
+                    else:
+                        rail[next_index(index, direction, len(rail))].grab_focus()
                 return True
             if section == "Settings":
                 return self.move_settings_focus(focus, direction)

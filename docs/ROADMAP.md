@@ -14,11 +14,15 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M60 (1.58.0) adds background audio in libmpv, queue editing, Repeat and Shuffle, a
+  Now Playing dock and remote controls. Audio stops before video opens. Queue state is
+  saved per profile, and authenticated stream URLs stay in the loopback relay. Native
+  audio format, seeks, transcodes and seamless transitions need live testing. See
+  `src/music_player.py`, `src/controllers/music_playback.py`, and `tests/test_music_queue.py`.
 - M59 (1.57.0) adds opt-in Music navigation, server setup entry from the rail, artwork
   carousels and browsing of albums, artists, songs, genres, favorites and playlists.
   Covers use a profile-bound loopback URL. See `src/views/music.py`, `src/music_library.py`,
-  `src/music_proxy.py`, and `tests/test_music_library.py`. Audio playback and playable
-  queue controls belong to M60 and are not shown here.
+  `src/music_proxy.py`, and `tests/test_music_library.py`.
 - M58 (1.56.0) implements optional Subsonic and OpenSubsonic connection setup and ping.
   It supports salted authentication or a server-issued key, custom ports, proxy paths,
   private credentials and optional phone entry. Music browsing and playback follow in
@@ -67,7 +71,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M60, audio playback and queue. M60–M62 are scoped
+- Next is M61, the fullscreen Now Playing experience. M61–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.
 - Still open: physical Intel HTPC and HDMI checks, live provider accounts, secure LAN phone

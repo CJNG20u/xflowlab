@@ -445,6 +445,19 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.58.0 — Music playback and queue
+
+- Tests cover queue order, repeat boundaries, resume, profile isolation, Range relay and
+  the asynchronous audio stop before video begins.
+- [ ] Play an album or playlist, then browse Home, Library, Search, Discover and Settings.
+  Use the Now Playing control from the rail or Info key, then use Back and confirm audio
+  continues. Start a video or trailer and verify music stops first.
+- [ ] Play FLAC, MP3, AAC and Opus, test an optional server bitrate limit, and compare transitions
+  between tracks of the same format. The libmpv option requests gapless audio; verify it
+  on the actual files and device.
+- [ ] Queue, reorder, shuffle, repeat, clear, and seek. Disconnect the server during play,
+  confirm bounded recovery, then restart and resume the saved queue. Switch profiles.
+
 ### 1.57.0 — Music browsing
 
 - Mocked tests cover Search and album pagination, playlist parsing, and opaque cover URLs
