@@ -441,7 +441,21 @@ class Player(Gtk.GLArea):
             "muted": prop("mute"),
             "audio_track": self._track_label("audio", prop("aid")),
             "subtitle_track": self._track_label("sub", prop("sid")),
+            "display_fps": prop("display-fps"),
+            "gamma": vp.get("gamma"),  # "pq" = HDR10/Dolby Vision PQ, "hlg" = HLG
+            "primaries": vp.get("primaries"),
+            "audio_device": prop("audio-device"),
+            "audio_out": prop("current-ao"),
+            "dropped": prop("frame-drop-count"),
+            "decoder_dropped": prop("decoder-frame-drop-count"),
+            "cache_bytes": (prop("demuxer-cache-state") or {}).get("fw-bytes"),
+            "speed": prop("speed"),
+            "position": prop("time-pos"),
+            "duration": prop("duration"),
         }
+
+    def mpv_version(self) -> str:
+        return str(self._prop("mpv-version") or "")
 
     def shutdown(self) -> None:
         self._on_unrealize(self)

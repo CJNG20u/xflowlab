@@ -10,6 +10,7 @@ from gi.repository import GLib, Gtk
 
 from ..db import Progress
 from ..playback_logic import Scrubber, format_time
+from ..diagnostics import playback_lines
 from ..external_subtitles import ExternalSubtitle, SubtitlePrefs, best, language
 from ..skip_segments import MODES as SKIP_MODES, Segment, SkipPrefs, active, chapter_segments, fits
 from ..playback_prefs import (
@@ -43,7 +44,8 @@ class PlaybackView(Gtk.Overlay):
                  skip_series_changed: Callable[[str | None], None] | None = None,
                  subtitle_prefs: SubtitlePrefs | None = None,
                  load_subtitle: Callable[[ExternalSubtitle], None] | None = None,
-                 subtitle_chosen: Callable[[str], None] | None = None) -> None:
+                 subtitle_chosen: Callable[[str], None] | None = None,
+                 provider: str = "") -> None:
         super().__init__(focusable=True)
         self.started_callback = started
         self.prefs = prefs or PlaybackPrefs()
@@ -66,6 +68,14 @@ class PlaybackView(Gtk.Overlay):
         self.subtitle_chosen = subtitle_chosen
         self.external: list[ExternalSubtitle] | None = None  # None = still searching
         self.auto_subtitle_done = False
+        self.provider = provider
+        # Playback info (HUD → Options): real values from libmpv, refreshed every second.
+        self.info = Gtk.Grid(column_spacing=24, row_spacing=4, halign=Gtk.Align.END,
+                             valign=Gtk.Align.START, margin_top=24, margin_end=24, visible=False,
+                             can_target=False)
+        self.info.add_css_class("playback-osd")
+        self.info_labels: dict[str, Gtk.Label] = {}
+        self.add_overlay(self.info)
         self.add_css_class("playback")
         from ..player import Player
 
@@ -211,6 +221,8 @@ class PlaybackView(Gtk.Overlay):
             return GLib.SOURCE_REMOVE
         self.update_hud()
         self.update_skip()
+        if self.info.get_visible():
+            self.update_info()
         return GLib.SOURCE_CONTINUE
 
     def update_hud(self) -> None:
@@ -716,6 +728,8 @@ class PlaybackView(Gtk.Overlay):
         if self.request.type == "series":
             self.skip_mode_button = dialog_button("", self.cycle_series_skip, menu=True)
             rows.append(self.skip_mode_button)
+        rows.append(dialog_button("Hide playback info" if self.info.get_visible()
+                                  else "Show playback info", self.toggle_info, menu=True))
         self.refresh_options()
         self.show_menu(self.options_button, menu_list(rows), self.speed_button)
 
@@ -736,3 +750,27 @@ class PlaybackView(Gtk.Overlay):
         self.speed_button.set_label(f"Speed · {speed_label(self.series.speed)}")
         for name, heading in (("audio_delay_ms", "Audio sync"), ("sub_delay_ms", "Subtitle sync")):
             self.delay_labels[name].set_label(f"{heading} · {delay_label(getattr(self.series, name))}")
+
+    def toggle_info(self) -> None:
+        visible = not self.info.get_visible()
+        self.info.set_visible(visible)
+        if visible:
+            self.update_info()
+            if not self.clock_timer:
+                self.clock_timer = GLib.timeout_add(500, self.clock)
+        if hasattr(self, "speed_button"):
+            popover = self.speed_button.get_ancestor(Gtk.Popover)
+            if popover is not None:
+                popover.popdown()
+
+    def update_info(self) -> None:
+        rows = playback_lines(self.player.get_stream_info(), self.provider)
+        for index, (name, value) in enumerate(rows):
+            label = self.info_labels.get(name)
+            if label is None:
+                self.info.attach(Gtk.Label(label=name, xalign=0, css_classes=["secondary"]),
+                                 0, index, 1, 1)
+                label = Gtk.Label(xalign=0)
+                self.info.attach(label, 1, index, 1, 1)
+                self.info_labels[name] = label
+            label.set_label(value)

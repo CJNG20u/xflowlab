@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.16.0
+Version:        1.17.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.17.0-1
+- Diagnostics: playback info overlay from libmpv, system facts in Settings, sanitized diagnostics export.
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.16.0-1
 - Addons: health check with response times, duplicate detection, timeout setting, configure QR, hidden secrets in links, metadata disk cache.
 

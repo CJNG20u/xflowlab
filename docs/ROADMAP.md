@@ -26,7 +26,7 @@ Release tags are created by the owner only.
 | 8 | Set up from phone | Missing | 14 (settings model) |
 | 9 | Profiles and parental controls | Partial | 5 (certifications) |
 | 10 | Linux home-theater features | Partial | 2 |
-| 11 | Playback diagnostics | Partial | 2 |
+| 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
 | 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | Partial (grows with each milestone) | all |
@@ -170,11 +170,17 @@ restore, capability detection, passthrough (`audio-spdif`), output device list
 (`audio-device-list`), downmix/channels, normalisation, volume boost, scaling, deinterlace,
 tone mapping, zoom, dropped-frame monitor. All need HW checks.
 
-## 11 — Playback diagnostics — Partial
+## 11 — Playback diagnostics — Done (1.17.0)
 
-Exists: `Player.get_stream_info()` (not shown in the UI), log file path in Settings. Missing:
-stats overlay, Settings diagnostics (OS, GTK, libmpv, renderer, display server, DB and cache
-sizes), sanitized export (strip addon URLs' paths/queries and tokens).
+Code: `src/diagnostics.py` (overlay rows, system facts, `sanitize`, `report`),
+`player.get_stream_info()`, HUD → Options → Show playback info, Settings → Advanced →
+Diagnostics + Export. Tests: `tests/test_diagnostics.py`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Overlay: resolution, codec, fps, display Hz, bitrates, audio codec/channels/device, hwdec, HDR, dropped frames, buffer, speed, provider, position | Done | Straight from mpv properties; HDR from `video-params/gamma` (source only) |
+| Settings: OS, app, GTK, libmpv, renderer, display server, HW accel, DB and cache sizes, addon count | Done | VA-API via `vainfo` when installed |
+| Sanitized export | Done | URLs → host, secrets and long tokens masked |
 
 ## 12 — Jellyfin and local media — Missing
 

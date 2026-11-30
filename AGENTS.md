@@ -60,6 +60,7 @@ src/
   skip_segments.py      IntroDB/AniSkip/chapter skip segments, cache and preferences
   subtitles.py          Subtitle style settings, mpv options and preview CSS (pure logic)
   external_subtitles.py Addon/local subtitles, ranking, download cache, subtitle preferences
+  diagnostics.py        Playback info rows, system facts, sanitize() for logs/exports
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -241,6 +242,8 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
   `series_subtitles`): addon `subtitles` resource + ~/Subtitles and Downloads files, fetched
   after playback starts; auto-loads the best match only when the file has none in a preferred
   language; downloads cached in ~/.cache/xcinemalab/subtitles; second line via `secondary-sid`.
+- HUD → Options → Show playback info: live rows from `diagnostics.playback_lines` (mpv values
+  only; unknown stays "Unknown"; HDR is the source's transfer function, never a TV claim).
 - Series: at the end, offer "Next episode" with a countdown (setting, default on, 5–30 s). After
   `still_watching` episodes started by the countdown in a row it asks "Are you still watching?"
   instead (`window.autoplay_chain`, reset by any manual pick).

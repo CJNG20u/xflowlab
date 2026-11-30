@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TypeVar
 
 import gi
@@ -56,6 +58,7 @@ from .external_subtitles import (  # noqa: E402
     HI_MODES, NAMES as LANGUAGE_NAMES, SubtitleCache, SubtitlePrefs, language_name, local_files,
     parse_addon,
 )
+from . import diagnostics  # noqa: E402
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -912,9 +915,13 @@ class CinemaWindow(Adw.ApplicationWindow):
                                     skip_series=skip_series,
                                     skip_series_changed=skip_series_changed,
                                     subtitle_prefs=sub_prefs, load_subtitle=load_subtitle,
-                                    subtitle_chosen=subtitle_chosen)
+                                    subtitle_chosen=subtitle_chosen,
+                                    provider=next((entry.addon_name for entry in
+                                                   origin.entries.values()
+                                                   if entry.stream is stream), ""))
                 self.playback = view
                 self.player_stop = self.stop_playback
+                self.mpv_version = view.player.mpv_version()
                 page = Adw.NavigationPage.new(view, "Playback")
                 page.set_tag("Playback")
                 page.add_css_class("playback-page")
@@ -1279,6 +1286,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "skip": SkipPrefs.load(profile.get_setting(SKIP_SETTING)),
                 "subtitles": SubtitlePrefs.load(profile.get_setting(SUBS_SETTING)),
                 "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
+                "diagnostics": self.system_facts(len(addons)),
             }
 
         def loaded(values: dict[str, object]) -> None:
@@ -1439,8 +1447,14 @@ class CinemaWindow(Adw.ApplicationWindow):
                                    detail="Details load from your addons again.")),
                 ]),
                 SettingGroup("Diagnostics", [
+                    *[SettingRow(name, value=value) for name, value in
+                      values.get("diagnostics", [])],
                     SettingRow("Log file", str(log_path())),
                     SettingRow("Backup file", str(self.database.backup_path)),
+                    SettingRow("Export diagnostics",
+                               "Write a report without links, keys or tokens to your home "
+                               "folder", icon="document-save-symbolic",
+                               action=lambda _: self.export_diagnostics()),
                 ]),
             ],
             "About": [
@@ -1619,6 +1633,47 @@ class CinemaWindow(Adw.ApplicationWindow):
                            action=words("excluded_keywords", "Excluded keywords")),
             ]),
         ]
+
+    def system_facts(self, addon_count: int) -> list[tuple[str, str]]:
+        """What the diagnostics show and export. Runs on a worker (vainfo, folder sizes)."""
+        if not getattr(self, "vaapi_info", ""):
+            self.vaapi_info = diagnostics.vaapi()
+        try:
+            import mpv  # the vendored python-mpv; loads libmpv
+
+            api = mpv._mpv_client_api_version()
+            libmpv = f"client API {api >> 16}.{api & 0xFFFF}" if isinstance(api, int) else str(api)
+        except Exception:
+            libmpv = "Unknown"
+        cache = self.images.directory.parent
+        return [
+            ("Operating system", diagnostics.os_name()),
+            ("xCinemaLab", f"{VERSION} ({(build_commit() or 'unknown')[:7]})"),
+            ("GTK", f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}."
+                    f"{Gtk.get_micro_version()} · libadwaita {Adw.get_major_version()}."
+                    f"{Adw.get_minor_version()}"),
+            ("libmpv", getattr(self, "mpv_version", "") or libmpv),
+            ("Display server", diagnostics.display_server()),
+            ("Renderer", os.environ.get("GSK_RENDERER") or "GTK default"),
+            ("Hardware video decoding", self.vaapi_info),
+            ("Database", diagnostics.human(diagnostics.size(self.database.path))),
+            ("Artwork cache", diagnostics.human(diagnostics.size(self.images.directory))),
+            ("Metadata cache", diagnostics.human(diagnostics.size(cache / "meta"))),
+            ("Installed addons", str(addon_count)),
+        ]
+
+    def export_diagnostics(self) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def job() -> Path:
+            facts = self.system_facts(len(profile.list_addons()))
+            path = Path.home() / "xcinemalab-diagnostics.txt"
+            path.write_text(diagnostics.report(facts, log_path()))
+            return path
+
+        self.run_db(job, lambda path: self.notify(f"Diagnostics saved to {path}"))
 
     def save_setting(self, key: str, value: object) -> None:
         profile = self.active_profile

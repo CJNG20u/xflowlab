@@ -240,3 +240,9 @@ the checks above.
 - [ ] A configurable addon (Torrentio, Comet, MediaFusion) has a Configure button: a QR code opens its settings page on your phone.
 - [ ] Settings → Content & Discovery → Addon timeout 5–30 s: a slow addon gives up after that time and the others still show.
 - [ ] Restart the app and open a title you opened before with the network off: details still load (metadata cache). Settings → Advanced → Clear metadata cache empties it.
+
+### 1.17.0 — Diagnostics (Milestone 11)
+
+- [ ] HUD → Options → Show playback info: resolution, codec, fps vs display refresh, bitrate, HDR (source), hardware decoder (e.g. vaapi-copy), dropped frames, audio codec/channels/output, buffer, speed, position and the addon. Values update every second; anything mpv doesn't report says Unknown.
+- [ ] Settings → Advanced → Diagnostics: operating system, version + build, GTK/libadwaita, libmpv, Wayland (KDE), VA-API driver and decodable profiles (install `libva-utils` for vainfo), database/artwork/metadata sizes, addon count.
+- [ ] Export diagnostics: ~/xcinemalab-diagnostics.txt exists; open it and check there are no addon links (only `<host>`), no tokens, keys or passwords.
