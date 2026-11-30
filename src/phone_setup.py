@@ -19,6 +19,7 @@ from __future__ import annotations
 import html
 import ipaddress
 import logging
+import re
 import secrets
 import socket
 import threading
@@ -46,11 +47,12 @@ class Changes:
     audio_languages: str = ""
     subtitle_languages: str = ""
     resolution: str = ""
+    tmdb_key: str = ""
 
     @property
     def empty(self) -> bool:
         return not (self.addons or self.audio_languages or self.subtitle_languages
-                    or self.resolution)
+                    or self.resolution or self.tmdb_key)
 
     def summary(self) -> list[str]:
         lines = [f"Install addon: {display}" for display in self.addon_hosts()]
@@ -60,6 +62,8 @@ class Changes:
             lines.append(f"Subtitle languages: {self.subtitle_languages}")
         if self.resolution:
             lines.append(f"Preferred resolution: {self.resolution}")
+        if self.tmdb_key:
+            lines.append(f"TMDB key ending in {self.tmdb_key[-4:]}")
         return lines
 
     def addon_hosts(self) -> list[str]:
@@ -96,7 +100,11 @@ def parse_form(body: str) -> tuple[str, Changes]:
     resolution = one("resolution", 20)
     if resolution not in RESOLUTIONS:
         raise ValueError("Unknown resolution.")
-    return one("csrf", 100), Changes(tuple(addons[:20]), languages[0], languages[1], resolution)
+    tmdb = one("tmdb", 600) if "tmdb" in form else ""
+    if tmdb and not re.fullmatch(r"[\w.\-]{16,512}", tmdb):
+        raise ValueError("That doesn't look like a TMDB key or read access token.")
+    return one("csrf", 100), Changes(tuple(addons[:20]), languages[0], languages[1], resolution,
+                                     tmdb)
 
 
 def lan_address() -> str:
@@ -133,6 +141,9 @@ background:#f2f2f2;color:#000;font:inherit}} p{{color:#a0a5a8}}</style></head><b
 <input id="subtitles" name="subtitles" autocomplete="off">
 <label for="resolution">Preferred stream resolution</label><select id="resolution"
 name="resolution">{resolutions}</select></section>
+<section><label for="tmdb">TMDB API key or read access token (optional)</label>
+<input id="tmdb" name="tmdb" type="password" autocomplete="off">
+<p>Never shown again after sending.</p></section>
 <button type="submit">Send to the TV</button></form></main></body></html>"""
 
 

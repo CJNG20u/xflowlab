@@ -20,7 +20,7 @@ Release tags are created by the owner only.
 | 2 | Advanced playback experience | **Done (1.13.0)** — HW check pending | 1 |
 | 3 | Intro/recap/outro skipping | **Done (1.14.0)** — HW check pending | 2 |
 | 4 | External subtitles | **Done (1.15.0)** — HW check pending | 2 |
-| 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
+| 5 | Rich metadata and artwork | Partial (1.25.0) | User-supplied keys |
 | 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
 | 7 | Tracking and sync | Partial (1.21.0) — Simkl Blocked | — |
 | 8 | Set up from phone | **Done (1.24.0)** — HW check pending | — |
@@ -123,13 +123,24 @@ Code: `src/external_subtitles.py` (parse, rank, local files, cache, prefs), `add
 | Download cache | Done | ~/.cache/xcinemalab/subtitles, 200 MB, 5 MB per file |
 | Failure handling | Done | Note on screen; playback continues |
 
-## 5 — Rich metadata and artwork — Partial, Blocked on keys
+## 5 — Rich metadata and artwork — Partial (1.25.0)
 
-Exists: Cinemeta (and any meta addon) for backdrop, logo, cast, runtime, IMDb rating, genres.
-Missing: provider interface; TMDB, MDBList, Fanart.tv, TVDB clients; collections, trailers,
-recommendations, people pages. **Blocked:** each needs a user-supplied API key (stored per
-install, never logged); confirm with the owner which providers to support first. Must keep
-working with no keys.
+Code: `src/metadata.py` (`TmdbClient.enrich`, `extract`, `merge`), `window.enrich_details`,
+Settings → Content & Discovery → Metadata, phone setup field. Tests: `tests/test_metadata.py`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Cinemeta default + fallback | Done | TMDB only fills gaps (or artwork with "TMDB first") |
+| TMDB (optional key / read token) | Done | `/find` by IMDb id + details with images, videos, credits, ratings; 7-day cache |
+| Backdrops, logos, posters | Done | |
+| IMDb + TMDB ratings | Done | |
+| Content classification | Done | US certification / content rating; feeds parental controls |
+| Runtime, release, cast, directors, companies, collection | Done | |
+| Artwork priority | Done | Addon first / TMDB first |
+| Trailers | Partial | Trailer id is fetched; a Play trailer button is not added yet |
+| Actor pages, related/similar, recommendations, upcoming episodes | Missing | |
+| MDBList, Fanart.tv, TVDB | Missing | Need their own keys; add with the same pattern |
+| No paid subscription needed | Done | Everything works without keys |
 
 ## 6 — Home, Discover, Library — Partial (1.20.0)
 

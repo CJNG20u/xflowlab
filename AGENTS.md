@@ -68,6 +68,7 @@ src/
   ambient_prefs.py      Ambient mode settings, idle rule and clock walk (pure logic)
   parental.py           Profile PIN (scrypt), age limits, unrated policy; `parental.visible`
   phone_setup.py        Temporary LAN setup page (one-time token, CSRF, rate limit)
+  metadata.py           Optional TMDB enrichment (key per profile, masked, 7-day cache)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -159,6 +160,9 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - Settings → Home rows reorders and shows/hides every Home row; stored per profile as
   `home_rows` = `{"order": [...], "hidden": [...]}` with keys `continue`, `watchlist` and
   `<addon url>|<type>|<catalog id>`. New catalogs appear after the saved ones.
+- With a TMDB key (`metadata` setting; shown only as "•••• last4"), Details is enriched after
+  the addon meta loads (`window.enrich_details`): TMDB fills empty fields, adds TMDB rating,
+  certification, directors, studios, collection; artwork priority per profile.
 - Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.

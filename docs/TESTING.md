@@ -299,3 +299,12 @@ the checks above.
 - [ ] Paste two addon links, set languages, Send: the TV asks "Apply changes from your phone?" listing hosts only; Cancel changes nothing; Apply installs and sets them.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
+
+### 1.25.0 — TMDB metadata (Milestone 5, part 1)
+
+- [ ] Without a key nothing changes (Cinemeta only).
+- [ ] Settings → Content & Discovery → Metadata → TMDB: enter a TMDB API key (or send the long read access token from Set up from phone). The row shows only "•••• last4".
+- [ ] Open a movie: Details adds "TMDB 8.2", the US age rating (e.g. R), "Directed by …", studios and the collection; a logo appears where the addon had none.
+- [ ] Artwork: TMDB first swaps in TMDB backdrops/logos.
+- [ ] Kids profile limit 7 + a title only TMDB rates (e.g. R): Details disables Play after TMDB answers.
+- [ ] Wrong key: Details still works from Cinemeta; the log says "TMDB rejected the key" (never the key).

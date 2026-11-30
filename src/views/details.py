@@ -165,6 +165,7 @@ class DetailsView(ScrollBody):
         info = "  ·  ".join(filter(None, [
             year, duration, certification, names(meta.get("genres") or meta.get("genre")),
             f"★ {rating}" if rating else "",
+            f"TMDB {text(meta.get('tmdbRating'))}" if text(meta.get("tmdbRating")) else "",
         ]))
         if info:
             top.append(label(info))
@@ -172,6 +173,13 @@ class DetailsView(ScrollBody):
             self.hero.append(label(description))
         if cast := names(meta.get("cast") or meta.get("actors")):
             self.hero.append(label(f"Cast: {cast}"))
+        credits = "  ·  ".join(filter(None, [
+            f"Directed by {names(meta.get('director'))}" if names(meta.get("director")) else "",
+            names(meta.get("companies")),
+            text(meta.get("collection")),
+        ]))
+        if credits:
+            self.hero.append(label(credits, "secondary"))
 
     def loaded(self, meta: Json, progress: list[Progress], saved: bool) -> None:
         self.meta = {**self.meta, **meta}

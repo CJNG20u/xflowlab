@@ -67,6 +67,10 @@ from .ambient_prefs import (  # noqa: E402
 from .views.ambient import AmbientScreen  # noqa: E402
 from . import parental  # noqa: E402
 from .phone_setup import Changes, PhoneSetup  # noqa: E402
+from .metadata import (  # noqa: E402
+    ARTWORK, SETTING as METADATA_SETTING, MetadataError, MetadataPrefs, TmdbClient, merge,
+    valid_key,
+)
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -128,6 +132,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.images = ImageLoader()
         self.skip_provider = SkipProvider(self.images.directory.parent)
         self.subtitle_cache = SubtitleCache(self.images.directory.parent / "subtitles")
+        self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
         self.addon_client.disk_dir = self.images.directory.parent / "meta"
         self.addon_health: dict[int, str] = {}
         self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
@@ -211,6 +216,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.profile_lock = parental.Lock()
         self.settings_unlocked = False
         self.phone: PhoneSetup | None = None
+        self.metadata_prefs = MetadataPrefs()
         self.autoplay_chain = 0  # episodes started by the countdown in a row
         self.inhibit_cookie = 0
         self.afr = FrameRateMatcher()
@@ -444,16 +450,18 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.stream_chip = "All"
         active = self.active_profile
 
-        def chip_loaded(values: tuple[object, object, object]) -> None:
-            name, timeout, ambient = values
+        def chip_loaded(values: tuple[object, object, object, object]) -> None:
+            name, timeout, ambient, metadata = values
             self.ambient_prefs = AmbientPrefs.load(ambient)
+            self.metadata_prefs = MetadataPrefs.load(metadata)
             self.stream_chip = name if isinstance(name, str) and name else "All"
             self.addon_client.timeout = timeout if timeout in TIMEOUTS else TIMEOUT
 
         self.submit_browse(active, lambda: True,
                            lambda: (active.get_setting("stream_chip", "All"),
                                     active.get_setting(TIMEOUT_SETTING, TIMEOUT),
-                                    active.get_setting(AMBIENT_SETTING)),
+                                    active.get_setting(AMBIENT_SETTING),
+                                    active.get_setting(METADATA_SETTING)),
                            chip_loaded, lambda _: None)
         self.submit_browse(active, lambda: True,
                            lambda: updates.due(active.get_setting(updates.SETTING), time.time()),
@@ -766,6 +774,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                         view.message("This title is above this profile's age limit.")
                     elif meta:
                         view.loaded(meta, progress, saved)
+                        self.enrich_details(view)
                         if type_ == "series" and not view.seasons:
                             view.offer_retry("No episodes available.", retry)
                     else:
@@ -1450,6 +1459,7 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "addon_timeout": profile.get_setting(TIMEOUT_SETTING, TIMEOUT),
                 "diagnostics": self.system_facts(len(addons)),
                 "ambient": AmbientPrefs.load(profile.get_setting(AMBIENT_SETTING)),
+                "metadata": MetadataPrefs.load(profile.get_setting(METADATA_SETTING)),
                 "startup": self.startup_mode(),
                 "update_auto": (profile.get_setting(updates.SETTING) or {}).get("auto", True)
                 if isinstance(profile.get_setting(updates.SETTING), dict) else True,
@@ -1667,6 +1677,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             ],
         }
         panes["Appearance"].append(self.ambient_group(values))
+        panes["Content & Discovery"].insert(2, self.metadata_group(values))
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
@@ -2073,6 +2084,69 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "Ask" if values.get("startup") == "Last" else "Last")))
         return rows
 
+    def enrich_details(self, view: DetailsView) -> None:
+        """Add TMDB extras (rating, certification, directors, logo…) when a key is set."""
+        prefs = self.metadata_prefs
+        if not prefs.tmdb_key:
+            return
+        meta = dict(view.meta)
+
+        def done(future: Future) -> bool:
+            if self.details is not view or self.closed:
+                return GLib.SOURCE_REMOVE
+            error = future.exception()
+            if error is not None:
+                if isinstance(error, MetadataError):
+                    log.info("TMDB: %s", error)
+                return GLib.SOURCE_REMOVE
+            extra = future.result()
+            if extra:
+                view.meta = merge(view.meta, extra, prefs.artwork)
+                view.render_hero()
+                if not parental.visible(view.meta):  # a rating TMDB knows can still block
+                    view.play_button.set_sensitive(False)
+                    view.message("This title is above this profile's age limit.")
+            return GLib.SOURCE_REMOVE
+
+        self.browse_worker.submit(self.tmdb.enrich, prefs.tmdb_key, meta.get("type", ""),
+                                  str(meta.get("id", ""))).add_done_callback(
+            lambda future: GLib.idle_add(done, future))
+
+    def metadata_group(self, values: dict[str, object]) -> SettingGroup:
+        stored = values.get("metadata")
+        prefs = stored if isinstance(stored, MetadataPrefs) else MetadataPrefs()
+
+        def store(updated: MetadataPrefs) -> None:
+            self.metadata_prefs = updated
+            self.save_setting(METADATA_SETTING, updated.dump())
+
+        def edit(button: Gtk.Button) -> None:
+            def save(text: str) -> None:
+                if not valid_key(text):
+                    self.notify("That doesn't look like a TMDB key or read access token.")
+                    return
+                self.close_popover()
+                store(replace(prefs, tmdb_key=text.strip()))
+
+            body, focus = name_editor("", save, placeholder="TMDB API key", comma=False,
+                                      symbols="-._", max_length=512)
+            self.show_popover(button, body, focus, title="TMDB key",
+                              message="Free from themoviedb.org → Settings → API. Long keys are "
+                                      "easier with Set up from phone.")
+
+        rows = [SettingRow("TMDB", "Optional: ratings, age ratings, logos, directors and "
+                           "studios from The Movie Database", prefs.masked,
+                           icon="dialog-password-symbolic", action=edit)]
+        if prefs.tmdb_key:
+            rows += [
+                SettingRow("Remove TMDB key", "", action=lambda _: store(
+                    replace(prefs, tmdb_key=""))),
+                SettingRow("Artwork", "Whose backdrops and logos come first", prefs.artwork,
+                           action=lambda _: store(replace(prefs, artwork=cycle(
+                               ARTWORK, prefs.artwork)))),
+            ]
+        return SettingGroup("Metadata", rows)
+
     def start_phone_setup(self, anchor: Gtk.Widget) -> None:
         self.stop_phone_setup()
         installed = [str(name) for _, name, _, _ in self.settings_values.get("addon_list") or []]
@@ -2150,6 +2224,11 @@ class CinemaWindow(Adw.ApplicationWindow):
                     profile.set_setting("alang", changes.audio_languages)
                 if changes.subtitle_languages:
                     profile.set_setting("slang", changes.subtitle_languages)
+                if changes.tmdb_key:
+                    current = MetadataPrefs.load(profile.get_setting(METADATA_SETTING))
+                    updated = replace(current, tmdb_key=changes.tmdb_key)
+                    profile.set_setting(METADATA_SETTING, updated.dump())
+                    self.metadata_prefs = updated
                 if changes.resolution:
                     smart = StreamPrefs.load(profile.get_setting(SMART_SETTING))
                     profile.set_setting(SMART_SETTING, {**smart.dump(),
@@ -3172,6 +3251,7 @@ class CinemaWindow(Adw.ApplicationWindow):
             self.addon_job.cancel()
         self.images.close()
         self.skip_provider.close()
+        self.tmdb.close()
         if self.phone is not None:
             self.phone.stop()
         self.subtitle_cache.close()
