@@ -18,6 +18,7 @@ from ..trakt import (
     TraktError,
 )
 from .common import skeleton
+from .tv import action_row, dialog_button
 from .profiles import name_editor
 
 if TYPE_CHECKING:
@@ -193,6 +194,40 @@ class TraktSettings:
 
         self.submit(profile, lambda: client.queue_history(profile, item, remove=not watched),
                     done, lambda error: self.report(profile, error))
+
+    def watchlist_menu(self, profile: ProfileData, anchor: Gtk.Button, meta: dict) -> None:
+        window = self.window
+        client = self.client
+        view = window.details
+
+        def current() -> bool:
+            return window.details is view and window.section() == "Details" and self.client is client
+
+        def ready(member: bool) -> None:
+            def apply() -> None:
+                window.close_popover()
+                anchor.set_sensitive(False)
+
+                def finished(error: str = "") -> None:
+                    anchor.set_sensitive(True)
+                    if error:
+                        window.notify(error)
+                    else:
+                        window.notify("Removed from Trakt watchlist." if member
+                                      else "Added to Trakt watchlist.")
+                        window.refresh_trakt()
+
+                self.submit(profile, lambda: client.change_watchlist(profile, meta, add=not member),
+                            lambda _: finished(), finished,
+                            current=lambda: self.client is client)
+
+            cancel = dialog_button("Cancel", window.close_popover)
+            change = dialog_button("Remove" if member else "Add", apply, destructive=member)
+            window.show_popover(anchor, action_row([cancel, change]), cancel,
+                               title="Trakt watchlist")
+
+        self.submit(profile, lambda: client.on_watchlist(profile, meta["type"], meta["id"]),
+                    ready, window.notify, current=current)
 
     def open(self) -> None:
         self.load()

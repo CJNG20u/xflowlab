@@ -14,6 +14,10 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M54 (1.52.0) prevents duplicate history on confirmed Trakt scrobbles and Simkl sends,
+  reconciles queued Simkl updates against newer remote progress, and adds Trakt watchlist
+  editing from Details. Simkl Plan to Watch is imported. Both providers still need live
+  OAuth, rate-limit and account verification. See `tests/test_sync_reliability.py`.
 - M53 (1.51.0) fixes Smart Playback cancellation before settings load, reconnect retry
   budgets during stalls, apparent EOF far from a known end, and track choices during
   reconnect. Late subtitle downloads respect the viewer's newest selection.
@@ -37,7 +41,7 @@ Release tags are created by the owner only.
 - M50 files and regressions: `src/local_source.py`, `src/db.py`, `tests/test_db.py`,
   `tests/test_local_source.py`, and `tests/test_phone_setup.py`. Physical playback and upgrade
   checks remain in [Testing](TESTING.md#physical-htpc-release-checklist).
-- Next is M54 for tracking synchronization. M55–M57 cover browse and Library, home theater,
+- Next is M55 for catalog and Library behavior. M55–M57 cover browse and Library, home theater,
   and security. M58–M62 are scoped
   to optional Subsonic/OpenSubsonic networking, browsing, playback, Now Playing and server
   changes. M63 is the final performance and production audit.

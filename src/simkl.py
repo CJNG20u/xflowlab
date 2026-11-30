@@ -238,14 +238,14 @@ class SimklClient:
         if not identity.signed_in:
             return False
         scope = account_scope(identity)
-        self.flush(profile, scope=scope)
         activities = self.call(profile, "GET", "/sync/activities", scope=scope)
         stamp = str(activities.get("all") or "") if isinstance(activities, dict) else ""
         stored = profile.get_setting(CACHE)
         cache = stored if isinstance(stored, dict) else {}
         stamp_matches = stamp and stamp == cache.get("activities")
         if stamp_matches and not resume:
-            return False
+            sent, _ = self.flush(profile, scope=scope)
+            return bool(sent)
         if not stamp_matches:
             items = self.call(profile, "GET", "/sync/all-items/all/all", {
                 "extended": "full", "episode_watched_at": "yes", "include_all_episodes": "yes"},
@@ -261,14 +261,15 @@ class SimklClient:
             if playback is not None:
                 cache = {**cache, "resume": [asdict(item) for item in parse_playback(
                     playback, profile.list_progress())]}
-        if cache == stored:
-            return False
         current = profile.get_setting(SETTING)
         account = Account.load(current)
         if not account.signed_in or account.session_id != identity.session_id or (
                 account.client_id != identity.client_id):
             return False
-        return profile.set_settings({CACHE: cache}, checked_key=SETTING, expected=current)
+        changed = cache != stored and profile.set_settings(
+            {CACHE: cache}, checked_key=SETTING, expected=current)
+        sent, _ = self.flush(profile, scope=scope)
+        return changed or bool(sent)
 
     def push_watched(self, profile: ProfileData, item: Progress, *, remove: bool = False,
                      scope: tuple[str, str] | None = None) -> bool:
@@ -290,6 +291,13 @@ class SimklClient:
         if history_body(item) is None or not account.signed_in:
             return 0, 0
         current = profile.get_setting(QUEUE)
+        known = sync_queue.record(profile.get_setting(CACHE), item)
+        pending = any((queued.type, queued.meta_id, queued.video_id) ==
+                      (item.type, item.meta_id, item.video_id)
+                      for entry in sync_queue.load(current)
+                      if (queued := sync_queue.progress(entry)))
+        if not pending and known is not None and known.watched == item.watched:
+            return 0, len(sync_queue.load(current))
         entries = sync_queue.add(current, "watched" if item.watched else "unwatched", item)
         if not profile.set_settings({QUEUE: entries}, checked_key=SETTING, expected=stored):
             return 0, 0
@@ -302,10 +310,21 @@ class SimklClient:
             return account.signed_in and account_scope(account) == scope and profile.set_settings(
                 {QUEUE: entries}, checked_key=SETTING, expected=stored)
 
-        return sync_queue.drain(profile, QUEUE,
-                                lambda item, remove: self.push_watched(
-                                    profile, item, remove=remove, scope=scope),
-                                SimklError, persist=save)
+        def send(item: Progress, remove: bool) -> None:
+            snapshot = profile.get_setting(CACHE)
+            known = sync_queue.record(snapshot, item)
+            if known is not None and (known.watched != remove or
+                    sync_queue.updated(known) > sync_queue.updated(item)):
+                return
+            if not self.push_watched(profile, item, remove=remove, scope=scope):
+                raise SimklError("The Simkl account changed. Try again.")
+            stored = profile.get_setting(SETTING)
+            if account_scope(Account.load(stored)) == scope:
+                profile.set_settings({CACHE: sync_queue.record_delivery(
+                    snapshot, replace(item, watched=not remove))},
+                    checked_key=SETTING, expected=stored)
+
+        return sync_queue.drain(profile, QUEUE, send, SimklError, persist=save)
 
     def scrobble(self, profile: ProfileData, event: str, item: Progress) -> None:
         if not Account.load(profile.get_setting(SETTING)).signed_in or not item.duration_s:

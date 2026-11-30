@@ -758,6 +758,8 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                            mark_watched if type_ == "movie" else None,
                            series_marks if type_ == "series" else None,
                            lambda yt_id: self.play_trailer(yt_id, title(view.meta)))
+        view.trakt_watchlist.connect("clicked", lambda button:
+                                     self.trakt.watchlist_menu(profile, button, view.meta))
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
@@ -772,15 +774,17 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             def retry() -> None:
                 load(refresh=True)
 
-            def local() -> tuple[list[Addon], list[Progress], bool]:
+            def local() -> tuple[list[Addon], list[Progress], bool, bool]:
                 progress = [item for item in list_progress(profile)
                             if (item.type, item.meta_id) == (type_, item_id)]
                 saved = any((item.type, item.meta_id) == (type_, item_id)
                             for item in profile.list_library())
-                return profile.list_addons(), progress, saved
+                return profile.list_addons(), progress, saved, profile.get_trakt_auth() is not None
 
-            def local_ready(result: tuple[list[Addon], list[Progress], bool]) -> None:
-                addons, progress, saved = result
+            def local_ready(result: tuple[list[Addon], list[Progress], bool, bool]) -> None:
+                addons, progress, saved, authorized = result
+                view.trakt_watchlist.set_visible(authorized and self.trakt.client.configured
+                                                and bool(re.fullmatch(r"tt[0-9]+", item_id)))
 
                 def unavailable(error: str) -> None:
                     view.loaded({}, progress, saved)
@@ -790,6 +794,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                     if meta and not parental.visible({**view.meta, **meta}):
                         view.loaded(meta, progress, saved)
                         view.play_button.set_sensitive(False)
+                        view.trakt_watchlist.set_visible(False)
                         view.message("This title is above this profile's age limit.")
                     elif meta:
                         view.loaded(meta, progress, saved)
@@ -959,6 +964,7 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
                 view.render_hero()
                 if not parental.visible(view.meta):
                     view.play_button.set_sensitive(False)
+                    view.trakt_watchlist.set_visible(False)
                     view.message("This title is above this profile's age limit.")
             if len(results) == len(jobs):
                 retry = (lambda: self.enrich_details(view, original)) if errors else None

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from time import time
 from typing import Any
 
@@ -24,9 +24,32 @@ RETRY_MAX = 3600
 
 def updated(item: Progress) -> float:
     try:
-        return datetime.fromisoformat(item.updated_at.replace("Z", "+00:00")).timestamp()
+        stamp = datetime.fromisoformat(item.updated_at.replace("Z", "+00:00"))
+        return (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()
     except (AttributeError, ValueError, OverflowError):
         return 0
+
+
+def record(snapshot: object, item: Progress) -> Progress | None:
+    rows = snapshot.get("progress") if isinstance(snapshot, dict) else None
+    identity = item.type, item.meta_id, item.video_id
+    for row in rows if isinstance(rows, list) else ():
+        try:
+            existing = Progress(**row)
+        except TypeError:
+            continue
+        if (existing.type, existing.meta_id, existing.video_id) == identity:
+            return existing
+    return None
+
+
+def record_delivery(snapshot: object, item: Progress) -> dict[str, object]:
+    data = dict(snapshot) if isinstance(snapshot, dict) else {}
+    rows = data.get("progress")
+    identity = item.type, item.meta_id, item.video_id
+    progress = [row for row in (rows if isinstance(rows, list) else []) if isinstance(row, dict) and
+                (row.get("type"), row.get("meta_id"), row.get("video_id")) != identity]
+    return {**data, "progress": [*progress, asdict(item)]}
 
 
 def _key(entry: dict[str, Any]) -> tuple[str, str, str]:

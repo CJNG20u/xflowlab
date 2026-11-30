@@ -78,6 +78,50 @@ class SyncReliabilityTests(unittest.TestCase):
             client.call(self.profile, "GET", "/sync/activities")
         self.assertFalse(simkl.Account.load(self.profile.get_setting(simkl.SETTING)).signed_in)
 
+    def test_simkl_acknowledgement_and_newer_remote_mark_prevent_duplicate_upload(self) -> None:
+        session = Mock(spec=requests.Session)
+        session.request.return_value = response(201, {})
+        client = simkl.SimklClient(session)
+        account = simkl.Account(CLIENT, "at", "rt", time() + 600, "first")
+        simkl.save_account(self.profile, account)
+        self.assertEqual(client.queue_history(self.profile, ITEM), (1, 0))
+        self.assertEqual(client.queue_history(self.profile, ITEM), (0, 0))
+        self.assertEqual(session.request.call_count, 1)
+        self.profile.set_setting(simkl.QUEUE, sync_queue.add([], "unwatched", UNWATCHED))
+        self.profile.set_setting(simkl.CACHE, {"progress": [
+            {**sync_queue.record_delivery({}, ITEM)["progress"][0],
+             "updated_at": "2026-01-03T00:00:00Z"}]})
+        self.assertEqual(client.flush(self.profile, scope=simkl.account_scope(account)), (1, 0))
+        self.assertEqual(session.request.call_count, 1)
+
+    def test_trakt_scrobble_prevents_manual_duplicate_and_respects_local_threshold(self) -> None:
+        session = Mock(spec=requests.Session)
+        session.request.return_value = response(201, {"action": "scrobble"})
+        client = TraktClient("id", "secret", session)
+        self.profile.set_trakt_auth(TraktAuth("at", "rt", int(time()) + 600, "owner"))
+        client.scrobble(self.profile, "stop", ITEM)
+        self.assertEqual(client.queue_history(self.profile, ITEM), (0, 0))
+        self.assertEqual(session.request.call_count, 1)
+        from dataclasses import replace
+        client.scrobble(self.profile, "stop", replace(ITEM, position_s=50, watched=False))
+        self.assertTrue(session.request.call_args.args[1].endswith("/scrobble/pause"))
+
+    def test_trakt_watchlist_writes_update_only_the_initiating_profile(self) -> None:
+        session = Mock(spec=requests.Session)
+        session.request.side_effect = [response(201, {"added": {"movies": 1}}),
+                                       response(200, {"deleted": {"movies": 1}})]
+        client = TraktClient("id", "secret", session)
+        self.profile.set_trakt_auth(TraktAuth("at", "rt", int(time()) + 600, "owner"))
+        other = self.db.for_profile(self.db.add_profile("Other").id)
+        title = {"id": "tt1", "name": "Movie", "type": "movie"}
+        client.change_watchlist(self.profile, title, add=True)
+        self.assertTrue(client.on_watchlist(self.profile, "movie", "tt1"))
+        self.assertFalse(client.on_watchlist(other, "movie", "tt1"))
+        client.change_watchlist(self.profile, title, add=False)
+        self.assertFalse(client.on_watchlist(self.profile, "movie", "tt1"))
+        self.assertTrue(session.request.call_args_list[0].args[1].endswith("/sync/watchlist"))
+        self.assertTrue(session.request.call_args_list[1].args[1].endswith("/sync/watchlist/remove"))
+
     def test_simkl_imports_watchlist_and_resume_without_reposting(self) -> None:
         session = Mock(spec=requests.Session)
         client = simkl.SimklClient(session)

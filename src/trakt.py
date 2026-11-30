@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import OrderedDict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from math import isfinite
 from threading import Lock
@@ -453,6 +453,8 @@ class TraktClient:
         percent = min(100, max(0, 100 * item.position_s / item.duration_s)) if item.duration_s else 0
         if event != "start" and percent < 1:
             return
+        if event == "stop" and not item.watched and percent >= 80:
+            event = "pause"
         kind, media = identity
         if kind == "shows":
             season = media["seasons"][0]
@@ -464,8 +466,43 @@ class TraktClient:
             payload = {"movie": media}
         response = self.authenticated(profile, "POST", f"/scrobble/{event}",
                                       json={**payload, "progress": percent})
-        if response.status_code != 409:
-            self.data(response)
+        if response.status_code == 409:
+            return
+        result = self.data(response)
+        if event == "stop" and isinstance(result, dict) and result.get("action") == "scrobble":
+            snapshot = profile.get_setting(CACHE)
+            watched = replace(item, watched=True)
+            profile.set_setting(CACHE, sync_queue.record_delivery(snapshot, watched))
+
+    @staticmethod
+    def on_watchlist(profile: ProfileData, type_: str, imdb: str) -> bool:
+        snapshot = profile.get_setting(CACHE)
+        rows = snapshot.get("watchlist") if isinstance(snapshot, dict) else None
+        return any(isinstance(row, dict) and (row.get("type"), row.get("id")) == (type_, imdb)
+                   for row in (rows if isinstance(rows, list) else []))
+
+    def change_watchlist(self, profile: ProfileData, meta: dict[str, Any], *, add: bool) -> None:
+        type_, imdb = meta.get("type"), meta.get("id")
+        if type_ not in ("movie", "series") or not isinstance(imdb, str) or not IMDB.fullmatch(imdb):
+            raise TraktError("Trakt needs an IMDb ID for this title.")
+        kind = "movies" if type_ == "movie" else "shows"
+        path = "/sync/watchlist" if add else "/sync/watchlist/remove"
+        result = self.data(self.authenticated(profile, "POST", path,
+                                              json={kind: [{"ids": {"imdb": imdb}}]}))
+        missing = result.get("not_found") if isinstance(result, dict) else None
+        if isinstance(missing, dict) and any(missing.values()):
+            raise TraktError("Trakt could not find this title.")
+        value = profile.get_setting(CACHE)
+        snapshot = dict(value) if isinstance(value, dict) else {}
+        rows = snapshot.get("watchlist")
+        watchlist = [row for row in (rows if isinstance(rows, list) else [])
+                     if isinstance(row, dict) and (row.get("type"), row.get("id")) != (type_, imdb)]
+        if add:
+            watchlist.insert(0, {field: meta[field] for field in ("id", "type", "name",
+                                                                 "certification", "poster",
+                                                                 "releaseInfo")
+                                if field in meta})
+        profile.set_setting(CACHE, {**snapshot, "watchlist": watchlist})
 
     def push_watched(self, profile: ProfileData, item: Progress, *,
                      remove: bool = False) -> None:

@@ -96,6 +96,8 @@ class DetailsView(ScrollBody):
         self.library_button.set_sensitive(False)
         self.library_button.connect("clicked", lambda _: toggle_library())
         actions.append(self.library_button)
+        self.trakt_watchlist = Gtk.Button(label="Trakt watchlist…", visible=False)
+        actions.append(self.trakt_watchlist)
         self.mark_button = Gtk.Button(label="Mark watched", visible=False)
         if mark_watched is not None:
             self.mark_button.connect("clicked", lambda _: mark_watched())
@@ -138,7 +140,7 @@ class DetailsView(ScrollBody):
 
     def focus_rows(self) -> list[list[Gtk.Button]]:
         actions = [button for button in (self.play_button, self.library_button,
-                                         self.mark_button, self.series_button,
+                                         self.mark_button, self.series_button, self.trakt_watchlist,
                                          self.trailer_button, self.retry_button,
                                          self.ratings_retry, self.artwork_retry)
                    if button.get_visible() and button.get_sensitive()]

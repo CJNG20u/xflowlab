@@ -445,6 +445,20 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.52.0 — Trakt and Simkl history and watchlist
+
+- Mocked tests cover immediate history acknowledgements, an older queued edit versus a
+  newer server event, account changes during refresh, and isolated Trakt watchlist edits.
+- [ ] Connect both services with personal apps. Complete a film and inspect each service's
+  history for one entry. Mark it watched again, then mark an episode unwatched and verify
+  the changes on both services after syncing.
+- [ ] Go offline, edit an episode and later watch it on another device. Reconnect, sync and
+  check the latest edit wins. Sign out during a pending retry and check the new account
+  stays isolated.
+- [ ] Add and remove a Trakt watchlist entry in Details and check the Home row and Trakt.
+  Import a Simkl Plan to Watch entry. For progress, confirm the services provide duration
+  or a local playback sample is present.
+
 ### 1.51.0 — Video interruption and track recovery
 
 - Automated tests exercise an early remote override of Smart Playback, exhausted reconnect
