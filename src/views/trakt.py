@@ -68,8 +68,29 @@ class TraktSettings:
         tick()
         self.timer = GLib.timeout_add_seconds(SYNC_INTERVAL, tick)
 
-    def sync(self, profile: ProfileData, *, show_status: bool = False) -> None:
+    def record(self, profile: ProfileData, error: str = "") -> None:
+        """Remember when sync last worked, or why it didn't (Settings → Tracking)."""
+        from datetime import datetime
+
+        from ..sync_queue import STATUS_SETTING
+
+        def store() -> None:
+            stored = profile.get_setting(STATUS_SETTING)
+            status = dict(stored) if isinstance(stored, dict) else {}
+            if error:
+                status["error"] = error
+            else:
+                status = {"last_ok": datetime.now().isoformat(timespec="minutes")}
+            profile.set_setting(STATUS_SETTING, status)
+
+        self.worker.submit(store)
+
+    def sync(self, profile: ProfileData, *, show_status: bool = False,
+             finished: Callable[[], None] | None = None) -> None:
         def done(changed: bool) -> None:
+            self.record(profile)
+            if finished is not None:
+                finished()
             if self.window.home is not None:
                 self.window.home.set_watchlist_status("")
             if changed:
@@ -78,6 +99,9 @@ class TraktSettings:
                 self.load()
 
         def failed(error: str) -> None:
+            self.record(profile, error)
+            if finished is not None:
+                finished()
             if self.window.home is not None:
                 self.window.home.set_watchlist_status(
                     error, lambda: self.sync(profile))
@@ -107,11 +131,25 @@ class TraktSettings:
             self.submit(profile, lambda: self.client.scrobble(profile, event, item),
                         lambda _: None, lambda error: self.report(profile, error))
 
-    def mark(self, profile: ProfileData, item: Progress) -> None:
-        if self.client.configured:
-            self.submit(profile, lambda: self.client.push_watched(profile, item),
-                        lambda _: self.sync(profile),
-                        lambda error: self.report(profile, error, lambda: self.mark(profile, item)))
+    def mark(self, profile: ProfileData, item: Progress, *, watched: bool = True) -> None:
+        """Send a watched (or unwatched) mark; if Trakt can't be reached it waits in a queue."""
+        if not self.client.configured:
+            return
+
+        def queue() -> None:
+            from .. import sync_queue
+
+            profile.set_setting(sync_queue.QUEUE_SETTING, sync_queue.add(
+                profile.get_setting(sync_queue.QUEUE_SETTING),
+                "watched" if watched else "unwatched", item))
+
+        def failed(error: str) -> None:
+            self.worker.submit(queue)
+            self.report(profile, f"{error} The change will be sent to Trakt later.")
+
+        self.submit(profile, lambda: self.client.push_watched(profile, item,
+                                                              remove=not watched),
+                    lambda _: self.sync(profile), failed)
 
     def open(self) -> None:
         self.load()

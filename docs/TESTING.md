@@ -271,3 +271,9 @@ the checks above.
 - [ ] Long-press a Continue Watching card → Remove from Continue Watching: it disappears and stays gone after a Trakt sync.
 - [ ] Settings → Home rows → Recently Watched → Show row: a row of titles you finished most recently.
 - [ ] Discover: pick a catalog and genre, go Home and back (or restart): the same catalog and genre. "See All" from Home still opens the chosen catalog.
+
+### 1.21.0 — Tracking (Milestone 7)
+
+- [ ] Settings → Tracking (signed in): Sync now → toast, then "Last synced 2026-…"; a failure shows "Failed: <reason>" (e.g. sign-in expired).
+- [ ] Unplug the network, mark a movie watched and a season unwatched: "…will be sent to Trakt later"; "Waiting to send" shows the count. Plug back in and Sync now: the count drops to 0 and Trakt's history matches (season removed).
+- [ ] Mark the same episode watched then unwatched while offline: only the unwatched change is sent.

@@ -210,6 +210,7 @@ class TraktClient:
     def sync(self, profile: ProfileData) -> bool:
         if not self.configured or profile.get_trakt_auth() is None:
             return False
+        self.flush(profile)
         playback = self.pages(profile, "/sync/playback", extended="full")
         movies = self.pages(profile, "/sync/watched/movies")
         shows = self.pages(profile, "/sync/watched/shows")
@@ -243,16 +244,38 @@ class TraktClient:
         if response.status_code != 409:
             self.data(response)
 
-    def push_watched(self, profile: ProfileData, item: Progress) -> None:
+    def push_watched(self, profile: ProfileData, item: Progress, *,
+                     remove: bool = False) -> None:
+        """Add a watched mark to Trakt history, or remove it (``remove``)."""
         identity = media_identity(item)
         if not identity or not self.configured or profile.get_trakt_auth() is None:
             return
         kind, media = identity
-        target = media if kind == "movies" else media["seasons"][0]["episodes"][0]
-        target["watched_at"] = item.updated_at
-        result = self.data(self.authenticated(profile, "POST", "/sync/history", json={kind: [media]}))
+        if not remove:
+            target = media if kind == "movies" else media["seasons"][0]["episodes"][0]
+            target["watched_at"] = item.updated_at
+        path = "/sync/history/remove" if remove else "/sync/history"
+        result = self.data(self.authenticated(profile, "POST", path, json={kind: [media]}))
         if any(result.get("not_found", {}).values()):
             raise TraktError("Trakt could not find this title.")
+
+    def flush(self, profile: ProfileData) -> tuple[int, int]:
+        """Send queued history changes. Returns (sent, still waiting)."""
+        from . import sync_queue
+
+        entries = sync_queue.load(profile.get_setting(sync_queue.QUEUE_SETTING))
+        sent = 0
+        for entry in list(entries):
+            try:
+                self.push_watched(profile, sync_queue.progress(entry),
+                                  remove=entry["kind"] == "unwatched")
+            except TraktError:
+                entries = sync_queue.failed(entries, entry)
+                continue
+            entries = [current for current in entries if current is not entry]
+            sent += 1
+        profile.set_setting(sync_queue.QUEUE_SETTING, entries)
+        return sent, len(entries)
 
 
 def media_identity(item: Progress) -> tuple[str, dict[str, Any]] | None:

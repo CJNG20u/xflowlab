@@ -64,6 +64,7 @@ src/
   av_settings.py        Home-theater audio/video settings → mpv options (pure logic)
   updates.py            GitHub Releases check (read-only; never installs)
   library_logic.py      Watch states, Library filters/sorts/completion, bulk watched marks
+  sync_queue.py         Offline Trakt history queue and sync status
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -292,6 +293,9 @@ An addon is a URL ending in `/manifest.json`; base = URL without `/manifest.json
 - Scrobble start / pause / stop with progress %. Push manual watched marks to Trakt history.
 - On start and every 15 min: pull `/sync/playback` (Continue Watching), `/sync/watched/movies`,
   `/sync/watched/shows`, `/sync/watchlist`. Newer timestamp wins when merging with local progress.
+- History changes that can't reach Trakt wait in `trakt_queue` (`src/sync_queue.py`) and are
+  flushed before every sync; unwatched marks use `/sync/history/remove`. `trakt_status`
+  records the last success or error for Settings → Tracking (Sync now, Waiting to send).
 - Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`. Cache the latest Trakt snapshot
   separately from local progress so sign-out can remove the synced data from the UI.
 

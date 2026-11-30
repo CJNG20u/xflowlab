@@ -22,7 +22,7 @@ Release tags are created by the owner only.
 | 4 | External subtitles | **Done (1.15.0)** — HW check pending | 2 |
 | 5 | Rich metadata and artwork | Partial | Blocked on API-key policy (see below) |
 | 6 | Home, Discover, Library expansion | Partial (1.20.0) | 5/7 for trending, upcoming, recommendations |
-| 7 | Tracking and sync | Partial | — |
+| 7 | Tracking and sync | Partial (1.21.0) — Simkl Blocked | — |
 | 8 | Set up from phone | Missing | 14 (settings model) |
 | 9 | Profiles and parental controls | Partial | 5 (certifications) |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
@@ -153,13 +153,20 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Upcoming episode calendar | Missing | Needs air dates across series (meta per series) |
 | Discover genre, catalog, type, paging, remembered filters, focus | Done | Year/rating filters only exist if an addon offers them as extras — not added |
 
-## 7 — Tracking and sync — Partial
+## 7 — Tracking and sync — Partial (1.21.0)
 
-Exists: Trakt device sign-in, token refresh, scrobble, watched push, 15-min pull of playback,
-watched and watchlist, newest-timestamp merge, cached snapshot. Missing: offline queue with
-retry, Sync now action and last-sync status in Settings, Trakt lists and recommendations,
-season-level watched sync, Simkl (needs an app key — Blocked), duplicate-history guard across
-providers.
+Code: `src/sync_queue.py`, `TraktClient.flush` / `push_watched(remove=)`,
+`TraktSettings.record`/`mark`, Settings → Tracking. Tests: `tests/test_sync_queue.py`.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Two-way history, playback progress, watchlist, timestamps | Done (existing) | Newest timestamp wins |
+| Watched season/episode sync | Done | Bulk marks push per episode; unwatched removes from history |
+| Offline queue + retry | Done | `trakt_queue`, newest change per item, 10 attempts |
+| Sync now + last status + clear errors | Done | `trakt_status`; refresh failures say to sign in again |
+| Trakt custom lists, recommendations rows | Missing | `/users/me/lists`, `/recommendations` (OAuth) — next |
+| Simkl | **Blocked** | Needs a Simkl app client id registered by the owner |
+| Duplicate history across providers | N/A | Only Trakt exists |
 
 ## 8 — Set up from phone — Missing
 

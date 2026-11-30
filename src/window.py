@@ -59,7 +59,7 @@ from .external_subtitles import (  # noqa: E402
     HI_MODES, NAMES as LANGUAGE_NAMES, SubtitleCache, SubtitlePrefs, language_name, local_files,
     parse_addon,
 )
-from . import diagnostics, updates  # noqa: E402
+from . import diagnostics, sync_queue, updates  # noqa: E402
 from .skip_segments import (  # noqa: E402
     MODES as SKIP_MODES, SERIES_SETTING as SKIP_SERIES_SETTING, SETTING as SKIP_SETTING,
     MediaId, SkipPrefs, SkipProvider,
@@ -79,6 +79,15 @@ from .stream_selector import (  # noqa: E402
 from .views.trakt import TraktSettings  # noqa: E402
 
 Result = TypeVar("Result")
+
+
+def sync_state(stored: object) -> str:
+    data = stored if isinstance(stored, dict) else {}
+    if data.get("error"):
+        return f"Failed: {data['error']}"
+    if data.get("last_ok"):
+        return "Last synced " + str(data["last_ok"]).replace("T", " ")
+    return "Not synced yet"
 
 
 def addon_name(addon: Addon) -> str:
@@ -634,13 +643,11 @@ class CinemaWindow(Adw.ApplicationWindow):
                 def done(progress: list[Progress]) -> None:
                     if self.details is view:
                         view.update_progress(progress)
-                    if watched:
-                        for mark in marks:
-                            self.trakt.mark(profile, mark)
+                    for mark in marks:
+                        self.trakt.mark(profile, mark, watched=watched)
                     self.refresh_continue_watching()
                     scope = f"Season {season_number}" if season_number is not None else "Series"
-                    self.notify(f"{scope} marked {'watched' if watched else 'unwatched'}"
-                                + ("" if watched else " here (Trakt history is unchanged)"))
+                    self.notify(f"{scope} marked {'watched' if watched else 'unwatched'}")
 
                 self.submit_browse(profile, current, change, done, self.notify)
 
@@ -1363,6 +1370,8 @@ class CinemaWindow(Adw.ApplicationWindow):
                 "profile": next((item.name for item in self.profiles
                                  if item.id == profile.profile_id), ""),
                 "trakt": auth.username if auth is not None else "",
+                "sync_queue": len(sync_queue.load(profile.get_setting(sync_queue.QUEUE_SETTING))),
+                "sync_state": sync_state(profile.get_setting(sync_queue.STATUS_SETTING)),
                 "commit": build_commit(),
                 "smart": StreamPrefs.load(profile.get_setting(SMART_SETTING)),
                 "player": PlaybackPrefs.load(profile.get_setting(PLAYBACK_SETTING)),
@@ -1516,6 +1525,12 @@ class CinemaWindow(Adw.ApplicationWindow):
                 SettingRow("Trakt", "Sync watch history, progress and watchlist", trakt,
                            icon="view-refresh-symbolic",
                            action=lambda _: self.trakt.open(), chevron=True),
+                *([SettingRow("Sync now", "Send waiting changes and fetch the latest",
+                              str(values.get("sync_state") or ""),
+                              action=lambda _: self.sync_now()),
+                   SettingRow("Waiting to send", "Changes kept while Trakt couldn't be reached",
+                              str(values.get("sync_queue", 0)))]
+                  if values.get("trakt") else []),
             ])],
             "Advanced": [
                 SettingGroup("Backup", [
@@ -1838,6 +1853,13 @@ class CinemaWindow(Adw.ApplicationWindow):
             except Exception:
                 log.info("Could not list audio devices", exc_info=True)
         return self.audio_device_list
+
+    def sync_now(self) -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+        self.notify("Syncing Trakt…")
+        self.trakt.sync(profile, finished=self.load_settings_values)
 
     def check_updates(self, manual: bool = False) -> None:
         profile = self.active_profile
