@@ -67,8 +67,6 @@ def playback_lines(info: Mapping[str, Any], provider: str = "") -> list[tuple[st
     fps, display = _number(info.get("fps")), _number(info.get("display_fps"))
     cache = _number(info.get("cache_seconds"))
     cache_bytes = _number(info.get("cache_bytes"))
-    dropped = [value for value in (info.get("dropped"), info.get("decoder_dropped"))
-               if isinstance(value, int)]
     position, duration = info.get("position"), info.get("duration")
     avsync = _number(info.get("avsync"))
     output_format = info.get("audio_output_format")
@@ -83,7 +81,8 @@ def playback_lines(info: Mapping[str, Any], provider: str = "") -> list[tuple[st
         ("HDR (source)", hdr_format(info)),
         ("Renderer target", renderer),
         ("Hardware decoder", "Software" if info.get("hwdec") == "no" else text(info.get("hwdec"))),
-        ("Dropped frames", str(sum(dropped)) if dropped else "Unknown"),
+        ("Video output dropped frames", text(info.get("dropped"))),
+        ("Decoder dropped frames", text(info.get("decoder_dropped"))),
         ("Mistimed frames", text(info.get("mistimed"))),
         ("Audio/video offset", f"{avsync * 1000:+.0f} ms" if avsync is not None else "Unknown"),
         ("Audio codec", text(info.get("audio_codec"))),

@@ -19,7 +19,9 @@ def test_playback_lines_report_only_known_values():
                                 "cache_seconds": 41.2, "speed": 1.0, "position": 61,
                                 "duration": 7200}, "Torrentio"))
     assert rows["Video"] == "3840×2160" and rows["Frame rate"] == "23.976 fps"
-    assert rows["HDR (source)"].startswith("HDR (PQ") and rows["Dropped frames"] == "3"
+    assert rows["HDR (source)"].startswith("HDR (PQ")
+    assert rows["Video output dropped frames"] == "2"
+    assert rows["Decoder dropped frames"] == "1"
     assert rows["Video bitrate"] == "25,000 kbps" and rows["Stream from"] == "Torrentio"
     assert rows["Position"] == "1:01 / 2:00:00"
     empty = dict(playback_lines({}))

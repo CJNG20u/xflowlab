@@ -73,3 +73,19 @@ def test_recovery_does_not_refill_while_stalled_and_distinguishes_premature_end(
     assert not premature_end(178, 180, network=True)
     assert not premature_end(110, 0, network=True)
     assert not premature_end(110, 180, network=False)
+
+
+def test_refresh_match_waits_until_player_reveals_frame_rate():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from src.views.playback import PlaybackView
+
+    match = Mock()
+    view = SimpleNamespace(started=True, match_refresh=match,
+                           player=SimpleNamespace(video_fps=Mock(side_effect=[None, 23.976])))
+    PlaybackView.check_refresh(view)
+    match.assert_not_called()
+    PlaybackView.check_refresh(view)
+    match.assert_called_once_with(23.976)
+    assert view.match_refresh is None

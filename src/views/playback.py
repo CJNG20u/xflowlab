@@ -232,25 +232,32 @@ class PlaybackView(Gtk.Overlay):
             return GLib.SOURCE_REMOVE
         self.update_hud()
         self.update_skip()
+        self.check_refresh()
         if self.info.get_visible():
             self.update_info()
         self.watch_drops()
         return GLib.SOURCE_CONTINUE
 
-    def watch_drops(self) -> None:
-        """Warn once if this PC drops many frames (too heavy to decode or scale here)."""
-        if not self.started or self.drop_warned or self.player.is_paused():
+    def check_refresh(self) -> None:
+        if not self.started or self.match_refresh is None:
             return
-        info = self.player.get_stream_info()
-        dropped = sum(value for value in (info.get("dropped"), info.get("decoder_dropped"))
-                      if isinstance(value, int))
+        fps = self.player.video_fps()
+        if fps is not None and isfinite(fps) and fps > 0:
+            match, self.match_refresh = self.match_refresh, None
+            match(fps)
+
+    def watch_drops(self) -> None:
+        """Sample frame counters while playing without collecting the full diagnostic report."""
         now = monotonic()
-        if self.drops is None or now - self.drops[0] >= 10:
-            if self.drops is not None and dropped - self.drops[1] > 60:
-                self.drop_warned = True
-                self.show_osd("Frames are being dropped. Try Hardware decoding: VA-API, "
-                              "Scaling: Fast, or a lower resolution stream.")
-            self.drops = (now, dropped)
+        if (not self.started or self.drop_warned or self.player.is_paused()
+                or self.drops is not None and now - self.drops[0] < 10):
+            return
+        dropped = self.player.frame_drops()
+        if self.drops is not None and dropped - self.drops[1] > 60:
+            self.drop_warned = True
+            self.show_osd("Frames are being dropped. Try Hardware decoding: VA-API, "
+                          "Scaling: Fast, or a lower resolution stream.")
+        self.drops = (now, dropped)
 
     def update_hud(self) -> None:
         pos, duration = self.player.time_pos(), self.player.duration()
@@ -424,8 +431,7 @@ class PlaybackView(Gtk.Overlay):
         self.osd.set_visible(False)
         self.apply_series()
         self.auto_subtitles()
-        if self.match_refresh is not None:
-            self.match_refresh(self.player.video_fps())
+        self.check_refresh()
         if self.prefs.keep_awake and self.keep_awake is not None and not self.awake:
             self.awake = True
             self.keep_awake(True)

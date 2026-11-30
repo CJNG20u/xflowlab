@@ -418,6 +418,10 @@ class Player(Gtk.GLArea):
     def video_fps(self) -> float | None:
         return self._prop("container-fps") or self._prop("estimated-vf-fps")
 
+    def frame_drops(self) -> int:
+        return sum(value for name in ("frame-drop-count", "decoder-frame-drop-count")
+                   if isinstance(value := self._prop(name), int))
+
     def get_stream_info(self) -> dict[str, Any]:
         """Snapshot of what is playing — safe to call any time (missing values are None)."""
         prop = self._prop

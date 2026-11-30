@@ -62,8 +62,7 @@ class _KScreen:
         outputs = self._outputs()
         if connector:
             return next((item for item in outputs if item.get("name") == connector), {})
-        return next((item for item in outputs if item.get("priority") == 1),
-                    outputs[0] if outputs else {})
+        return outputs[0] if len(outputs) == 1 else {}
 
     def _set(self, output: str, mode: str) -> None:
         subprocess.run([self.tool, f"output.{output}.mode.{mode}"], capture_output=True,
@@ -85,6 +84,8 @@ class _KScreen:
         if mode == str(current["id"]):
             return rate_label(rate)
         connector = str(output["name"])
+        if self.original is not None and self.original[0] != connector:
+            return None
         if self.original is None:
             self.original = connector, str(current["id"])
         self._set(connector, mode)
@@ -113,8 +114,7 @@ class _XRandr:
         if connector:
             heading = next((line for line in connected if line.split()[0] == connector), "")
         else:
-            heading = next((line for line in connected if " primary" in line),
-                           connected[0] if connected else "")
+            heading = connected[0] if len(connected) == 1 else ""
         if not heading:
             return None
         name = heading.split()[0]
@@ -150,6 +150,8 @@ class _XRandr:
             return None
         if float(current) == rate:
             return rate_label(rate)
+        if self.original is not None and self.original[0] != name:
+            return None
         if self.original is None:
             self.original = name, mode, current
         self._set(name, mode, f"{rate:.3f}")

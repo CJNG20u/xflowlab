@@ -445,6 +445,16 @@ Sources for this audit are the [mpv option and property reference](https://mpv.i
   Verify the previous account's cache and pending changes do not follow the new account.
   Repeat while switching between two profiles and while a refresh is in progress.
 
+### 1.54.0 — Display targeting and frame pacing
+
+- Automated checks cover delayed frame-rate properties, a missing connector when multiple
+  displays are active, and restoration of the exact original mode.
+- [ ] Put the app on a secondary HDMI TV. Play a title whose frame rate appears after opening.
+  Record the TV's actual mode during playback and after stopping. Switch title or exit while a
+  match is pending and verify the original mode returns.
+- [ ] Record separate decoder and video-output dropped frames, the active VA-API decoder,
+  and the receiver's own format readout. The renderer target is SDR.
+
 ### 1.53.0 — Restricted rows and browse-state ordering
 
 - The Home regression checks that restricted rows wait for ratings, filter unsuitable

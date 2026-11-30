@@ -38,6 +38,15 @@ class DisplayTests(unittest.TestCase):
         self.assertIsNone(backend.switch(23.976, "HDMI-A-1"))
         self.assertEqual(backend.original, ("HDMI-A-1", "0"))
 
+    def test_missing_connector_is_ambiguous_with_multiple_displays(self) -> None:
+        backend = _KScreen()
+        backend._outputs = Mock(return_value=[screen("eDP-1", "0", 1),
+                                              screen("HDMI-A-1", "0", 2)])
+        backend._set = Mock()
+        self.assertIsNone(backend.switch(23.976))
+        backend._set.assert_not_called()
+        self.assertIsNone(backend.original)
+
     def test_xrandr_verifies_requested_rate_before_showing_success(self) -> None:
         backend = _XRandr()
         states = [
