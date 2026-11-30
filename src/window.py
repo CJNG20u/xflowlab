@@ -90,6 +90,7 @@ from .stream_selector import (  # noqa: E402
 )
 from .views.trakt import TraktSettings  # noqa: E402
 from .controllers.settings import SettingsController  # noqa: E402
+from .controllers.browse import BrowseController  # noqa: E402
 from .controllers.collections import CollectionsController  # noqa: E402
 from .controllers.addons import AddonsController  # noqa: E402
 from .controllers.simkl import SimklController  # noqa: E402
@@ -109,7 +110,7 @@ GTK_DIRECTIONS = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
 
 
 class CinemaWindow(SettingsController, AddonsController, SimklController, CollectionsController,
-                   Adw.ApplicationWindow):
+                   BrowseController, Adw.ApplicationWindow):
     def __init__(self, application: Adw.Application, *, enable_cec: bool = True,
                  database: Database | None = None) -> None:
         super().__init__(application=application, title="xCinemaLab")
@@ -648,14 +649,17 @@ class CinemaWindow(SettingsController, AddonsController, SimklController, Collec
             self.submit_browse(profile, lambda: self.discover is discover, job, done, failed)
 
         search = SearchView(profile, self.addon_client, self.images, submit_search,
-                            self.open_details, lambda: self.content_ready("Search"))
+                            self.open_details, lambda: self.content_ready("Search"),
+                            self.edit_browse_filters, self.confirm_search_history_clear)
         library = LibraryView(profile, self.images, submit_library, self.open_details,
                               lambda: self.content_ready("Library"), self.choose_library_list,
                               self.manage_library_collection,
                               lambda: self.refresh_collection_views(library=False))
         discover = DiscoverView(profile, self.addon_client, self.images, submit_discover,
-                                self.open_details, lambda: self.content_ready("Discover"))
+                                self.open_details, lambda: self.content_ready("Discover"),
+                                self.edit_browse_filters)
         self.search, self.library, self.discover = search, library, discover
+        search.load_settings()
         self.pages["Search"].set_child(search)
         self.pages["Library"].set_child(library)
         self.pages["Discover"].set_child(discover)

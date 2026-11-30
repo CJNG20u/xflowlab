@@ -300,6 +300,21 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.39.0 — Discover and Search filters
+
+- [ ] Set the same earliest and latest year for an exact match, then select a range and
+  minimum IMDb rating. Try a catalog with missing ratings. Local filters hide those matches
+  when the relevant field is required. Clear all restores the original result set.
+- [ ] Check that Discover only offers Addon sort for catalogs that declare choices.
+  Provider genre pills still work, separately from local genre and rating thresholds.
+- [ ] Filter a whole first page out. Load more should remain available if the provider
+  supports paging. Select it, open a new poster and verify Back restores focus.
+- [ ] In Search, set Movies and a year filter. Confirm a query and open a result. Restart,
+  enter its prefix and select the suggestion. Use Clear history and verify isolation.
+- [ ] Disconnect before a paged Search request and retry after reconnecting. Previously
+  loaded titles stay in place. Type another query while a slow request runs and verify
+  older results do not appear.
+
 ### 1.38.0 — Collections and Favorites
 
 - [ ] In Library, choose Lists… → New collection. Name it with the remote keyboard.

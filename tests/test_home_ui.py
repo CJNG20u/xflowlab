@@ -269,3 +269,52 @@ def test_library_collection_switch_ignores_old_results(tmp_path):
     loaded_library(read_library())
     assert [card.meta["id"] for card in view.cards] == ["tt1"]
     assert view.manage not in view.focus_rows()[0]
+
+
+def test_discover_keeps_paging_after_locally_filtered_page():
+    import json
+    from unittest.mock import Mock
+
+    gtk_module("window")
+    from gi.repository import Gdk
+
+    from src.browse_filters import BrowseFilters
+    from src.views.discover import DiscoverView
+
+    if Gdk.Display.get_default() is None:
+        pytest.skip("GTK integration requires a display")
+
+    manifest = {
+        "id": "test", "name": "Test", "version": "1", "types": ["movie"],
+        "resources": ["catalog"], "catalogs": [{"type": "movie", "id": "items",
+            "extra": [{"name": "skip"}, {"name": "sort", "options": ["Popular"]}]}],
+    }
+    addon = Addon(1, "https://test/manifest.json", json.dumps(manifest), 0, True)
+    jobs = []
+    client = Mock()
+    client.catalog.side_effect = [
+        [{"id": "tt1", "year": 1999}], [{"id": "tt2", "year": 2001}],
+        [{"id": "tt2", "year": 2001}],
+    ]
+    view = DiscoverView(Mock(), client, Mock(),
+                        lambda job, done, fail: jobs.append((job, done, fail)),
+                        Mock(), Mock(), Mock())
+    view.sources_ready([addon], {
+        "catalog": [addon.url, "movie", "items"], "sort": "Popular",
+        "filters": BrowseFilters(year_from=2000).dump(),
+    })
+    jobs.pop(0)  # Remembered view write.
+    job, loaded, _ = jobs.pop(0)
+    loaded(job())
+    assert view.cards == [] and view.more.get_visible()
+    client.catalog.assert_called_with(addon.url, "movie", "items", {"sort": "Popular"})
+    view.more.emit("clicked")
+    job, loaded, _ = jobs.pop(0)
+    loaded(job())
+    assert [card.meta["id"] for card in view.cards] == ["tt2"]
+    client.catalog.assert_called_with(addon.url, "movie", "items",
+                                      {"sort": "Popular", "skip": 1})
+    view.more.emit("clicked")
+    job, loaded, _ = jobs.pop(0)
+    loaded(job())
+    assert not view.more.get_visible()

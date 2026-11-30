@@ -167,7 +167,12 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - Discover (rail item, can be hidden in Appearance; remembers type, catalog and genre in
   `discover_view`) browses any catalog that needs no typed
   extra: type pills, catalog pills, genre pills from the catalog's `genre` options, and a grid
-  paged with `skip` through a focusable "Load more" button.
+  paged with `skip` through a focusable "Load more" button. Optional addon sort is sent
+  only when declared with choices. Year, minimum IMDb and local genre filter fetched titles.
+  Local filters must leave paging available when an unfiltered page has more unique titles.
+- Search saves confirmed or opened queries per profile (`search_history`, bounded), offers
+  prefix suggestions, and remembers local filters (`search_filters`). Page-capable catalogs
+  keep independent skip cursors and ignore cancelled responses. Fetching stays on workers.
 - Settings → Home rows reorders and shows/hides every Home row; stored per profile as
   `home_rows` = `{"order": [...], "hidden": [...]}` with keys `continue`, `watchlist` and
   `<addon url>|<type>|<catalog id>`. New catalogs appear after the saved ones.

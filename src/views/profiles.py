@@ -52,12 +52,14 @@ def grid_index(index: int, direction: str, count: int) -> int:
 
 def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "Profile name",
                 comma: bool = False, symbols: str = "",
-                max_length: int = 40, masked: bool = False) -> tuple[Gtk.Box, Gtk.Button]:
+                max_length: int = 40, masked: bool = False, numeric: bool = False) -> tuple[Gtk.Box, Gtk.Button]:
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
     entry = Gtk.Entry(text=name, placeholder_text=placeholder, max_length=max_length,
                       visibility=not masked)
     body.append(entry)
-    keys, first = entry_keys(entry, ("," if comma else "") + symbols)
+    keys, first = entry_keys(entry, ("," if comma else "") + symbols,
+                             alphabet="" if numeric else "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                             space=not numeric)
     body.append(keys)
     submit = Gtk.Button(label="Save", halign=Gtk.Align.END, css_classes=["dialog-button"])
     submit.connect("clicked", lambda _: save(entry.get_text()))
@@ -71,6 +73,7 @@ def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
     keys = Gtk.Grid(column_homogeneous=True, column_spacing=8, row_spacing=8)
     keys.add_css_class("keyboard")
     letters: list[Gtk.Button] = []
+    first: Gtk.Button | None = None
     caps = uppercase
     entry.set_position(-1)
 
@@ -88,15 +91,17 @@ def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
     characters = (alphabet if caps else alphabet.lower()) + "0123456789" + symbols
     for index, char in enumerate(characters):
         key = Gtk.Button(label=char)
+        first = first or key
         key.connect("clicked", lambda button: insert(button.get_label()))
         keys.attach(key, index % 12, index // 12, 1, 1)
         if char.isalpha():
             letters.append(key)
 
     row = (len(characters) + 11) // 12
-    shift_key = Gtk.Button(label="Shift")
-    shift_key.connect("clicked", shift)
-    keys.attach(shift_key, 0, row, 3, 1)
+    if letters:
+        shift_key = Gtk.Button(label="Shift")
+        shift_key.connect("clicked", shift)
+        keys.attach(shift_key, 0, row, 3, 1)
     if space:
         space_key = Gtk.Button(label="Space")
         space_key.connect("clicked", lambda _: insert(" "))
@@ -105,4 +110,4 @@ def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
     delete.connect("clicked", lambda _: entry.delete_text(max(0, entry.get_position() - 1),
                                                         entry.get_position()))
     keys.attach(delete, 7, row, 5, 1)
-    return keys, letters[0]
+    return keys, first or delete

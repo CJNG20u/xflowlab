@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xcinemalab
-Version:        1.38.0
+Version:        1.39.0
 Release:        1%{?dist}
 Summary:        xCinemaLab
 License:        Proprietary
@@ -73,6 +73,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.39.0-1
+- Local Discover and Search filters, addon sort, paged search, and private search history
+
 * Sun Nov 29 2026 xlab <packager@xlabserver.com> - 1.38.0-1
 - Per-profile Favorites and custom collections with Library views and optional Home rows
 

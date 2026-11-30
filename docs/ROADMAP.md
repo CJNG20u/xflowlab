@@ -14,21 +14,21 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M37 (1.35.0) added personal Trakt rows, M38 (1.36.0) added MDBList ratings and M39
-  (1.37.0, `e428a3c1feb2cb6d8bda3f2b4b917b76b4fb6666`) added optional Fanart.tv and
-  localized artwork. All three are on main and passed Fedora pytest, Ruff and RPM
-  installation checks. Live provider checks still need viewer accounts or keys.
-- M40 candidate (1.38.0) adds profile-specific Favorites and collections, remote
-  membership and collection management, independent Library list sorts, and opt-in
-  Home rows. A migration adds list tables while preserving Library and progress.
-- Relevant files: `src/db.py`, `src/controllers/collections.py`, `src/views/library.py`,
-  `src/views/home.py`, `tests/test_collections.py` and `tests/test_home_ui.py`.
-- Pending: confirm M40 Fedora CI and the remote checklist in `docs/TESTING.md`.
-  Direct TheTVDB support still requires project authorization and either licensing
-  or subscriber PINs. The project license remains an owner decision.
-- Next: M41 Discover and Search filtering, history, suggestions and pagination.
-  M42–M49 remain queued: avatars, Jellyfin/local media, tracking sync, controller refactoring,
-  Linux home theater, performance, security/reliability and production readiness.
+- M37–M40 are on main and passed Fedora pytest, Ruff and RPM installation checks.
+  M40 (1.38.0, `e57561154b15d3a557be264cabc88ad170ed90e8`) added Favorites and custom
+  collections without changing Library membership or watched progress.
+- M41 candidate (1.39.0) adds remembered local year, IMDb and genre filters, provider
+  sort in Discover when declared, Search history, and independent addon search pagination.
+  Search suggestions use only the current profile's local history.
+- Relevant files: `src/browse_filters.py`, `src/addons.py`, `src/views/discover.py`,
+  `src/views/search.py`, `src/controllers/browse.py`, `tests/test_browse_filters.py`,
+  and `tests/test_home_ui.py`.
+- Pending: M41 Fedora CI and physical checks in `docs/TESTING.md`. Real provider,
+  physical remote and HTPC verification remains open. Direct TheTVDB support requires
+  project authorization and a licensing model. The project license is an owner decision.
+- Next: M42 illustrated profile avatars and local pictures. M43–M49 remain queued:
+  Jellyfin/local media, tracking sync, controller refactoring, Linux home theater,
+  performance, security/reliability and production readiness.
 
 ## Milestone order and dependencies
 
@@ -176,14 +176,14 @@ Code: `src/library_logic.py`, `views/library.py`, `views/home.py` (`update_recen
 | Trending / recommendations | Done (1.31.0) | Opt-in Trakt rows: Trending Movies/Series (public), Recommended (signed in) |
 | New releases | Done (1.34.0) | Opt-in "Box Office · Trakt" and "New on Disc & Digital · Trakt" (last 30 days, most voted) |
 | Trakt lists | Done (M37, 1.35.0) | Opt-in personal lists, show/hide/reorder, paged movies and series, artwork and per-profile cache. Fedora CI passed. HTPC checks pending. |
-| Custom collections, favorites | Implemented (M40, 1.38.0 candidate) | Independent profile lists, membership, sorting and optional Home rows. |
+| Custom collections, favorites | Done (M40, 1.38.0) | Independent profile lists, membership, sorting and optional Home rows. |
 | Library filters (type, unwatched, watched, in progress) | Done | |
 | Sorts (title, added, last watched, year, rating) | Done | Unknown year/rating last |
 | Completion %, watched indicators | Done | "N of M episodes" when the episode list is known |
 | Remove from Continue Watching | Done | Poster long-press |
 | Mark season / series watched or unwatched | Done | Details → Watched…; unwatched is local only |
 | Upcoming episode calendar | Done (1.34.0) | Opt-in "Upcoming Episodes" row: next 14 days for series you watch, labelled Today/Tomorrow/Wed 3 Dec |
-| Discover genre, catalog, type, paging, remembered filters, focus | Done | Year/rating filters only exist if an addon offers them as extras — not added |
+| Discover genre, catalog, type, paging, remembered filters, focus | Done | M41 candidate adds remembered local year, IMDb and genre filters and addon-declared sort |
 
 ## 7 — Tracking and sync — Partial (1.21.0)
 

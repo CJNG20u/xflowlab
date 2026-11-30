@@ -5,11 +5,11 @@ import json
 
 from gi.repository import Gtk
 
-from .. import layout, parental
+from .. import parental
 from ..db import MediaCollection, ProfileData
-from ..views.common import PosterCard, ScrollBody, title
+from ..views.common import PosterCard, title
 from ..views.profiles import name_editor
-from ..views.tv import dialog_button, menu_list
+from ..views.tv import dialog_button, menu_list, scroll_menu
 
 
 class CollectionsController:
@@ -20,11 +20,7 @@ class CollectionsController:
                 self.open_section("Library")
 
     def collection_menu(self, anchor: Gtk.Button, buttons: list[Gtk.Button], heading: str) -> None:
-        scroll = ScrollBody(menu_list(buttons))
-        scroll.set_max_content_height(layout.current.px(500))
-        scroll.set_propagate_natural_height(True)
-        scroll.viewport.set_scroll_to_focus(True)
-        self.show_popover(anchor, scroll, buttons[0], title=heading)
+        self.show_popover(anchor, scroll_menu(buttons), buttons[0], title=heading)
 
     def choose_library_list(self, anchor: Gtk.Button) -> None:
         profile, library = self.active_profile, self.library

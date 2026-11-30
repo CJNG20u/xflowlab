@@ -210,6 +210,17 @@ def search_catalogs(manifest: Json, query: str) -> Iterator[Json]:
 
 
 @dataclass(frozen=True)
+class SearchSource:
+    position: tuple[int, int]
+    type: str
+    name: str
+    url: str
+    catalog_id: str
+    paged: bool = False
+    skip: int = 0
+
+
+@dataclass(frozen=True)
 class AddonResult:
     # Deliver completions immediately. Use position to place each group in addon order.
     position: int
@@ -391,16 +402,38 @@ class AddonClient:
     def search(self, addons: Iterable[Addon], query: str,
                cancelled: Event, *, refresh: bool = False
                ) -> Iterator[tuple[tuple[int, int], str, str, list[Json] | AddonError]]:
-        """Discover catalogs and yield each response as soon as it arrives."""
+        """Compatibility iterator for consumers that only need the first page."""
+        for source, result in self.search_pages(addons, query, cancelled, refresh=refresh):
+            yield source.position, source.type, source.name, result
+
+    def search_pages(self, addons: Iterable[Addon], query: str, cancelled: Event, *,
+                     sources: Iterable[SearchSource] | None = None,
+                     type_: str = "", refresh: bool = False
+                     ) -> Iterator[tuple[SearchSource, list[Json] | AddonError]]:
+        """Yield search pages as providers finish, with independent catalog cursors."""
         def manifest(addon: Addon) -> Json:
             return stored_manifest(addon) or self.fetch_manifest(addon.url)
 
         manifests = {}
         catalogs = {}
+
+        def request(source: SearchSource) -> None:
+            extras: dict[str, str | int] = {"search": query}
+            if source.skip:
+                extras["skip"] = source.skip
+            job = self._pool.submit(self.catalog, source.url, source.type, source.catalog_id,
+                                    extras, refresh=refresh)
+            catalogs[job] = source
+
         try:
-            for index, addon in enumerate(addons):
-                if addon.enabled and not cancelled.is_set():
-                    manifests[self._pool.submit(manifest, addon)] = index, addon
+            if sources is not None:
+                for source in sources:
+                    if not cancelled.is_set():
+                        request(source)
+            else:
+                for index, addon in enumerate(addons):
+                    if addon.enabled and not cancelled.is_set():
+                        manifests[self._pool.submit(manifest, addon)] = index, addon
             while (manifests or catalogs) and not cancelled.is_set():
                 ready, _ = wait([*manifests, *catalogs], timeout=0.1, return_when=FIRST_COMPLETED)
                 for future in ready:
@@ -411,20 +444,22 @@ class AddonClient:
                         try:
                             data = future.result()
                         except AddonError as error:
-                            yield (index, -1), "", addon.url, error
+                            yield SearchSource((index, -1), "", addon.url, addon.url, ""), error
                             continue
                         for offset, catalog in enumerate(search_catalogs(data, query)):
-                            type_ = catalog["type"]
-                            job = self._pool.submit(self.catalog, addon.url, type_, catalog["id"],
-                                                    {"search": query}, refresh=refresh)
-                            catalogs[job] = (index, offset), type_, data["name"]
+                            if type_ and catalog["type"] != type_:
+                                continue
+                            paged = _supports(data, "catalog", catalog["type"], catalog["id"],
+                                              {"search": query, "skip": 1})
+                            request(SearchSource((index, offset), catalog["type"], data["name"],
+                                                 addon.url, catalog["id"], paged))
                     else:
-                        position, type_, name = catalogs.pop(future)
+                        source = catalogs.pop(future)
                         try:
                             result = future.result()
                         except AddonError as error:
                             result = error
-                        yield position, type_, name, result
+                        yield source, result
         finally:
             for future in [*manifests, *catalogs]:
                 future.cancel()

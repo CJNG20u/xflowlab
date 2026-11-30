@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from gi.repository import Gdk, Gtk, Pango
 
 from .. import layout
+from .common import ScrollBody
 
 
 class TVDialog(Gtk.Popover):
@@ -78,6 +79,14 @@ def menu_list(buttons: Sequence[Gtk.Widget]) -> Gtk.Box:
     for button in buttons:
         box.append(button)
     return box
+
+
+def scroll_menu(buttons: Sequence[Gtk.Button]) -> ScrollBody:
+    scroll = ScrollBody(menu_list(buttons))
+    scroll.set_max_content_height(layout.current.px(500))
+    scroll.set_propagate_natural_height(True)
+    scroll.viewport.set_scroll_to_focus(True)
+    return scroll
 
 
 def qr_png(text: str) -> bytes | None:
