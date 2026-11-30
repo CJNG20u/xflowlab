@@ -80,3 +80,19 @@ def test_parse_form_validation():
         with pytest.raises(ValueError):
             parse_form(bad)
     assert Changes().empty
+
+
+def test_parse_form_media_folders_and_jellyfin():
+    body = urlencode({"csrf": "a", "folders": "/home/uli/Videos\n\n~/Movies",
+                      "jf_server": "192.168.1.10:8096", "jf_user": "uli",
+                      "jf_password": "secret"})
+    _, changes = parse_form(body)
+    assert changes.folders == ("/home/uli/Videos", "~/Movies")
+    assert changes.jellyfin_server == "http://192.168.1.10:8096"
+    assert not changes.empty
+    summary = " ".join(changes.summary())
+    assert "secret" not in summary and "uli" in summary
+    for bad in ({"csrf": "a", "folders": "Videos"}, {"csrf": "a", "jf_server": "x.test"},
+                {"csrf": "a", "jf_server": "ftp://x.test", "jf_user": "u"}):
+        with pytest.raises(ValueError):
+            parse_form(urlencode(bad))

@@ -69,6 +69,7 @@ src/
   parental.py           Profile PIN (scrypt), age limits, unrated policy; `parental.visible`
   phone_setup.py        Temporary LAN setup page (one-time token, CSRF, rate limit)
   metadata.py           Optional TMDB enrichment (key per profile, masked, 7-day cache)
+  local_source.py       Local folders + Jellyfin as a built-in addon on 127.0.0.1 (secret link)
   addons.py             Stremio addon client
   trakt.py              Trakt device auth, sync, scrobble
   images.py             Async poster/backdrop loader + disk cache
@@ -163,6 +164,10 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
 - With a TMDB key (`metadata` setting; shown only as "•••• last4"), Details is enriched after
   the addon meta loads (`window.enrich_details`): TMDB fills empty fields, adds TMDB rating,
   certification, directors, studios, collection; artwork priority per profile.
+- Local media and Jellyfin (`local_media` setting: folders + Jellyfin token, never a password)
+  are served by `local_source.LocalSource` as an ordinary addon; `window.sync_local_addon`
+  installs it in the profile and refreshes its link/manifest. Don't special-case local items
+  elsewhere — ids are `xcllocal:` / `xcljf:` and go through the addon protocol.
 - Details opens with a full-width backdrop banner (gradient, logo or title, year · runtime ·
   certification · genres · rating), then synopsis, cast, actions (Play/Resume, Library,
   Mark watched for movies) and the season/episode list with air dates and progress bars.

@@ -300,6 +300,14 @@ the checks above.
 - [ ] Scanning the QR a second time, or after 10 minutes, or after closing the dialog: "expired or already used". A phone on mobile data (not your network) can't open it.
 - [ ] With the PC unplugged from the network: a message says a phone can't reach it.
 
+### 1.26.0 — Local media and Jellyfin (Milestone 12)
+
+- [ ] Settings → Content & Discovery → Media folders → Add ~/Videos (or type a mounted share path). Home gains "Local Movies"/"Local Series" rows.
+- [ ] A file named `Show.S01E02.mkv` appears as an episode of "Show"; a same-name `.srt` is offered in Subtitles; seeking works.
+- [ ] Jellyfin → enter server, user, password (or send them from Set up from phone). Jellyfin rows appear; a movie plays direct; the row shows "user on host".
+- [ ] Wrong password: "Jellyfin didn't accept that username or password." The password never shows in the log.
+- [ ] Sign out removes the Jellyfin rows. Restart: the local rows come back (the addon link is refreshed even if the port changed).
+
 ### 1.25.0 — TMDB metadata (Milestone 5, part 1)
 
 - [ ] Without a key nothing changes (Cinemeta only).

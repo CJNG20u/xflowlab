@@ -10,6 +10,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import TypeVar
 
 import gi
@@ -67,6 +68,7 @@ from .ambient_prefs import (  # noqa: E402
 from .views.ambient import AmbientScreen  # noqa: E402
 from . import parental  # noqa: E402
 from .phone_setup import Changes, PhoneSetup  # noqa: E402
+from . import local_source  # noqa: E402
 from .metadata import (  # noqa: E402
     ARTWORK, SETTING as METADATA_SETTING, MetadataError, MetadataPrefs, TmdbClient, merge,
     valid_key,
@@ -133,6 +135,15 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.skip_provider = SkipProvider(self.images.directory.parent)
         self.subtitle_cache = SubtitleCache(self.images.directory.parent / "subtitles")
         self.tmdb = TmdbClient(self.images.directory.parent / "tmdb")
+        # Local files and Jellyfin are served as a built-in addon on 127.0.0.1.
+        self.local_config = local_source.Config()
+        self.local: local_source.LocalSource | None = None
+        try:
+            secret, device = local_source.identity(self.database.path.with_name("local-addon.json"))
+            self.local = local_source.LocalSource(lambda: self.local_config, secret, VERSION,
+                                                  device)
+        except OSError:
+            log.warning("Local media addon unavailable", exc_info=True)
         self.addon_client.disk_dir = self.images.directory.parent / "meta"
         self.addon_health: dict[int, str] = {}
         self.browse_worker = ThreadPoolExecutor(max_workers=6, thread_name_prefix="browse")
@@ -439,6 +450,10 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.show_popover(anchor, body, focus, title=heading)
 
     def activate_profile(self, profile: Profile, lock: parental.Lock | None = None) -> None:
+        data = self.database.for_profile(profile.id)
+        self.local_config = local_source.Config.load(data.get_setting(local_source.SETTING))
+        if self.local_config.active:
+            self.worker.submit(self.sync_local_addon, data)
         self.profile_lock = lock or parental.Lock()
         parental.set_current(self.profile_lock)
         self.settings_unlocked = False
@@ -1678,6 +1693,7 @@ class CinemaWindow(Adw.ApplicationWindow):
         }
         panes["Appearance"].append(self.ambient_group(values))
         panes["Content & Discovery"].insert(2, self.metadata_group(values))
+        panes["Content & Discovery"].insert(3, self.local_group(values))
         panes["Playback"].insert(1, self.player_behaviour_group(values))
         panes["Playback"].insert(2, self.skipping_group(values))
         panes["Playback"].extend(self.smart_playback_groups(values))
@@ -2147,6 +2163,162 @@ class CinemaWindow(Adw.ApplicationWindow):
             ]
         return SettingGroup("Metadata", rows)
 
+    def sync_local_addon(self, profile: ProfileData) -> None:
+        """Keep the built-in addon installed with the current link and catalogs (worker)."""
+        if self.local is None:
+            return
+        info = local_source.manifest(self.local_config)
+        url = self.local.url
+        installed = next((addon for addon in profile.list_addons()
+                          if (stored_manifest(addon) or {}).get("id") == info["id"]), None)
+        if installed is None:
+            if self.local_config.active:
+                profile.install_addon(url, json.dumps(info))
+        elif installed.url != url:
+            profile.replace_addon(installed.url, url, json.dumps(info))
+        else:
+            profile.update_addon_manifest(installed, json.dumps(info))
+        GLib.idle_add(self.local_changed)
+
+    def local_changed(self) -> bool:
+        self.home_dirty = True
+        if self.discover is not None:
+            self.discover.loaded = False
+        return GLib.SOURCE_REMOVE
+
+    def save_local(self, config: local_source.Config, note: str = "") -> None:
+        profile = self.active_profile
+        if profile is None:
+            return
+
+        def job() -> None:
+            profile.set_setting(local_source.SETTING, config.dump())
+            self.local_config = config
+            self.sync_local_addon(profile)
+
+        def done(_: None) -> None:
+            if note:
+                self.notify(note)
+            self.load_settings_values()
+
+        self.run_db(job, done)
+
+    def local_group(self, values: dict[str, object]) -> SettingGroup:
+        config = self.local_config
+        if self.local is None:
+            return SettingGroup("Local media and Jellyfin", [])
+        jellyfin = config.jellyfin
+        rows = [
+            SettingRow("Media folders", "Your own video files, including mounted SMB/NFS shares",
+                       f"{len(config.folders)} folder{'s' if len(config.folders) != 1 else ''}"
+                       if config.folders else "None", icon="folder-videos-symbolic",
+                       action=self.edit_folders, chevron=True),
+            SettingRow("Jellyfin", "Browse and play your Jellyfin libraries",
+                       f"{jellyfin.get('user', 'Signed in')} on {urlsplit(jellyfin['server']).hostname}"
+                       if jellyfin else "Not connected", icon="network-server-symbolic",
+                       action=self.edit_jellyfin, chevron=True),
+        ]
+        return SettingGroup("Local media and Jellyfin", rows)
+
+    def edit_folders(self, anchor: Gtk.Widget) -> None:
+        config = self.local_config
+        items: list[Gtk.Button] = []
+        for folder in config.folders:
+            items.append(dialog_button(f"Remove {folder}", lambda folder=folder: (
+                self.close_popover(), self.save_local(local_source.Config(
+                    [item for item in config.folders if item != folder], config.jellyfin),
+                    "Folder removed."))[-1], menu=True))
+        home = Path.home()
+        for folder in (home / "Videos", Path("/media"), Path("/mnt")):
+            if folder.is_dir() and str(folder) not in config.folders:
+                items.append(dialog_button(f"Add {folder}", lambda folder=folder: (
+                    self.close_popover(), self.save_local(local_source.Config(
+                        [*config.folders, str(folder)], config.jellyfin),
+                        "Folder added."))[-1], menu=True))
+
+        def typed(text: str) -> None:
+            path = os.path.expanduser(text.strip())
+            if not os.path.isdir(path):
+                self.notify("That folder doesn't exist.")
+                return
+            self.close_popover()
+            self.save_local(local_source.Config([*config.folders, path], config.jellyfin),
+                            "Folder added.")
+
+        def other() -> None:
+            body, focus = name_editor("", typed, placeholder="/path/to/folder", symbols="/-._~",
+                                      max_length=300)
+            self.show_popover(anchor, body, focus, title="Add a folder")
+
+        items.append(dialog_button("Type a folder…", other, menu=True))
+        self.show_popover(anchor, menu_list(items), items[0], title="Media folders",
+                          message="Files named like Show.S01E02 become series; others "
+                                  "movies. Subtitles next to a file are found too.")
+
+    def edit_jellyfin(self, anchor: Gtk.Widget) -> None:
+        config = self.local_config
+        if config.jellyfin:
+            cancel = dialog_button("Cancel", self.close_popover)
+            self.show_popover(anchor, action_row([cancel, dialog_button(
+                "Sign out", lambda: (self.close_popover(), self.save_local(local_source.Config(
+                    config.folders, {}), "Signed out of Jellyfin."))[-1], destructive=True)]),
+                cancel, title="Jellyfin", message=f"Signed in as {config.jellyfin.get('user', 'your user')}.")
+            return
+        answers: dict[str, str] = {}
+
+        def ask(field: str, title: str, placeholder: str, symbols: str) -> None:
+            def save(text: str) -> None:
+                answers[field] = text.strip()
+                self.close_popover()
+                step()
+
+            body, focus = name_editor("", save, placeholder=placeholder, symbols=symbols,
+                                      max_length=200)
+            self.show_popover(anchor, body, focus, title=title,
+                              message="Easier from your phone: Set up from phone.")
+
+        def step() -> None:
+            if "server" not in answers:
+                ask("server", "Jellyfin server", "http://192.168.1.10:8096", ":/.-_")
+            elif "user" not in answers:
+                ask("user", "Jellyfin user name", "User", ".-_@")
+            elif "password" not in answers:
+                ask("password", "Jellyfin password", "Password", ".-_@!#$%&*+=?")
+            else:
+                self.jellyfin_sign_in(answers["server"], answers["user"], answers["password"])
+
+        step()
+
+    def jellyfin_sign_in(self, server: str, user: str, password: str) -> None:
+        if self.local is None:
+            return
+        local = self.local
+        server = server if "://" in server else "http://" + server
+
+        def job() -> None:
+            account = local_source.jellyfin_sign_in(local.session, server, user, password,
+                                                    local.device_id, VERSION)
+            config = local_source.Config(self.local_config.folders, account)
+            profile = self.active_profile
+            if profile is not None:
+                profile.set_setting(local_source.SETTING, config.dump())
+                self.local_config = config
+                self.sync_local_addon(profile)
+
+        def finished(future: Future) -> bool:
+            error = future.exception()
+            if isinstance(error, local_source.JellyfinError):
+                self.notify(str(error))
+            elif error is not None:
+                self.notify("Couldn't sign in to Jellyfin.")
+            else:
+                self.notify("Connected to Jellyfin. Its rows appear on Home.")
+                self.load_settings_values()
+            return GLib.SOURCE_REMOVE
+
+        self.browse_worker.submit(job).add_done_callback(
+            lambda future: GLib.idle_add(finished, future))
+
     def start_phone_setup(self, anchor: Gtk.Widget) -> None:
         self.stop_phone_setup()
         installed = [str(name) for _, name, _, _ in self.settings_values.get("addon_list") or []]
@@ -2224,6 +2396,25 @@ class CinemaWindow(Adw.ApplicationWindow):
                     profile.set_setting("alang", changes.audio_languages)
                 if changes.subtitle_languages:
                     profile.set_setting("slang", changes.subtitle_languages)
+                for folder in changes.folders:
+                    path = os.path.expanduser(folder)
+                    if not os.path.isdir(path):
+                        problems.append(f"{folder} isn't a folder on this PC")
+                    elif path not in self.local_config.folders:
+                        self.local_config = local_source.Config(
+                            [*self.local_config.folders, path], self.local_config.jellyfin)
+                if changes.jellyfin_server and self.local is not None:
+                    try:
+                        account = local_source.jellyfin_sign_in(
+                            self.local.session, changes.jellyfin_server, changes.jellyfin_user,
+                            changes.jellyfin_password, self.local.device_id, VERSION)
+                        self.local_config = local_source.Config(self.local_config.folders,
+                                                                account)
+                    except local_source.JellyfinError as error:
+                        problems.append(str(error))
+                if changes.folders or changes.jellyfin_server:
+                    profile.set_setting(local_source.SETTING, self.local_config.dump())
+                    self.sync_local_addon(profile)
                 if changes.tmdb_key:
                     current = MetadataPrefs.load(profile.get_setting(METADATA_SETTING))
                     updated = replace(current, tmdb_key=changes.tmdb_key)
@@ -3254,6 +3445,8 @@ class CinemaWindow(Adw.ApplicationWindow):
         self.tmdb.close()
         if self.phone is not None:
             self.phone.stop()
+        if self.local is not None:
+            self.local.close()
         self.subtitle_cache.close()
         self.browse_worker.shutdown(wait=False, cancel_futures=True)
 

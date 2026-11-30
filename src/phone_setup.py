@@ -48,11 +48,16 @@ class Changes:
     subtitle_languages: str = ""
     resolution: str = ""
     tmdb_key: str = ""
+    folders: tuple[str, ...] = ()
+    jellyfin_server: str = ""
+    jellyfin_user: str = ""
+    jellyfin_password: str = ""
 
     @property
     def empty(self) -> bool:
         return not (self.addons or self.audio_languages or self.subtitle_languages
-                    or self.resolution or self.tmdb_key)
+                    or self.resolution or self.tmdb_key or self.folders
+                    or self.jellyfin_server)
 
     def summary(self) -> list[str]:
         lines = [f"Install addon: {display}" for display in self.addon_hosts()]
@@ -64,6 +69,10 @@ class Changes:
             lines.append(f"Preferred resolution: {self.resolution}")
         if self.tmdb_key:
             lines.append(f"TMDB key ending in {self.tmdb_key[-4:]}")
+        lines += [f"Add media folder: {folder}" for folder in self.folders]
+        if self.jellyfin_server:
+            lines.append(f"Sign in to Jellyfin at {self.jellyfin_server} as "
+                         f"{self.jellyfin_user}")
         return lines
 
     def addon_hosts(self) -> list[str]:
@@ -103,8 +112,21 @@ def parse_form(body: str) -> tuple[str, Changes]:
     tmdb = one("tmdb", 600) if "tmdb" in form else ""
     if tmdb and not re.fullmatch(r"[\w.\-]{16,512}", tmdb):
         raise ValueError("That doesn't look like a TMDB key or read access token.")
+    folders = tuple(line.strip() for line in one("folders", 4000).splitlines()
+                    if line.strip())[:20] if "folders" in form else ()
+    if any(not folder.startswith(("/", "~")) for folder in folders):
+        raise ValueError("Folders are full paths like /home/you/Videos.")
+    server = one("jf_server", 300) if "jf_server" in form else ""
+    user = one("jf_user", 200) if "jf_user" in form else ""
+    password = one("jf_password", 500) if "jf_password" in form else ""
+    if server:
+        parts = urlsplit(server if "://" in server else "http://" + server)
+        if parts.scheme not in ("http", "https") or not parts.hostname or not user:
+            raise ValueError("Jellyfin needs a server address like http://192.168.1.10:8096 "
+                             "and a user name.")
+        server = parts.geturl()
     return one("csrf", 100), Changes(tuple(addons[:20]), languages[0], languages[1], resolution,
-                                     tmdb)
+                                     tmdb, folders, server, user, password)
 
 
 def lan_address() -> str:
@@ -144,6 +166,14 @@ name="resolution">{resolutions}</select></section>
 <section><label for="tmdb">TMDB API key or read access token (optional)</label>
 <input id="tmdb" name="tmdb" type="password" autocomplete="off">
 <p>Never shown again after sending.</p></section>
+<section><label for="folders">Media folders on the PC — one path per line</label>
+<textarea id="folders" name="folders" rows="2" placeholder="/home/you/Videos"></textarea>
+<label for="jf_server">Jellyfin server (optional)</label>
+<input id="jf_server" name="jf_server" placeholder="http://192.168.1.10:8096" autocomplete="off">
+<label for="jf_user">Jellyfin user</label><input id="jf_user" name="jf_user" autocomplete="off">
+<label for="jf_password">Jellyfin password</label>
+<input id="jf_password" name="jf_password" type="password" autocomplete="off">
+<p>The password is used once to sign in and never stored.</p></section>
 <button type="submit">Send to the TV</button></form></main></body></html>"""
 
 

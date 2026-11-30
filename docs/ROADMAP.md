@@ -27,7 +27,7 @@ Release tags are created by the owner only.
 | 9 | Profiles and parental controls | Partial (1.23.0) | 5 (more ratings) |
 | 10 | Linux home-theater features | **Done (1.18.0)** — HW verification required | 2 |
 | 11 | Playback diagnostics | **Done (1.17.0)** — HW check pending | 2 |
-| 12 | Jellyfin and local media | Missing | 17 (sources abstraction) |
+| 12 | Jellyfin and local media | **Done (1.26.0)** — HW check pending; progress sync to Jellyfin not yet | — |
 | 13 | Advanced addon management | **Done (1.16.0)** — HW check pending | — |
 | 14 | Settings organization | Partial (grows with each milestone) | all |
 | 15 | Ambient mode / OLED protection | **Done (1.22.0)** — HW check pending | — |
@@ -243,9 +243,19 @@ Diagnostics + Export. Tests: `tests/test_diagnostics.py`.
 | Settings: OS, app, GTK, libmpv, renderer, display server, HW accel, DB and cache sizes, addon count | Done | VA-API via `vainfo` when installed |
 | Sanitized export | Done | URLs → host, secrets and long tokens masked |
 
-## 12 — Jellyfin and local media — Missing
+## 12 — Jellyfin and local media — Done (1.26.0)
 
-Needs a "source" abstraction beside addons first (Milestone 17).
+Implemented as a built-in Stremio addon served on 127.0.0.1 (`src/local_source.py`) so every
+existing screen works unchanged: Home rows, Discover, Details, the stream picker, Smart Playback,
+subtitles and local progress.
+- Local folders (also mounted SMB/NFS shares): `Show.S01E02` names become episodes, other files
+  movies; files served with HTTP Range; same-name `.srt/.ass/.vtt` offered as subtitles.
+- Jellyfin: sign in once (TV keyboard or phone page), only the access token is stored; direct
+  play with the token in a request header, never in a URL.
+- The link carries a random per-install secret (0600, `local-addon.json`); the addon is
+  installed/updated per profile automatically when configured, link refreshed if the port moves.
+- Not yet: reporting played progress back to Jellyfin, Jellyfin transcoding, artwork for local
+  files (no scraping; TMDB enrichment can add it later).
 
 ## 13 — Advanced addon management — Done (1.16.0)
 
