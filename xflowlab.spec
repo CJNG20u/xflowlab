@@ -77,6 +77,8 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 
 %changelog
 * Mon Nov 30 2026 xlab <packager@xlabserver.com> - 1.64.0-1
+- Keep repeated Fedora TV title opens responsive and verify gio open in the RPM smoke test.
+- Dismiss the shared on-demand Search keyboard on submission.
 - Center text dialogs and support Plasma Wayland and fallback QWERTY keyboards.
 
 * Mon Nov 30 2026 xlab <packager@xlabserver.com> - 1.63.0-1

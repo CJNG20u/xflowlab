@@ -14,9 +14,11 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
-- M66 (1.64.0) centers text dialogs with fixed footer actions. Shared GTK entries request the
-  system keyboard on Plasma Wayland and open a QWERTY fallback when it is unavailable. The Fedora
-  Bigscreen remote, scaling and native text commit checks are in the physical checklist.
+- M66–M67 (1.64.0) share on-demand text input between Search and dialogs, with
+  fixed dialog actions and a QWERTY fallback for sessions where the system keyboard is
+  unavailable. Repeated Fedora TV links go to the existing window through Gio Open.
+  The newest pending title wins and failed metadata lookups can be retried.
+  See the physical checklist for Bigscreen activation, text commit and remote checks.
 
 - M65 (1.63.0) registers `xflowlab://` for Fedora TV. IMDb and TMDB title links open Details
   under the active profile. Verify desktop dispatch and remote Back on the installed HTPC.

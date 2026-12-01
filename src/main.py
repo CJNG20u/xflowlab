@@ -45,9 +45,11 @@ class CinemaApplication(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
 
     def present_window(self) -> CinemaWindow:
-        window = self.get_active_window()
+        window = next((w for w in self.get_windows() if isinstance(w, CinemaWindow)), None)
         if window is None:
             window = CinemaWindow(self)
+        # Present inside Gio's activation/open emission so GDK can use the
+        # launcher's startup notification / Wayland activation token.
         window.present()
         return window
 

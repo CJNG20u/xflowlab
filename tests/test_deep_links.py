@@ -79,3 +79,30 @@ def test_missing_metadata(tmp_path) -> None:
     finally:
         client.close()
         tmdb.close()
+
+
+def test_tmdb_external_ids_cache_and_rate_limit(tmp_path) -> None:
+    from unittest.mock import Mock
+
+    import requests
+
+    session = Mock()
+    response = Mock(status_code=200, ok=True)
+    response.json.return_value = {"imdb_id": "tt0133093"}
+    limited = Mock(status_code=429, headers={"Retry-After": "2"})
+    session.get.side_effect = [response, limited, requests.Timeout(), response]
+    now = 100.0
+    client = TmdbClient(tmp_path, session=session, clock=lambda: now)
+    assert client.external_imdb_id("key", "movie", "603") == "tt0133093"
+    assert client.external_imdb_id("key", "movie", "603") == "tt0133093"
+    assert session.get.call_count == 1
+    with pytest.raises(MetadataError, match="rate limiting"):
+        client.external_imdb_id("key", "series", "603")
+    with pytest.raises(MetadataError, match="rate limiting"):
+        client.external_imdb_id("key", "series", "603")
+    assert session.get.call_count == 2
+    now += 2
+    with pytest.raises(MetadataError, match="timed out"):
+        client.external_imdb_id("key", "series", "603")
+    assert client.external_imdb_id("key", "series", "603") == "tt0133093"
+    assert session.get.call_count == 4

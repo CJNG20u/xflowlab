@@ -94,6 +94,7 @@ def test_text_dialog_fits_logical_display(gtk, width, height):
     ({"available": True, "mode": 0, "activeClientSupportsTextInput": True}, False),
     ({"available": True, "enabled": True, "activeClientSupportsTextInput": True}, True),
     ({"available": True, "mode": 2, "activeClientSupportsTextInput": True}, True),
+    ({"available": True, "mode": 1, "activeClientSupportsTextInput": False, "active": True}, True),
 ])
 def test_keyboard_selection_and_back(gtk, monkeypatch, properties, native):
     from src.views import text_input
@@ -119,6 +120,7 @@ def test_keyboard_selection_and_back(gtk, monkeypatch, properties, native):
 
         monkeypatch.setattr(text_input, "kwin_call", activate)
         entry.emit("activate")
+        wait_for(glib, lambda: entry.keys.get_visible() or bool(calls))
         assert calls == (["forceActivate"] if native else [])
         assert entry.keys.get_visible() is not native
         assert entry.native_panel is native

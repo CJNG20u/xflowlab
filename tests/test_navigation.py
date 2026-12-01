@@ -86,7 +86,7 @@ def test_window(tmp_path, monkeypatch):
 
     fetched_catalogs = []
 
-    def catalog(_client, _url, _type, catalog_id, *, refresh=False):
+    def catalog(_client, _url, _type, catalog_id, extras=None, *, refresh=False):
         fetched_catalogs.append(catalog_id)
         return [{"id": "tt01", "name": "Movie 1"}, {"id": "tt02", "name": "Movie 2"}]
 
@@ -135,6 +135,109 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: window.get_focus() == window.details.play_button)
     assert window.details.meta["id"] == "tt0133093"
     assert window.active_profile.profile_id == profile.profile_id
+    import subprocess
+    import sys
+    from threading import Barrier, Event
+
+    from src import deep_links
+    from src.metadata import MetadataError
+
+    baseline = deep_links.resolve
+    entered, release = Event(), Event()
+    calls = []
+
+    def resolve(link, *args, **kwargs):
+        calls.append(link.imdb)
+        if link.imdb == "tt0000001":
+            entered.set()
+            assert release.wait(5)
+        if link.imdb == "tt0000002" and not kwargs.get("refresh"):
+            raise MetadataError("Metadata timed out.")
+        return baseline(link, *args, **kwargs)
+
+    def open_uri(uri):
+        app.open([Gio.File.new_for_uri(uri)], "")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(deep_links, "resolve", resolve)
+        for index in range(52):
+            kind = "series" if index % 4 in (0, 1) else "movie"
+            item_id = "tt0944947" if kind == "series" else "tt0133093"
+            previous = window.details
+            if index % 10 == 0:
+                window.set_visible(False)
+            uri = f"xflowlab://{kind}/{item_id}"
+            # Exercise the primary instance's D-Bus Open handler from a second process.
+            with subprocess.Popen(
+                [sys.executable, "-c",
+                 "import sys; from gi.repository import Gio; "
+                 "app = Gio.Application(application_id=sys.argv[1], "
+                 "flags=Gio.ApplicationFlags.HANDLES_OPEN); "
+                 "raise SystemExit(app.run([sys.argv[0], sys.argv[2]]))",
+                 app.get_application_id(), uri],
+            ) as caller:
+                wait_for(lambda: caller.poll() is not None)
+                assert caller.returncode == 0
+            wait_for(lambda: window.details is not previous and window.details is not None)
+            assert app.get_windows() == [window] and window.get_mapped()
+            assert window.details.meta["id"] == item_id
+            assert window.details.meta["type"] == kind
+            assert window.nav.get_navigation_stack().get_n_items() == 2
+            assert previous.get_root() is None
+            assert window.popover is None and not window.busy
+            assert len(window.details_jobs) <= 5
+
+        browse_started, browse_release = Barrier(7), Event()
+
+        def slow_browse():
+            browse_started.wait(5)
+            browse_release.wait(10)
+
+        # The old path queued title lookups behind these six blocked browse jobs.
+        for _ in range(6):
+            window.browse_worker.submit(slow_browse)
+        try:
+            browse_started.wait(5)
+            previous = window.details
+            open_uri("xflowlab://movie/tt0133093")
+            wait_for(lambda: window.details is not previous)
+            assert window.details.meta["id"] == "tt0133093"
+        finally:
+            browse_release.set()
+
+        previous = window.details
+        open_uri("xflowlab://movie/tt0000001")
+        try:
+            wait_for(entered.is_set)
+            running = window.title_job
+            for index in range(50):
+                open_uri(f"xflowlab://movie/tt{index + 100:07}")
+            open_uri("xflowlab://series/tt0944947")
+            assert window.title_job is running and window.title_cancel.is_set()
+            assert window.pending_title_link.imdb == "tt0944947"
+        finally:
+            release.set()
+        wait_for(lambda: window.details is not previous)
+        assert window.details.meta["id"] == "tt0944947"
+        assert calls[-2:] == ["tt0000001", "tt0944947"]
+
+        open_uri("xflowlab://movie/tt0000002")
+        wait_for(lambda: window.title_job is None)
+        assert window.title_link_dialog is window.popover
+        assert window.get_focus().get_label() == "Retry"
+        window.handle_action(Action.BACK)
+        assert window.popover is None
+        open_uri("xflowlab://movie/tt0000002")
+        wait_for(lambda: window.title_job is None)
+        window.handle_action(Action.OK_SHORT)
+        wait_for(lambda: window.details.meta["id"] == "tt0000002")
+        assert window.popover is None
+        open_uri("xflowlab://movie/tt0000002")
+        wait_for(lambda: window.title_job is None)
+        open_uri("xflowlab://movie/tt0133093")
+        wait_for(lambda: window.details.meta["id"] == "tt0133093")
+        assert window.popover is None
+
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     wait_for_idle()
@@ -298,6 +401,22 @@ def test_window(tmp_path, monkeypatch):
     window.open_section("Search")
     assert window.section() == "Search"
     assert window.page_focus() is window.search.entry
+    search = window.search
+    assert not search.entry.keys.get_visible()
+    window.handle_action(Action.OK_SHORT)
+    assert search.entry.keys.get_visible()
+    window.handle_action(Action.BACK)
+    assert not search.entry.keys.get_visible()
+    assert window.page_focus() is search.entry and window.section() == "Search"
+    search.entry.emit("activate")
+    assert search.entry.keys.get_visible()
+    search.entry.set_text("Movie")
+    search.search_button.emit("clicked")
+    assert not search.entry.keys.get_visible()
+    assert window.get_focus() is search.search_button
+    wait_for(lambda: bool(search.results["movie"].buttons))
+    assert search.queries[0] == "Movie" and "search" in fetched_catalogs
+    search.entry.grab_focus()
     window.handle_action(Action.DPAD_DOWN)
     assert window.get_focus() is window.search.search_button
     window.handle_action(Action.DPAD_RIGHT)
@@ -319,7 +438,7 @@ def test_window(tmp_path, monkeypatch):
     assert scroll.get_value() == scroll.get_lower()
     window.handle_action(Action.BACK)
     assert window.exit_toast is not None
-    from threading import Event, get_ident
+    from threading import get_ident
     stopped_on = []
     stopped = Event()
 

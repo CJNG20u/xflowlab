@@ -20,8 +20,10 @@ import json
 import logging
 import re
 import time
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field as dataclass_field
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import requests
@@ -195,8 +197,14 @@ class TmdbClient:
         self.cache_dir = cache_dir
         self.session = session or ResourceSession()
         self.clock = clock
+        self._external_ids: OrderedDict[tuple[str, str, str], tuple[float, str]] = OrderedDict()
+        self._rate_limit_until = 0.0
+        self._lock = Lock()
 
     def _get(self, key: str, path: str, params: dict[str, str]) -> dict[str, Any]:
+        with self._lock:
+            if self.clock() < self._rate_limit_until:
+                raise MetadataError("TMDB is rate limiting requests. Try again shortly.")
         headers = {"Accept": "application/json"}
         params = dict(params)
         if len(key) > 40:  # API Read Access Token
@@ -205,8 +213,16 @@ class TmdbClient:
             params["api_key"] = key
         try:
             response = self.session.get(API + path, params=params, headers=headers, timeout=10)
+        except requests.Timeout:
+            raise MetadataError("TMDB timed out.") from None
         except requests.RequestException:
             raise MetadataError("Couldn't reach TMDB.") from None
+        if response.status_code == 429:
+            retry_after = response.headers.get("Retry-After", "")
+            delay = max(1, min(300, int(retry_after))) if re.fullmatch(r"[0-9]{1,9}", retry_after) else 10
+            with self._lock:
+                self._rate_limit_until = max(self._rate_limit_until, self.clock() + delay)
+            raise MetadataError("TMDB is rate limiting requests. Try again shortly.")
         if response.status_code == 401:
             raise MetadataError("TMDB rejected the key. Check it in Settings.")
         if not response.ok:
@@ -224,9 +240,22 @@ class TmdbClient:
 
     def external_imdb_id(self, key: str, type_: str, tmdb_id: str) -> str:
         kind = "movie" if type_ == "movie" else "tv"
+        cache_key = (hashlib.sha256(key.encode()).hexdigest(), kind, tmdb_id)
+        with self._lock:
+            cached = self._external_ids.get(cache_key)
+            if cached is not None and cached[0] > self.clock():
+                self._external_ids.move_to_end(cache_key)
+                return cached[1]
         answer = self._get(key, f"/{kind}/{tmdb_id}/external_ids", {})
         imdb = answer.get("imdb_id")
-        return imdb if isinstance(imdb, str) else ""
+        if not isinstance(imdb, str) or not re.fullmatch(r"tt[0-9]{7,12}", imdb):
+            return ""
+        with self._lock:
+            self._external_ids[cache_key] = (self.clock() + CACHE_TTL, imdb)
+            self._external_ids.move_to_end(cache_key)
+            if len(self._external_ids) > 256:
+                self._external_ids.popitem(last=False)
+        return imdb
 
     def _cache(self, imdb: str) -> Path:
         return self.cache_dir / (hashlib.sha256(imdb.encode()).hexdigest()[:32] + ".json")

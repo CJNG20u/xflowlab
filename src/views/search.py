@@ -1,4 +1,4 @@
-"""Remote keyboard and incremental catalog results."""
+"""Shared text input and incremental catalog results."""
 from __future__ import annotations
 
 from collections import deque
@@ -24,14 +24,15 @@ class SearchView(Gtk.Box):
                  edit_filters: Callable[[Gtk.Button, SearchView], None],
                  confirm_clear_history: Callable[[Gtk.Button, Callable[[], None]], None], *,
                  save: Job | None = None) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        size = layout.current
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(12))
         self.append(label("Search", "section-title"))
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(12))
         self.append(ScrollBody(body))
         self.entry = TextEntry(placeholder="Search movies and series", max_length=120)
         body.append(self.entry)
         body.append(self.entry.keys)
-        actions = Gtk.Box(spacing=layout.current.px(8))
+        actions = Gtk.Box(spacing=size.px(8))
         body.append(actions)
         search = Gtk.Button(label="Search", css_classes=["pill"])
         search.connect("clicked", lambda _: self.submit_query())
@@ -41,13 +42,13 @@ class SearchView(Gtk.Box):
         actions.append(filter_button)
         self.search_actions = [search, filter_button]
         self.search_button = search
-        self.history_box = Gtk.Box(spacing=8)
+        self.history_box = Gtk.Box(spacing=size.px(8))
         body.append(ScrollBody(self.history_box, horizontal=True))
         self.history_buttons: list[Gtk.Button] = []
         self.clear_history_button = Gtk.Button(label="Clear history", css_classes=["pill"])
         self.clear_history_button.connect("clicked", lambda button: confirm_clear_history(
             button, self.clear_history))
-        status = Gtk.Box(spacing=12)
+        status = Gtk.Box(spacing=size.px(12))
         body.append(status)
         self.status = label("Enter a title to search.")
         status.append(self.status)
@@ -121,6 +122,7 @@ class SearchView(Gtk.Box):
         self.set_filters(BrowseFilters())
 
     def submit_query(self) -> None:
+        self.entry.dismiss_keyboard(self.search_button)
         if not self.query:
             return
         self.remember()

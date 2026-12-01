@@ -11,6 +11,16 @@ after installing the candidate RPM published by the owner.
 
 ### Install, startup and navigation
 
+- [ ] From Fedora TV Top Picks, open at least 50 titles in one xFlowLab session. Alternate
+  movies and series, repeat the same selection, and rapidly switch while metadata is loading.
+  Confirm the final selection wins and Back returns to the original browsing page. Repeat
+  with xFlowLab in the background. Check that KDE brings it forward from a real Top Picks click.
+- [ ] Interrupt an addon lookup, then open a different title. Confirm the new selection opens
+  after the in-flight request exits. Restore connectivity and verify Retry works in the same
+  session. Check the Trakt, addon and profile settings after upgrading the RPM.
+- [ ] On Search, check that the keyboard is hidden on entry, OK opens the configured Plasma
+  Keyboard or the QWERTY fallback, and Search closes the keyboard and leaves focus on the
+  Search button. Test typing, paste, filters, result rows and the two-stage Back sequence.
 - [ ] From Fedora TV or Plasma, open an IMDb movie link with xFlowLab closed. With the
   app still open from Search or Library, open a TMDB series link and use Back to restore the
   prior page and remote focus. Confirm the usual PIN prompt on cold launch, restricted-title

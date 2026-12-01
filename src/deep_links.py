@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from threading import Event
 
 from .addons import AddonClient, AddonError, Json, find_meta
 from .db import Addon
@@ -28,7 +29,10 @@ def parse(uri: str) -> TitleLink | None:
 
 
 def resolve(link: TitleLink, addons: list[Addon], client: AddonClient,
-            tmdb: TmdbClient, prefs: MetadataPrefs, *, refresh: bool = False) -> Json:
+            tmdb: TmdbClient, prefs: MetadataPrefs, *, refresh: bool = False,
+            cancelled: Event | None = None) -> Json:
+    if cancelled is not None and cancelled.is_set():
+        return {}
     if link.imdb:
         return find_meta(client, addons, link.type, link.imdb, refresh=refresh)
     assert link.tmdb is not None
@@ -36,12 +40,17 @@ def resolve(link: TitleLink, addons: list[Addon], client: AddonClient,
     if prefs.tmdb_key:
         try:
             imdb = tmdb.external_imdb_id(prefs.tmdb_key, link.type, link.tmdb)
+            if cancelled is not None and cancelled.is_set():
+                return {}
             if imdb and re.fullmatch(IMDB_ID, imdb):
                 meta = find_meta(client, addons, link.type, imdb, refresh=refresh)
                 if meta:
                     return meta
         except (AddonError, MetadataError) as failure:
             error = failure
+
+    if cancelled is not None and cancelled.is_set():
+        return {}
 
     # Some Stremio addons expose metadata and streams under their own TMDB namespace.
     meta = find_meta(client, addons, link.type, f"tmdb:{link.tmdb}", refresh=refresh)

@@ -12,7 +12,7 @@ from ..views.common import PosterCard, restart_animation, reveal_focus
 from ..views.profiles import grid_index
 from ..views.rail import DESTINATIONS
 from ..views.text_input import TextEntry
-from ..views.tv import TextDialog
+from ..views.tv import ModalPanel, TextDialog
 from ..views.music import MusicView
 
 PANEL_PAGES = ("Settings", "Addons", "Profiles", "Home rows", "Subtitles", "Trakt")
@@ -101,7 +101,7 @@ class NavigationController:
                     self.home.preview(focus.meta)
 
     def restore_focus(self) -> None:
-        if isinstance(self.popover, TextDialog):
+        if isinstance(self.popover, ModalPanel):
             return
         name = self.section()
         previous = self.last_focus.get(name)
@@ -154,6 +154,7 @@ class NavigationController:
             self.streams = None
             self.last_focus.pop("Streams", None)
         if section not in ("Details", "Streams", "Playback", "Person"):
+            self.clear_details_jobs()
             self.details = None
             self.last_focus.pop("Details", None)
         if section not in ("Person", "Details", "Streams", "Playback"):

@@ -45,7 +45,9 @@ xdg-open 'xflowlab://series/tmdb/1399'
 ```
 
 Links open Details in the running app or start it and follow your usual profile selection and
-PIN settings. Age restrictions still apply. IMDb links use enabled Stremio addons such as
+PIN settings. The newest title selection takes priority while metadata loads, and a failed
+lookup offers **Retry**. Age restrictions still apply. On Wayland, bringing the window to the
+foreground depends on the compositor accepting the launcher’s activation request. IMDb links use enabled Stremio addons such as
 Cinemeta. For TMDB links, xFlowLab can use your profile's TMDB key to look up the IMDb ID
 and fetch Details from an addon, or use an addon that serves the TMDB ID directly.
 
@@ -102,13 +104,16 @@ Check the TV and receiver during the [physical HTPC tests](docs/TESTING.md#physi
 
 Use a keyboard, USB/Bluetooth remote, or compatible HDMI-CEC hardware. On a keyboard, Enter maps to OK and Escape maps to Back. Backspace maps to Back outside text fields.
 
-Press **OK** on a text field to open the on-screen keyboard. In a Plasma Bigscreen Wayland
-session, xFlowLab uses the system keyboard when it is configured and available. Fedora packages
+Search opens with the text field, **Search** and **Filters** above the results. Press **OK**
+or **Enter** on the field to request the same keyboard used by the Addon dialog and other forms.
+On Plasma Wayland, xFlowLab requests the system keyboard if KWin reports that it is configured
+and the focused GTK field supports Wayland text input. Fedora packages
 it as [`plasma-keyboard`](https://packages.fedoraproject.org/pkgs/plasma-keyboard/plasma-keyboard/).
 Select Plasma Keyboard in KDE's Virtual Keyboard settings. xFlowLab opens its own QWERTY
 keyboard if the system keyboard is unavailable. Use **Shift** for uppercase, **Symbols** for
 punctuation, and **Done** or **Back** to leave the keyboard. Use **Paste** in a form or Ctrl+V
-in the focused field. Press **Back** again to close the form and return to the opening control.
+in the focused field. Selecting **Search** dismisses the keyboard and submits the query.
+**Back** dismisses the keyboard first. Press it again to leave the form or Search page.
 
 ## Uninstall and local files
 

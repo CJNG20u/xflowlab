@@ -103,7 +103,7 @@ src/
     details.py          Movie / series details, seasons, episodes
     streams.py          Split stream picker: info panel, addon chips, badge cards
     playback.py         Playback overlay, remote controls, and progress snapshots
-    search.py           On-screen keyboard + results
+    search.py           Shared on-demand text input and paged poster rows
     library.py          My Library grid
     settings.py         Addons, profiles, player, about
     trakt.py            Trakt Settings, device QR code and background sync
@@ -403,7 +403,11 @@ disconnection scoped to the initiating profile.
   per service and manual watched changes use the timestamped, bounded `sync_queue`.
   Sign-out clears account-scoped caches and pending sends. A pull never creates a history write.
 - Gio open requests queue until a profile is active and dialogs are closed. Resolve title
-  links on the browse worker, apply the active parental rules, then open the standard Details page.
+  links on the dedicated title worker with one active lookup and one latest pending link.
+  The window overlay owns loading, cancellation and Retry. Only results for the current
+  request and profile can open Details, after parental review. The desktop entry retains
+  startup notification. Gtk.Application presents the existing window during Gio Open so it
+  can use a Wayland activation token supplied by the launcher.
 - Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`. Cache the latest Trakt snapshot
   separately from local progress so sign-out can remove the synced data from the UI.
 

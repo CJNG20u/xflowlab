@@ -17,10 +17,17 @@ LETTERS = ("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
 SYMBOLS = ("1234567890", "!@#$%^&*()", "-_=+[]{}|", ":;'\"<>,.?/\\" + "`~")
 
 
-def native_available(properties: dict[str, bool | int]) -> bool:
+def native_configured(properties: dict[str, bool | int]) -> bool:
     # Plasma 6.7+ replaced the enabled flag with a visibility mode (0 = Never).
-    return bool(properties.get("available") and properties.get("activeClientSupportsTextInput")
+    return bool(properties.get("available")
                 and properties.get("mode", properties.get("enabled", False)))
+
+
+def native_available(properties: dict[str, bool | int]) -> bool:
+    # GTK can bind text-input-v3 on first entry focus, after KWin sampled client
+    # support on surface focus. KWin still activates the text input context.
+    return native_configured(properties) and bool(
+        properties.get("activeClientSupportsTextInput") or properties.get("active"))
 
 
 def kwin_call(interface: str, method: str, args: GLib.Variant | None,
@@ -102,7 +109,7 @@ class TextEntry(Gtk.Entry):
             return (request == self._request and not self._back_pending
                     and isinstance(root, Gtk.Window) and root.is_active() and self.focused())
 
-        def selected(properties: dict[str, bool | int]) -> None:
+        def selected(properties: dict[str, bool | int], *, settled: bool = False) -> None:
             if not current():
                 stop()
             elif properties.get("visible"):
@@ -112,6 +119,16 @@ class TextEntry(Gtk.Entry):
             elif native_available(properties):
                 self.native_panel = True
                 kwin_call(INTERFACE, "forceActivate", None, activated)
+            elif not settled and native_configured(properties):
+                # Give the compositor a turn to register the freshly focused entry.
+                def recheck() -> bool:
+                    if current():
+                        kwin_properties(lambda latest: selected(latest, settled=True))
+                    else:
+                        stop()
+                    return GLib.SOURCE_REMOVE
+
+                GLib.timeout_add(125, recheck)
             else:
                 fallback()
 
@@ -168,6 +185,11 @@ class TextEntry(Gtk.Entry):
         self._opening = self._back_pending = self.native_panel = False
         self.keys.set_visible(False)
 
+    def dismiss_keyboard(self, focus: Gtk.Widget) -> None:
+        # A non-entry focus disables the GTK Wayland text-input context.
+        focus.grab_focus()
+        self.cancel_keyboard()
+
     def back(self, after: Callable[[], None], dismiss_to: Gtk.Widget) -> None:
         if self.keys.get_visible():
             self.keys.close()
@@ -183,14 +205,12 @@ class TextEntry(Gtk.Entry):
         def checked(properties: dict[str, bool | int]) -> None:
             if request != self._request:
                 return
-            opening = self._opening
-            self.cancel_keyboard()
             if not self.get_mapped():
-                return
-            if opening or properties.get("visible"):
-                # Moving focus out of Gtk.Entry disables its Wayland text-input context.
-                dismiss_to.grab_focus()
+                self.cancel_keyboard()
+            elif self._opening or properties.get("visible") or (not properties and self.native_panel):
+                self.dismiss_keyboard(dismiss_to)
             else:
+                self.cancel_keyboard()
                 after()
 
         kwin_properties(checked)

@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 from typing import TypeVar
 
 import gi
@@ -52,7 +53,7 @@ from .views.playback import PlaybackView  # noqa: E402
 from .views.streams import StreamsView  # noqa: E402
 from .views.settings_hub import SettingsHub  # noqa: E402
 from .views.tv import (  # noqa: E402
-    TVDialog, TextDialog, action_row, dialog_button, menu_list,
+    ModalPanel, TVDialog, TextDialog, action_row, dialog_button, menu_list,
 )
 from .views.auto_pick import AutoPick  # noqa: E402
 from .library_logic import bulk_marks  # noqa: E402
@@ -152,11 +153,15 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.profiles: list[Profile] = []
         self.active_profile: ProfileData | None = None
         self.pending_title_link: deep_links.TitleLink | None = None
-        self.title_link_dialog: Gtk.Popover | None = None
+        self.title_link_dialog: ModalPanel | None = None
+        self.title_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="title-link")
+        self.title_job: Future[Json] | None = None
+        self.title_cancel: Event | None = None
+        self.details_jobs: list[Future] = []
         self.policy = BackPolicy()
         self.player_stop: Callable[[], None] | None = None
         self.dialog: Gtk.Window | None = None
-        self.popover: TVDialog | TextDialog | None = None
+        self.popover: TVDialog | ModalPanel | None = None
         self.exit_toast: Adw.Toast | None = None
         self.pages: dict[str, Adw.NavigationPage] = {}
         self.cards: dict[str, list[Gtk.Button]] = {}
@@ -727,9 +732,12 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.open_pending_title()
 
     def open_pending_title(self) -> None:
+        # Submit only when the previous lookup has drained. Incoming links overwrite
+        # the pending slot while a blocking provider request winds down.
         profile, link = self.active_profile, self.pending_title_link
         if (profile is None or link is None or self.closed or self.busy
-                or self.popover is not None or self.dialog is not None):
+                or self.popover is not None or self.dialog is not None
+                or self.title_job is not None):
             return
         self.pending_title_link = None
         self.ambient.stop()
@@ -739,17 +747,16 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         anchor = self.page_focus() or self.rail_button("Home")
         status = Gtk.Label(label="Loading title…", wrap=True)
         cancel = dialog_button("Cancel", self.close_popover)
-        retry = dialog_button("Retry", lambda: load(refresh=True))
-        retry.set_visible(False)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=layout.current.px(12))
-        body.append(status)
-        body.append(action_row([cancel, retry]))
-        self.show_popover(anchor, body, cancel, title="Open title")
-        popover = self.title_link_dialog = self.popover
+        retry = Gtk.Button(label="Retry", css_classes=["dialog-button"], visible=False)
+        retry_handler = retry.connect("clicked", lambda _: load(refresh=True))
+        panel = ModalPanel(status, action_row([cancel, retry]), title="Open title", message="")
+        panel.connect("closed", lambda _: retry.disconnect(retry_handler))
+        self.title_link_dialog = panel
+        self.show_popover(anchor, panel, cancel)
 
         def current() -> bool:
-            return (self.pending_title_link is None and self.popover is popover
-                    and self.nav.get_visible_page() is origin)
+            return (self.pending_title_link is None and self.popover is panel and not self.closed
+                    and self.active_profile is profile and self.nav.get_visible_page() is origin)
 
         def failed(message: str) -> None:
             status.set_label(message)
@@ -767,16 +774,48 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                 self.show_details(meta, resolved=meta)
 
         def load(*, refresh: bool = False) -> None:
+            if self.title_job is not None or not current():
+                return
             status.set_label("Loading title…")
             cancel.grab_focus()
             retry.set_visible(False)
-            self.submit_browse(profile, current,
-                               lambda: deep_links.resolve(link, profile.list_addons(),
-                                                          self.addon_client, self.tmdb, prefs,
-                                                          refresh=refresh),
-                               ready, failed)
+            cancelled = self.title_cancel = Event()
+            self.title_job = self.title_worker.submit(
+                lambda: deep_links.resolve(link, profile.list_addons(), self.addon_client,
+                                           self.tmdb, prefs, refresh=refresh, cancelled=cancelled))
+            self.title_job.add_done_callback(lambda future: GLib.idle_add(finished, future))
+
+        def finished(future: Future[Json]) -> bool:
+            self.title_job = None
+            self.title_cancel = None
+            try:
+                if current():
+                    try:
+                        meta = future.result()
+                    except (AddonError, MetadataError) as error:
+                        failed(str(error))
+                    except Exception:
+                        log.exception("Title link lookup failed")
+                        failed("Could not load this title.")
+                    else:
+                        ready(meta)
+                elif self.title_link_dialog is panel:
+                    self.close_popover()
+            finally:
+                self.open_pending_title()
+            return GLib.SOURCE_REMOVE
 
         load()
+
+    def clear_details_jobs(self) -> None:
+        for future in self.details_jobs:
+            future.cancel()
+        self.details_jobs.clear()
+
+    def track_details_job(self, future: Future | None) -> None:
+        self.details_jobs = [job for job in self.details_jobs if not job.done()]
+        if future is not None:
+            self.details_jobs.append(future)
 
     def open_details(self, card: PosterCard) -> None:
         self.last_focus[self.section()] = card
@@ -873,6 +912,8 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                            lambda yt_id: self.play_trailer(yt_id, title(view.meta)))
         view.trakt_watchlist.connect("clicked", lambda button:
                                      self.trakt.watchlist_menu(profile, button, view.meta))
+        self.clear_details_jobs()
+        self.last_focus.pop("Details", None)
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
@@ -923,13 +964,13 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                     metadata_ready(resolved)
                     return
 
-                self.submit_browse(profile, current,
-                                   lambda: find_meta(self.addon_client, addons, type_, item_id,
-                                                     refresh=refresh),
-                                   metadata_ready, unavailable)
+                self.track_details_job(self.submit_browse(
+                    profile, current, lambda: find_meta(self.addon_client, addons, type_, item_id,
+                                                       refresh=refresh),
+                    metadata_ready, unavailable))
 
-            self.submit_browse(profile, current, local, local_ready,
-                               lambda error: view.offer_retry(error, retry))
+            self.track_details_job(self.submit_browse(
+                profile, current, local, local_ready, lambda error: view.offer_retry(error, retry)))
 
         load()
 
@@ -965,8 +1006,9 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
             view.set_related(related, self.open_details,
                              lambda scroll, card: self.hydrate_card(profile, scroll, card))
 
-        self.submit_browse(profile, lambda: self.details is view, job, done,
-                           lambda error: log.info("Details extras: %s", error))
+        self.track_details_job(self.submit_browse(
+            profile, lambda: self.details is view, job, done,
+            lambda error: log.info("Details extras: %s", error)))
 
     def open_person(self, person: dict[str, str]) -> None:
         profile = self.active_profile
@@ -1030,9 +1072,10 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                 or not re.fullmatch(r"tt[0-9]+", str(view.meta.get("imdb_id") or view.meta.get("id", ""))):
             return
         view.show_ratings("Loading extra ratings…")
-        self.load_ratings(profile, prefs, view.meta, lambda: self.details is view,
-                          view.show_ratings, lambda error: view.show_ratings(
-                              error, lambda: self.load_details_ratings(view, profile)))
+        self.track_details_job(self.load_ratings(
+            profile, prefs, view.meta, lambda: self.details is view,
+            view.show_ratings, lambda error: view.show_ratings(
+                error, lambda: self.load_details_ratings(view, profile))))
 
     def enrich_metadata(self, profile: ProfileData, prefs: MetadataPrefs, meta: Json) -> Json:
         type_, imdb = str(meta.get("type", "")), str(meta.get("imdb_id") or meta.get("id", ""))
@@ -1088,9 +1131,10 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                 view.show_artwork_status(" ".join(errors.values()), retry)
 
         for source, job in jobs.items():
-            self.submit_browse(profile, lambda: self.details is view and self.metadata_prefs == prefs,
-                               job, lambda data, source=source: ready(source, data),
-                               lambda error, source=source: ready(source, {}, error))
+            self.track_details_job(self.submit_browse(
+                profile, lambda: self.details is view and self.metadata_prefs == prefs,
+                job, lambda data, source=source: ready(source, data),
+                lambda error, source=source: ready(source, {}, error)))
 
     def open_profiles(self) -> None:
         self.refresh_profiles(self.profiles)
@@ -1116,14 +1160,17 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.reset_exit()
         if isinstance(content, TextForm):
             pop = TextDialog(content, title=title, message=message)
-            content.cancel.connect("clicked", lambda _: pop.popdown())
+            content.cancel.connect("clicked", lambda _: self.close_popover())
+        elif isinstance(content, ModalPanel):
+            pop = content
         else:
             pop = TVDialog(content, title=title, message=message)
         self.popover = pop
         self.scrim.set_visible(True)
 
-        def closed(widget: TVDialog | TextDialog) -> None:
-            if isinstance(widget, TextDialog):
+        def closed(widget: TVDialog | ModalPanel) -> None:
+            widget.disconnect(handler)
+            if isinstance(widget, ModalPanel):
                 self.stage.remove_overlay(widget)
                 self.content_layer.set_sensitive(True)
             else:
@@ -1135,11 +1182,13 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                     self.restore_focus()
             if self.title_link_dialog is widget:
                 self.title_link_dialog = None
+                if self.title_cancel is not None:
+                    self.title_cancel.set()
             if self.pending_title_link is not None:
                 GLib.idle_add(self.open_pending_title)
 
-        pop.connect("closed", closed)
-        if isinstance(pop, TextDialog):
+        handler = pop.connect("closed", closed)
+        if isinstance(pop, ModalPanel):
             self.content_layer.set_sensitive(False)
             self.stage.add_overlay(pop)
         else:
@@ -1259,6 +1308,11 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.music_player.close()
         self.music_reports.shutdown(wait=False)
         self.closed = True
+        self.close_popover()
+        if self.title_cancel is not None:
+            self.title_cancel.set()
+        self.title_worker.shutdown(wait=False, cancel_futures=True)
+        self.clear_details_jobs()
         if self.search is not None:
             self.search.cancel()
         self.stop_playback()
@@ -1281,6 +1335,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         def close_clients() -> None:
             self.worker.shutdown(wait=True)
             self.browse_worker.shutdown(wait=True)
+            self.title_worker.shutdown(wait=True)
             self.trakt.finish_close()
             self.skip_provider.close()
             self.subtitle_cache.close()

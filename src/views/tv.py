@@ -53,12 +53,12 @@ class TVDialog(Gtk.Popover):
         self.set_pointing_to(rect)
 
 
-class TextDialog(Gtk.Box):
+class ModalPanel(Gtk.Box):
     """A centered overlay panel whose scrolling body leaves the action row in view."""
 
     __gsignals__ = {"closed": (GObject.SignalFlags.RUN_LAST, None, ())}
 
-    def __init__(self, body: TextForm, *, title: str, message: str) -> None:
+    def __init__(self, body: Gtk.Widget, actions: Gtk.Widget, *, title: str, message: str) -> None:
         size = layout.current
         margin = size.px(size.dialog_margin)
         super().__init__(orientation=Gtk.Orientation.VERTICAL, homogeneous=True)
@@ -71,27 +71,32 @@ class TextDialog(Gtk.Box):
         viewport = Gtk.Overlay(child=Gtk.Box())
         viewport.add_overlay(panel)
         self.append(viewport)
-        # KWin doesn't resize fullscreen surfaces for its keyboard and text-input-v3
-        # doesn't report overlap. Reserve the lower half while the native panel is up.
-        reserved = Gtk.Box(visible=False)
-        self.append(reserved)
-        body.entry.bind_property("native-panel", reserved, "visible", GObject.BindingFlags.SYNC_CREATE)
+        self.reserved = Gtk.Box(visible=False)
+        self.append(self.reserved)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14))
         for label, style in ((title, "dialog-title"), (message, "dialog-message")):
             if label:
                 content.append(Gtk.Label(label=label, xalign=0, wrap=True, max_width_chars=48,
                                          wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=[style]))
-        self.form = body
         content.append(body)
         scroll = ScrollBody(content)
         scroll.set_propagate_natural_height(True)
         scroll.set_propagate_natural_width(True)
         scroll.viewport.set_scroll_to_focus(True)
         panel.append(scroll)
-        panel.append(body.actions)
+        panel.append(actions)
 
     def popdown(self) -> None:
         self.emit("closed")
+
+
+class TextDialog(ModalPanel):
+    def __init__(self, body: TextForm, *, title: str, message: str) -> None:
+        super().__init__(body, body.actions, title=title, message=message)
+        self.form = body
+        # KWin may overlay the fullscreen surface without reporting the overlap.
+        body.entry.bind_property("native-panel", self.reserved, "visible",
+                                 GObject.BindingFlags.SYNC_CREATE)
 
 
 def dialog_button(label: str, callback: Callable[[], None], *,
