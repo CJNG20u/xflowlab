@@ -42,13 +42,21 @@ def log_crash(kind: str, error: BaseException | None) -> None:
 
 class CinemaApplication(Adw.Application):
     def __init__(self) -> None:
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
 
-    def do_activate(self) -> None:
+    def present_window(self) -> CinemaWindow:
         window = self.get_active_window()
         if window is None:
             window = CinemaWindow(self)
         window.present()
+        return window
+
+    def do_activate(self) -> None:
+        self.present_window()
+
+    def do_open(self, files: list[Gio.File], n_files: int, hint: str) -> None:
+        window = self.present_window()
+        window.open_title_uris(file.get_uri() for file in files)
 
 
 def main() -> int:

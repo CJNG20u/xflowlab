@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,13 +19,13 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 from .addons import (  # noqa: E402
-    TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, Json,
+    TIMEOUT, TIMEOUT_SETTING, TIMEOUTS, AddonClient, AddonError, Json, find_meta,
 )
 from .db import Addon, Database, Profile, ProfileData, Progress  # noqa: E402
 from .images import ImageLoader  # noqa: E402
 from .navigation import BackPolicy  # noqa: E402
 from .remote_input import RemoteInput  # noqa: E402
-from . import layout  # noqa: E402
+from . import deep_links, layout  # noqa: E402
 from .theme import AVATAR_COLORS, Appearance, themed_css, tinted_background  # noqa: E402
 from .profile_avatars import read_builtins  # noqa: E402
 from .fanart import FanartClient  # noqa: E402
@@ -41,7 +41,7 @@ from .views.common import PosterCard, ScrollBody, picture, title  # noqa: E402
 from .views.details import DetailsView  # noqa: E402
 from .views.person import PersonView  # noqa: E402
 from .views.discover import DiscoverView  # noqa: E402
-from .views.home import HomeView, find_meta  # noqa: E402
+from .views.home import HomeView  # noqa: E402
 from .views.library import LibraryView  # noqa: E402
 from .views.rail import DESTINATIONS, SideRail  # noqa: E402
 from .views.search import SearchView  # noqa: E402
@@ -150,6 +150,8 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.closed = False
         self.profiles: list[Profile] = []
         self.active_profile: ProfileData | None = None
+        self.pending_title_link: deep_links.TitleLink | None = None
+        self.title_link_dialog: Gtk.Popover | None = None
         self.policy = BackPolicy()
         self.player_stop: Callable[[], None] | None = None
         self.dialog: Gtk.Window | None = None
@@ -366,6 +368,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                 self.toast.add_toast(Adw.Toast.new(str(error)))
             else:
                 done(result)
+            self.open_pending_title()
             return GLib.SOURCE_REMOVE
 
         self.worker.submit(job).add_done_callback(lambda future: GLib.idle_add(finish, future))
@@ -516,6 +519,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.simkl_start(self.active_profile)
         self.nav.replace([self.pages["Home"]])
         self.restore_focus()
+        self.open_pending_title()
 
     def build_page(self, name: str, buttons: list[Gtk.Button], *, grid: bool = False,
                    note: str = "", vertical: bool = False,
@@ -704,13 +708,82 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.pages["Library"].set_child(library)
         self.pages["Discover"].set_child(discover)
 
+    def open_title_uris(self, uris: Iterable[str]) -> None:
+        # This window shows one title at a time.
+        invalid = False
+        for uri in uris:
+            if (link := deep_links.parse(uri)) is not None:
+                self.pending_title_link = link
+            else:
+                invalid = True
+        if (self.pending_title_link is not None and self.title_link_dialog is not None
+                and self.popover is self.title_link_dialog):
+            self.close_popover()
+        if invalid:
+            self.notify("Invalid xFlowLab title link.")
+        self.open_pending_title()
+
+    def open_pending_title(self) -> None:
+        profile, link = self.active_profile, self.pending_title_link
+        if (profile is None or link is None or self.closed or self.busy
+                or self.popover is not None or self.dialog is not None):
+            return
+        self.pending_title_link = None
+        self.ambient.stop()
+        self.last_input = time.monotonic()
+        prefs = self.metadata_prefs
+        origin = self.nav.get_visible_page()
+        anchor = self.page_focus() or self.rail_button("Home")
+        status = Gtk.Label(label="Loading title…", wrap=True)
+        cancel = dialog_button("Cancel", self.close_popover)
+        retry = dialog_button("Retry", lambda: load(refresh=True))
+        retry.set_visible(False)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=layout.current.px(12))
+        body.append(status)
+        body.append(action_row([cancel, retry]))
+        self.show_popover(anchor, body, cancel, title="Open title")
+        popover = self.title_link_dialog = self.popover
+
+        def current() -> bool:
+            return (self.pending_title_link is None and self.popover is popover
+                    and self.nav.get_visible_page() is origin)
+
+        def failed(message: str) -> None:
+            status.set_label(message)
+            retry.set_visible(True)
+            retry.grab_focus()
+
+        def ready(meta: Json) -> None:
+            if not meta:
+                failed("No addon returned details for this title.")
+            elif not parental.visible(meta):
+                self.close_popover()
+                self.notify("This title is restricted by this profile.")
+            else:
+                self.close_popover()
+                self.show_details(meta, resolved=meta)
+
+        def load(*, refresh: bool = False) -> None:
+            status.set_label("Loading title…")
+            cancel.grab_focus()
+            retry.set_visible(False)
+            self.submit_browse(profile, current,
+                               lambda: deep_links.resolve(link, profile.list_addons(),
+                                                          self.addon_client, self.tmdb, prefs,
+                                                          refresh=refresh),
+                               ready, failed)
+
+        load()
+
     def open_details(self, card: PosterCard) -> None:
+        self.last_focus[self.section()] = card
+        self.show_details(card.meta)
+
+    def show_details(self, meta: Json, *, resolved: Json | None = None) -> None:
         profile = self.active_profile
         if profile is None:
             return
-        origin = self.section()
-        self.last_focus[origin] = card
-        type_, item_id = card.meta["type"], card.meta["id"]
+        type_, item_id = meta["type"], meta["id"]
 
         def toggle() -> None:
             view.library_button.set_sensitive(False)
@@ -790,7 +863,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                                     menu=True)]
             self.show_popover(button, menu_list(items), items[0], title=title(view.meta))
 
-        view = DetailsView(card.meta, self.images, self.request_playback, toggle,
+        view = DetailsView(meta, self.images, self.request_playback, toggle,
                            lambda: self.content_ready("Details"),
                            mark_watched if type_ == "movie" else None,
                            series_marks if type_ == "series" else None,
@@ -800,7 +873,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.details = view
         page = Adw.NavigationPage.new(view, "Details")
         page.set_tag("Details")
-        self.push_page(page, replacing=("Details", "Person"))
+        self.push_page(page, replacing=("Details", "Person", "Streams", "Playback"))
 
         def current() -> bool:
             return self.details is view
@@ -842,6 +915,10 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                             view.offer_retry("No episodes available.", retry)
                     else:
                         unavailable("No addon returned details for this title.")
+
+                if resolved is not None and not refresh:
+                    metadata_ready(resolved)
+                    return
 
                 self.submit_browse(profile, current,
                                    lambda: find_meta(self.addon_client, addons, type_, item_id,
@@ -1048,6 +1125,10 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
                 else:
                     self.restore_focus()
             widget.unparent()
+            if self.title_link_dialog is widget:
+                self.title_link_dialog = None
+            if self.pending_title_link is not None:
+                GLib.idle_add(self.open_pending_title)
 
         pop.connect("closed", closed)
         pop.popup()

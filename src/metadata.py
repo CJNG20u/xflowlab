@@ -222,6 +222,12 @@ class TmdbClient:
     def test_connection(self, key: str) -> None:
         self._get(key, "/configuration", {})
 
+    def external_imdb_id(self, key: str, type_: str, tmdb_id: str) -> str:
+        kind = "movie" if type_ == "movie" else "tv"
+        answer = self._get(key, f"/{kind}/{tmdb_id}/external_ids", {})
+        imdb = answer.get("imdb_id")
+        return imdb if isinstance(imdb, str) else ""
+
     def _cache(self, imdb: str) -> Path:
         return self.cache_dir / (hashlib.sha256(imdb.encode()).hexdigest()[:32] + ".json")
 

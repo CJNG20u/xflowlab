@@ -469,3 +469,20 @@ class AddonClient:
         finally:
             for future in [*manifests, *catalogs]:
                 future.cancel()
+
+
+def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str,
+              *, refresh: bool = False) -> Json:
+    results = client.query(addons, "meta", type_, item_id, refresh=refresh)
+    error = None
+    try:
+        for result in results:
+            if isinstance(result.data, dict) and result.data:
+                return {**result.data, "id": item_id, "type": type_}
+            if result.error:
+                error = result.error
+    finally:
+        results.close()
+    if error is not None:
+        raise error
+    return {}

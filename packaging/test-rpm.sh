@@ -96,7 +96,9 @@ theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
 assert theme.has_icon(app_id)
 icon = theme.lookup_icon(app_id, None, 64, 1, Gtk.TextDirection.NONE, 0)
 assert Path(icon.get_file().get_path()) == Path("/usr/share/icons/hicolor/scalable/apps", app_id + ".svg")
-assert entry.launch([], None)
+assert entry.supports_uris()
+assert "x-scheme-handler/xflowlab" in entry.get_supported_types()
+assert entry.launch_uris(["xflowlab://invalid"], None)
 PY
 
 window=$(timeout 30 xdotool search --sync --limit 1 --onlyvisible --name '^xFlowLab$')
@@ -117,6 +119,7 @@ for ((attempt = 0; attempt < 100; attempt++)); do
 done
 ready
 test -f "$XDG_STATE_HOME/xflowlab/xflowlab.log"
+timeout 10 xflowlab "xflowlab://invalid"
 xdotool windowfocus --sync "$window" key --delay 150 Escape Escape
 for ((attempt = 0; attempt < 100; attempt++)); do
     if ! xdotool getwindowname "$window" >/dev/null 2>&1; then exit 0; fi

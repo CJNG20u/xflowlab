@@ -33,6 +33,22 @@ Open **xFlowLab** from the application launcher or run `xflowlab`. For an upgrad
   credentials when you want to avoid sending them over the local network.
 - **Settings** is a floating panel with categories on the left (Profiles, Content & Discovery, Appearance, Playback, Tracking, Advanced, About) and their settings on the right: addons and Home rows; themes (Nuvio by default), custom accent, gradient focus outline, OLED black and reduce motion; languages, autoplay, hardware decoding, subtitle size and style with a live preview, Smart Playback; Trakt; backup, restore and the artwork cache. After entering your Trakt application credentials, sign in with the device code or QR code to sync progress, watched history and watchlist. **Simkl** works with your own free Simkl app: create one at simkl.com (Settings → Developer, type "TV, devices & command line"), enter its client ID in Settings → Tracking or from your phone, then sign in with the QR code. The Tracking pane shows sync status and pending history changes. Simkl can also import Plan to Watch titles and pause positions when runtime is known.
 
+## Open titles from Fedora TV
+
+The RPM registers `xflowlab://` links. Click a link in a launcher or run one of these commands.
+
+```sh
+xdg-open 'xflowlab://movie/tt0133093'
+xdg-open 'xflowlab://series/tt0944947'
+xdg-open 'xflowlab://movie/tmdb/603'
+xdg-open 'xflowlab://series/tmdb/1399'
+```
+
+Links open Details in the running app or start it and follow your usual profile selection and
+PIN settings. Age restrictions still apply. IMDb links use enabled Stremio addons such as
+Cinemeta. For TMDB links, xFlowLab can use your profile's TMDB key to look up the IMDb ID
+and fetch Details from an addon, or use an addon that serves the TMDB ID directly.
+
 ## Optional API credentials
 
 Each profile supplies its own keys. Stremio addons and local video work without optional

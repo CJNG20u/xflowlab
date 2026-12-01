@@ -14,6 +14,8 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M65 (1.63.0) registers `xflowlab://` for Fedora TV. IMDb and TMDB title links open Details
+  under the active profile. Verify desktop dispatch and remote Back on the installed HTPC.
 - M64 (1.62.0) rebrands xCinemaLab as **xFlowLab**: name, icon, app id, package (replaces
   `xcinemalab`), release assets (plus an `xcinemalab.noarch.rpm` copy) and a one-time data
   folder move in `src/rebrand.py`. The repo is now `CJNG20u/xflowlab` (renamed from `xlab-cinema`).

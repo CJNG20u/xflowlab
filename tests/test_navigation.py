@@ -55,9 +55,10 @@ def test_window(tmp_path, monkeypatch):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, GLib
+    from gi.repository import Gio, GLib
     from src.addons import AddonClient
     from src.db import Database, Progress
+    from src.main import CinemaApplication
     from src.window import CinemaWindow
     import json
     from src.remote_input import Action, iter_popovers
@@ -69,7 +70,7 @@ def test_window(tmp_path, monkeypatch):
             yield from iter_widgets(child)
             child = child.get_next_sibling()
 
-    app = Adw.Application(application_id="io.github.cjng20u.xflowlab.test")
+    app = CinemaApplication()
     app.register()
     db = Database(tmp_path / "test.db")
     def catalog_manifest(_client, _url):
@@ -107,6 +108,8 @@ def test_window(tmp_path, monkeypatch):
     profile.put_progress(Progress("series", "tt03", "tt03:1:1", 100, 100, True, "2026-11-28"))
     window = CinemaWindow(app, enable_cec=False, database=db)
     window.present()
+    assert window.active_profile is None
+    app.open([Gio.File.new_for_uri("xflowlab://movie/tt0133093")], "")
     context = GLib.MainContext.default()
 
     def wait_for(condition):
@@ -128,6 +131,12 @@ def test_window(tmp_path, monkeypatch):
         while context.pending():
             context.iteration(False)
 
+    wait_for(lambda: window.section() == "Details")
+    wait_for(lambda: window.get_focus() == window.details.play_button)
+    assert window.details.meta["id"] == "tt0133093"
+    assert window.active_profile.profile_id == profile.profile_id
+    window.handle_action(Action.BACK)
+    assert window.section() == "Home"
     wait_for_idle()
     # Every generated stylesheet parses cleanly in GTK (no dropped focus/panel rules).
     from gi.repository import Gtk
@@ -152,6 +161,22 @@ def test_window(tmp_path, monkeypatch):
     assert window.rail.buttons["Home"].has_css_class("active")
     resume_row[0].grab_focus()
     assert window.rail.expanded is False
+    # A running window uses the same Details stack and restores the prior focus.
+    app.open([Gio.File.new_for_uri("xflowlab://series/tt0944947")], "")
+    wait_for(lambda: window.section() == "Details" and bool(window.details.seasons))
+    assert window.details.meta["id"] == "tt0944947"
+    assert window.active_profile.profile_id == profile.profile_id
+    window.handle_action(Action.BACK)
+    assert window.section() == "Home" and window.get_focus() == resume_row[0]
+
+    from src import parental
+    with monkeypatch.context() as restricted:
+        restricted.setattr(parental, "current", parental.Lock(limit="12", unrated="Block"))
+        window.open_title_uris(["xflowlab://movie/tt0133093"])
+        assert window.popover is not None
+        wait_for(lambda: window.popover is None)
+        assert window.section() == "Home" and window.get_focus() == resume_row[0]
+
     # Ambient mode: starts after the idle time, the next press only wakes the screen.
     from src.ambient_prefs import AmbientPrefs
     window.ambient_prefs = AmbientPrefs(mode="Black", timeout_min=2)

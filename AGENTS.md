@@ -59,6 +59,7 @@ instead of carrying them along.
 ```
 src/
   main.py               Adw.Application entry, logging, single instance
+  deep_links.py         Validates title URIs and resolves them via TMDB and enabled addons
   window.py             Main window: side rail + Adw.NavigationView page stack, back handling
   controllers/settings.py  SettingsController mixin: Settings panes, Home rows/Subtitles pages,
                         profile lock, metadata/local media/phone setup, updates dialogs
@@ -396,6 +397,8 @@ disconnection scoped to the initiating profile.
   Read history when activity changes; pull resume sessions independently. Writes are serialized
   per service and manual watched changes use the timestamped, bounded `sync_queue`.
   Sign-out clears account-scoped caches and pending sends. A pull never creates a history write.
+- Gio open requests queue until a profile is active and dialogs are closed. Resolve title
+  links on the browse worker, apply the active parental rules, then open the standard Details page.
 - Stremio `tt…` ids are IMDb ids; episode ids are `tt…:S:E`. Cache the latest Trakt snapshot
   separately from local progress so sign-out can remove the synced data from the UI.
 

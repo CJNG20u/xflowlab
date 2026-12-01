@@ -11,6 +11,10 @@ after installing the candidate RPM published by the owner.
 
 ### Install, startup and navigation
 
+- [ ] From Fedora TV or Plasma, open an IMDb movie link with xFlowLab closed. With the
+  app still open from Search or Library, open a TMDB series link and use Back to restore the
+  prior page and remote focus. Confirm the usual PIN prompt on cold launch, restricted-title
+  handling, and Retry on a missing title. Verify IMDb links with Cinemeta and no TMDB key.
 - [ ] Rebrand (1.62.0): with xCinemaLab 1.61.0 installed and used, install the new RPM with the
   old `xcinemalab.noarch.rpm` link. Confirm `xcinemalab` is replaced, Plasma lists **xFlowLab**
   with the new icon (also on the fedoratv Home), and profiles, addons, progress and Trakt

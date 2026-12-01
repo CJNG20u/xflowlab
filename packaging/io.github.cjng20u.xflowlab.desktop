@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=xFlowLab
-Exec=xflowlab
+Exec=xflowlab %U
+MimeType=x-scheme-handler/xflowlab;
 Icon=io.github.cjng20u.xflowlab
 Terminal=false
 Categories=AudioVideo;Video;Player;

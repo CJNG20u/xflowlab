@@ -8,7 +8,7 @@ from concurrent.futures import Future
 
 from gi.repository import GLib, Gtk
 
-from ..addons import AddonClient, AddonError, Json, home_catalogs, stored_manifest
+from ..addons import AddonClient, AddonError, Json, find_meta, home_catalogs, stored_manifest
 from ..db import Addon, MediaCollection, ProfileData, Progress
 from ..home_rows import (
     COLLECTION_PREFIX, CONTINUE, FAVORITES, SETTING, TRAKT_LIST_PREFIX, WATCHLIST, RowLayout,
@@ -67,23 +67,6 @@ def catalog_rows(addons: list[Addon]) -> list[tuple[str, str, Addon, Json]]:
             rows.append((catalog_key(addon.url, catalog["type"], catalog["id"]),
                          row_title(catalog, manifest["name"]), addon, catalog))
     return rows
-
-
-def find_meta(client: AddonClient, addons: list[Addon], type_: str, item_id: str,
-              *, refresh: bool = False) -> Json:
-    results = client.query(addons, "meta", type_, item_id, refresh=refresh)
-    error = None
-    try:
-        for result in results:
-            if isinstance(result.data, dict) and result.data:
-                return {**result.data, "id": item_id, "type": type_}
-            if result.error:
-                error = result.error
-    finally:
-        results.close()
-    if error is not None:
-        raise error
-    return {}
 
 
 class HomeView(Gtk.Box):

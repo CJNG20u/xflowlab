@@ -2,7 +2,7 @@
 %global pympv_ver 1.0.8
 
 Name:           xflowlab
-Version:        1.62.0
+Version:        1.63.0
 Release:        1%{?dist}
 Summary:        xFlowLab
 License:        Proprietary
@@ -76,6 +76,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/vendor python3 -c "import ast,sys; as
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 
 %changelog
+* Mon Nov 30 2026 xlab <packager@xlabserver.com> - 1.63.0-1
+- Register xflowlab title links for IMDb and TMDB movies and series.
+
 * Mon Nov 30 2026 xlab <packager@xlabserver.com> - 1.62.0-1
 - Rebrand xCinemaLab as xFlowLab: new name, icon and app id; replaces the xcinemalab package
   and moves existing data on first start

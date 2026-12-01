@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, GLib, Gtk
 
 from .. import layout
 from ..navigation import Back, next_index
@@ -298,6 +298,8 @@ class NavigationController:
     def dialog_closed(self, *_args: object) -> bool:
         self.dialog = None
         self.restore_focus()
+        if self.pending_title_link is not None:
+            GLib.idle_add(self.open_pending_title)
         return False
 
     def handle_back(self) -> None:
