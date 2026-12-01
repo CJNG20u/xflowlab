@@ -110,7 +110,8 @@ src/
     profiles.py         Profile picker
     rail.py             Focus-driven navigation for root pages
     settings_hub.py     Floating Settings panel: categories, groups and rows
-    tv.py               TVDialog (centred popover) and dialog/menu pill buttons
+    tv.py               Centered text modal, TV popovers and dialog/menu pill buttons
+    text_input.py       Shared GTK text field, KWin Wayland activation and QWERTY fallback
     auto_pick.py        Smart Playback on the picker: wait, pick, fall back, cancel
     ambient.py          Ambient screen (slideshow / black + clock) over the whole window
     person.py           Actor page (Trakt credits as Movies/Series poster rows)
@@ -241,11 +242,15 @@ Reference: the Nuvio Android TV interface. It must feel like a TV app, not a des
   row (`hub.memory`), Left/Back return to the category, Back from a category goes Home. Only
   working features are listed; Content & Discovery shows installed addons (OK opens Addons with
   that addon selected) and "Install addon" (opens the URL dialog).
-- **Dialogs** (`views/tv.py`): every popover is a `TVDialog` (a `Gtk.Popover` subclass) hung
+- **Dialogs** (`views/tv.py`): menu and confirmation popovers use `TVDialog` hung
   from a full-window host and centred, over `window.scrim`. Heading, message, then pill
   `dialog_button`s side by side (`action_row`) or a vertical `menu_list`. Confirmations focus
   Cancel first; destructive actions are red and always confirmed. Back closes the dialog and
-  focus returns to the control that opened it.
+  focus returns to the control that opened it. Text forms use `TextDialog`, a modal overlay
+  centered in the GTK allocation with a scrollable body and fixed action row. Shared GTK entries
+  use Wayland text-input for composition and commit. OK requests KWin's session keyboard over
+  D-Bus when supported and otherwise opens the app's QWERTY (or numeric) fallback. Back first
+  dismisses the active keyboard. Sensitive fields are masked and raw keystrokes stay out of logs.
 - **Addons** page: header with count and Refresh / Check / Delete all / Add Addon, then a group
   of black pill rows (status dot, name, masked link from `display_url` — never show full addon
   links, they hold keys — health line after Check, Edit / Disable / Delete / Up / Down and

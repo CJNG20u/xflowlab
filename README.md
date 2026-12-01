@@ -102,6 +102,14 @@ Check the TV and receiver during the [physical HTPC tests](docs/TESTING.md#physi
 
 Use a keyboard, USB/Bluetooth remote, or compatible HDMI-CEC hardware. On a keyboard, Enter maps to OK and Escape maps to Back. Backspace maps to Back outside text fields.
 
+Press **OK** on a text field to open the on-screen keyboard. In a Plasma Bigscreen Wayland
+session, xFlowLab uses the system keyboard when it is configured and available. Fedora packages
+it as [`plasma-keyboard`](https://packages.fedoraproject.org/pkgs/plasma-keyboard/plasma-keyboard/).
+Select Plasma Keyboard in KDE's Virtual Keyboard settings. xFlowLab opens its own QWERTY
+keyboard if the system keyboard is unavailable. Use **Shift** for uppercase, **Symbols** for
+punctuation, and **Done** or **Back** to leave the keyboard. Use **Paste** in a form or Ctrl+V
+in the focused field. Press **Back** again to close the form and return to the opening control.
+
 ## Uninstall and local files
 
 ```bash

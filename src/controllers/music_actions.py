@@ -10,7 +10,7 @@ from ..music_actions import MusicAccess, access, edit_playlist, set_favorite
 from ..music_library import MusicItem, group, items
 from ..subsonic import SubsonicClient
 from ..views.music import MusicView
-from ..views.profiles import name_editor
+from ..views.text_input import text_editor
 from ..views.tv import dialog_button, menu_list
 
 
@@ -63,7 +63,7 @@ class MusicActionsController:
                 "Playlist renamed." if playlist else "Playlist created.",
                 lambda: self.reload_music_page(replace(playlist, title=name.strip()) if playlist else None))
 
-        body, focus = name_editor(playlist.title if playlist else "", save,
+        body, focus = text_editor(playlist.title if playlist else "", save,
                                   placeholder="Playlist name", max_length=100)
         self.show_popover(anchor, body, focus, title=label)
 

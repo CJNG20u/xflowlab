@@ -15,7 +15,7 @@ from ..playback_logic import format_time
 from ..subsonic import SETTING, MusicError, MusicServer, ServerInfo, SubsonicClient, server_url
 from ..views.common import label
 from ..views.music import MusicView
-from ..views.profiles import name_editor
+from ..views.text_input import text_editor
 from ..views.settings_hub import SettingGroup, SettingRow
 from ..views.tv import action_row, dialog_button, menu_list
 
@@ -48,10 +48,9 @@ class MusicController:
         return SettingGroup("Music server", rows)
 
     def edit_music_server(self, anchor: Gtk.Button) -> None:
-        def edit(title: str, save: Callable[[str], None], *, masked: bool = False,
-                 symbols: str = "") -> None:
-            body, first = name_editor("", save, placeholder=title, max_length=512,
-                                      symbols=symbols, masked=masked)
+        def edit(title: str, save: Callable[[str], None], *, masked: bool = False) -> None:
+            body, first = text_editor("", save, placeholder=title, max_length=512,
+                                      masked=masked)
             self.show_popover(anchor, body, first, title=title)
 
         def server_entered(value: str) -> None:
@@ -72,18 +71,18 @@ class MusicController:
             def password() -> None:
                 edit("Music server username", lambda user: edit(
                     "Music server password", lambda pwd: ready(user, pwd),
-                    masked=True, symbols="-_.@!#$%&*+=?/:^"))
+                    masked=True))
 
             def api_key() -> None:
                 edit("Music server API key", lambda key: ready(key=key),
-                     masked=True, symbols="-_.=")
+                     masked=True)
 
             cancel = dialog_button("Cancel", self.close_popover)
             self.show_popover(anchor, action_row([
                 cancel, dialog_button("Username and password", password),
                 dialog_button("API key", api_key)]), cancel, title="Music server credentials")
 
-        edit("Music server URL", server_entered, symbols=":/.-_[]~%")
+        edit("Music server URL", server_entered)
 
     def review_music_server(self, anchor: Gtk.Button, config: MusicServer, *,
                             saved: bool = False) -> None:
@@ -295,7 +294,7 @@ class MusicController:
             if query.strip():
                 self.open_music_catalog("Search", query.strip())
 
-        body, focus = name_editor("", submitted, placeholder="Artist, album or song",
+        body, focus = text_editor("", submitted, placeholder="Artist, album or song",
                                   max_length=120)
         self.show_popover(anchor, body, focus, title="Search music")
 

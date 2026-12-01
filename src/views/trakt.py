@@ -19,7 +19,7 @@ from ..trakt import (
 )
 from .common import skeleton
 from .tv import action_row, dialog_button
-from .profiles import name_editor
+from .text_input import text_editor
 
 if TYPE_CHECKING:
     from ..window import CinemaWindow
@@ -262,8 +262,7 @@ class TraktSettings:
 
         def edit(heading: str, save: Callable[[str], None]) -> None:
             anchor = window.page_focus() or window.rail_button("Home")
-            body, focus = name_editor("", save, placeholder=heading, symbols="-_",
-                                      max_length=128, masked=True)
+            body, focus = text_editor("", save, placeholder=heading, max_length=128, masked=True)
             window.show_popover(anchor, body, focus, title=heading,
                                 message="Create an app at trakt.tv/oauth/applications. "
                                         "You can also enter the values from your phone.")

@@ -45,13 +45,14 @@ from .views.home import HomeView  # noqa: E402
 from .views.library import LibraryView  # noqa: E402
 from .views.rail import DESTINATIONS, SideRail  # noqa: E402
 from .views.search import SearchView  # noqa: E402
-from .views.profiles import avatar, name_editor, profile_grid  # noqa: E402
+from .views.profiles import avatar, profile_grid  # noqa: E402
+from .views.text_input import TextForm, text_editor  # noqa: E402
 
 from .views.playback import PlaybackView  # noqa: E402
 from .views.streams import StreamsView  # noqa: E402
 from .views.settings_hub import SettingsHub  # noqa: E402
 from .views.tv import (  # noqa: E402
-    TVDialog, action_row, dialog_button, menu_list, pin_pad,
+    TVDialog, TextDialog, action_row, dialog_button, menu_list,
 )
 from .views.auto_pick import AutoPick  # noqa: E402
 from .library_logic import bulk_marks  # noqa: E402
@@ -155,7 +156,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.policy = BackPolicy()
         self.player_stop: Callable[[], None] | None = None
         self.dialog: Gtk.Window | None = None
-        self.popover: Gtk.Popover | None = None
+        self.popover: TVDialog | TextDialog | None = None
         self.exit_toast: Adw.Toast | None = None
         self.pages: dict[str, Adw.NavigationPage] = {}
         self.cards: dict[str, list[Gtk.Button]] = {}
@@ -195,6 +196,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         self.stage_frame.add_overlay(fade)
         self.stage_url = ""
         stage.add_overlay(self.stage_frame)
+        self.stage, self.content_layer = stage, root
         stage.add_overlay(root)
         stage.set_measure_overlay(root, True)
         # Dialogs: a dimmed backdrop, and a full-window host the centred dialogs hang from.
@@ -453,7 +455,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
 
     def ask_pin(self, anchor: Gtk.Widget, heading: str, stored: str,
                 unlocked: Callable[[], None]) -> None:
-        """PIN keypad dialog; the check runs off the main loop (scrypt is deliberately slow)."""
+        """PIN entry dialog; the check runs off the main loop (scrypt is deliberately slow)."""
         pending = False
 
         def entered(pin: str) -> None:
@@ -477,7 +479,8 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
             self.browse_worker.submit(parental.check_pin, pin, stored).add_done_callback(
                 lambda future: GLib.idle_add(verdict, future))
 
-        body, focus = pin_pad(entered)
+        body, focus = text_editor("", entered, placeholder="PIN", max_length=8,
+                                      numeric=True, masked=True, submit="OK")
         self.show_popover(anchor, body, focus, title=heading)
 
     def activate_profile(self, profile: Profile, data: ProfileData, lock: parental.Lock,
@@ -1109,29 +1112,40 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
     def show_popover(self, anchor: Gtk.Widget, content: Gtk.Widget, focus: Gtk.Widget, *,
                      title: str = "", message: str = "") -> None:
         """Open a centred TV dialog. Back or closing it returns focus to ``anchor``."""
-        pop = TVDialog(content, title=title, message=message)
         self.close_popover()
+        self.reset_exit()
+        if isinstance(content, TextForm):
+            pop = TextDialog(content, title=title, message=message)
+            content.cancel.connect("clicked", lambda _: pop.popdown())
+        else:
+            pop = TVDialog(content, title=title, message=message)
         self.popover = pop
-        pop.set_parent(self.dialog_host)
-        pop.place()
         self.scrim.set_visible(True)
 
-        def closed(widget: Gtk.Popover) -> None:
+        def closed(widget: TVDialog | TextDialog) -> None:
+            if isinstance(widget, TextDialog):
+                self.stage.remove_overlay(widget)
+                self.content_layer.set_sensitive(True)
+            else:
+                widget.unparent()
             if self.popover is widget:
                 self.popover = None
                 self.scrim.set_visible(False)
-                if anchor.get_root() is self and anchor.get_mapped():
-                    anchor.grab_focus()
-                else:
+                if not (anchor.get_root() is self and anchor.get_mapped() and anchor.grab_focus()):
                     self.restore_focus()
-            widget.unparent()
             if self.title_link_dialog is widget:
                 self.title_link_dialog = None
             if self.pending_title_link is not None:
                 GLib.idle_add(self.open_pending_title)
 
         pop.connect("closed", closed)
-        pop.popup()
+        if isinstance(pop, TextDialog):
+            self.content_layer.set_sensitive(False)
+            self.stage.add_overlay(pop)
+        else:
+            pop.set_parent(self.dialog_host)
+            pop.place()
+            pop.popup()
         focus.grab_focus()
 
     def close_popover(self) -> None:
@@ -1181,7 +1195,7 @@ class CinemaWindow(MusicActionsController, MusicPlaybackController, MusicControl
         if self.busy:
             return
         self.close_popover()
-        body, focus = name_editor(name, lambda value: self.change_profiles(lambda: change(value)))
+        body, focus = text_editor(name, lambda value: self.change_profiles(lambda: change(value)))
         self.show_popover(anchor, body, focus, title="Rename profile" if name else "New profile")
 
     def change_profiles(self, change: Callable[[], object]) -> None:

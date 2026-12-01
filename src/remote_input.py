@@ -147,7 +147,7 @@ class RemoteInput:
     # -- dispatch ------------------------------------------------------------ #
 
     def _dispatch(self, action: Action, digit: int | None = None, source: str = "kbd") -> bool:
-        log.info("remote %-5s %s%s", source, action.value, f" {digit}" if digit is not None else "")
+        log.info("remote %-5s %s", source, action.value)
         try:
             return bool(self.handler(action, digit))
         except Exception:  # never let a UI bug kill input handling
@@ -178,11 +178,12 @@ class RemoteInput:
         if state & SHORTCUT_MODIFIERS:
             return False
         in_text = _is_text_focus(self.window.get_focus())
-        log.debug("key-press %s state=%s", Gdk.keyval_name(keyval), int(state))
 
         if keyval in OK_KEYS:
             if in_text:
-                return False  # let Enter activate the entry
+                if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter):
+                    return False  # let GTK's input method see Enter before entry activation
+                return self._dispatch(Action.OK_SHORT)
             self.ok_pressed("kbd", controller.get_current_event_time())
             return True
 
@@ -201,7 +202,6 @@ class RemoteInput:
 
     def _on_key_released(self, _controller: Gtk.EventControllerKey, keyval: int,
                          _keycode: int, _state: Gdk.ModifierType) -> None:
-        log.debug("key-release %s", Gdk.keyval_name(keyval))
         if keyval in OK_KEYS:
             self.ok_released("kbd")
 

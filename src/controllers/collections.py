@@ -8,7 +8,7 @@ from gi.repository import Gtk
 from .. import parental
 from ..db import MediaCollection, ProfileData
 from ..views.common import PosterCard, title
-from ..views.profiles import name_editor
+from ..views.text_input import text_editor
 from ..views.tv import dialog_button, menu_list, scroll_menu
 
 
@@ -61,7 +61,7 @@ class CollectionsController:
 
             self.run_db(store, saved)
 
-        body, focus = name_editor(collection.name if collection else "", save,
+        body, focus = text_editor(collection.name if collection else "", save,
                                   placeholder="Collection name")
         self.show_popover(anchor, body, focus,
                           title="Rename collection" if collection else "New collection")

@@ -11,6 +11,8 @@ from ..remote_input import Action
 from ..views.common import PosterCard, restart_animation, reveal_focus
 from ..views.profiles import grid_index
 from ..views.rail import DESTINATIONS
+from ..views.text_input import TextEntry
+from ..views.tv import TextDialog
 from ..views.music import MusicView
 
 PANEL_PAGES = ("Settings", "Addons", "Profiles", "Home rows", "Subtitles", "Trakt")
@@ -99,6 +101,8 @@ class NavigationController:
                     self.home.preview(focus.meta)
 
     def restore_focus(self) -> None:
+        if isinstance(self.popover, TextDialog):
+            return
         name = self.section()
         previous = self.last_focus.get(name)
         if name == "Playback" and self.playback is not None:
@@ -302,7 +306,29 @@ class NavigationController:
             GLib.idle_add(self.open_pending_title)
         return False
 
+    def text_controls(self) -> tuple[TextEntry, Gtk.Widget] | None:
+        if isinstance(self.popover, TextDialog):
+            return self.popover.form.entry, self.popover.form.cancel
+        if self.popover is None and self.dialog is None and self.section() == "Search":
+            if self.search is not None:
+                return self.search.entry, self.search.search_button
+        return None
+
     def handle_back(self) -> None:
+        controls = self.text_controls()
+        if controls is None:
+            self.finish_back()
+            return
+        self.reset_exit()
+        entry, dismiss_to = controls
+
+        def finish() -> None:
+            if self.text_controls() == controls:
+                self.finish_back()
+
+        entry.back(finish, dismiss_to)
+
+    def finish_back(self) -> None:
         if self.section() == "Settings" and self.popover is None and self.dialog is None:
             pane = self.settings_hub.pane_of(self.page_focus())
             if pane is not None:
@@ -367,6 +393,16 @@ class NavigationController:
         root = self.dialog or self
         focus = self.page_focus() if root is self else root.get_focus()
         pop = self.popover
+        controls = self.text_controls()
+        editing = False
+        if controls is not None:
+            entry, _ = controls
+            if action == Action.OK_SHORT and entry.focused():
+                entry.open_keyboard()
+                return True
+            editing = pop is not None or entry.focused() or entry.keys.get_visible()
+            if editing and action not in DIRECTIONS and action != Action.OK_SHORT:
+                return True
         if self.playback is not None and pop is None and self.dialog is None:
             if action == Action.OK_LONG:
                 view = self.playback
@@ -375,7 +411,7 @@ class NavigationController:
                 return True
             return self.playback.handle_action(
                 Action.AUDIO_TRACK if action == Action.MUSIC_NEXT else action, focus)
-        if pop is None and self.dialog is None and self.music_controls(action, focus):
+        if pop is None and self.dialog is None and not editing and self.music_controls(action, focus):
             return True
         if action in DIRECTIONS:
             direction = DIRECTIONS[action]

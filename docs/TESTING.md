@@ -238,6 +238,17 @@ docker run --rm -v "$PWD:/src:ro" fedora:latest \
 
 - [ ] Install with DNF alongside xStreamLab. Check each app has its own launcher, icon, and data directory. Launch xFlowLab from Plasma Bigscreen and from the terminal. A second launch activates the existing window.
 - [ ] Verify fullscreen, readable type from the couch, visible focus, 2:3 posters, and the 5% safe area at 720p, 1080p, and the target TV's resolution and scaling. Check the URL keyboard and playback controls fit.
+- [ ] On Fedora Plasma Bigscreen Wayland, select Plasma Keyboard in KDE's Virtual Keyboard
+  settings. In Install addon, press OK on the entry with the TV remote. Check native keyboard
+  navigation, committed text including punctuation, dismissal with Back, and a second Back
+  restoring focus to the opening button. Repeat with Search, an API key, a profile name, and
+  Subsonic username and password. Check Ctrl+V, Paste and physical keyboard entry.
+- [ ] Repeat with the system keyboard disabled. At 720p, 1080p and 4K (including display
+  scaling), check the centered dialog, full QWERTY layout and visible Install/Cancel buttons.
+  Exercise Shift, Symbols, Space, Backspace, Clear, Paste and Done. Check masked credentials
+  and that typing stays in the field without activating playback or exit shortcuts.
+- [ ] Open a Fedora TV title link while a text dialog is open. Check Details opens after
+  dismissal, under the same profile and with parental rules applied.
 - [ ] With keyboard, USB/Bluetooth remote, and HDMI-CEC where available, reach every sidebar section, row, action, and dialog using arrows, OK, and Back. Check short and held OK, key repeat, and XF86Back. Confirm Backspace edits text in an entry.
 - [ ] Hold OK on a poster, press Back, and check focus returns to the poster. Open Details and return to the same row and poster. On Home, press Back, wait past two seconds, and check that the next Back prompts again. Press twice within two seconds to exit.
 - [ ] In Settings → About, check 1.0.0, the RPM build commit and log path. Start with `--debug` and check key and CEC diagnostics in the log.

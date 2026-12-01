@@ -7,11 +7,15 @@ panel in the middle of the screen over a dimmed backdrop instead of hanging off 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, GObject, Gtk, Pango
 
 from .. import layout
 from .common import ScrollBody
+
+if TYPE_CHECKING:
+    from .text_input import TextForm
 
 
 class TVDialog(Gtk.Popover):
@@ -47,6 +51,47 @@ class TVDialog(Gtk.Popover):
         rect.width = 1
         rect.height = 1
         self.set_pointing_to(rect)
+
+
+class TextDialog(Gtk.Box):
+    """A centered overlay panel whose scrolling body leaves the action row in view."""
+
+    __gsignals__ = {"closed": (GObject.SignalFlags.RUN_LAST, None, ())}
+
+    def __init__(self, body: TextForm, *, title: str, message: str) -> None:
+        size = layout.current
+        margin = size.px(size.dialog_margin)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, homogeneous=True)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(12),
+                        halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER,
+                        margin_start=margin, margin_end=margin,
+                        margin_top=margin, margin_bottom=margin,
+                        css_classes=["tv-text-dialog"])
+        self.panel = panel
+        viewport = Gtk.Overlay(child=Gtk.Box())
+        viewport.add_overlay(panel)
+        self.append(viewport)
+        # KWin doesn't resize fullscreen surfaces for its keyboard and text-input-v3
+        # doesn't report overlap. Reserve the lower half while the native panel is up.
+        reserved = Gtk.Box(visible=False)
+        self.append(reserved)
+        body.entry.bind_property("native-panel", reserved, "visible", GObject.BindingFlags.SYNC_CREATE)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(14))
+        for label, style in ((title, "dialog-title"), (message, "dialog-message")):
+            if label:
+                content.append(Gtk.Label(label=label, xalign=0, wrap=True, max_width_chars=48,
+                                         wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=[style]))
+        self.form = body
+        content.append(body)
+        scroll = ScrollBody(content)
+        scroll.set_propagate_natural_height(True)
+        scroll.set_propagate_natural_width(True)
+        scroll.viewport.set_scroll_to_focus(True)
+        panel.append(scroll)
+        panel.append(body.actions)
+
+    def popdown(self) -> None:
+        self.emit("closed")
 
 
 def dialog_button(label: str, callback: Callable[[], None], *,
@@ -105,41 +150,3 @@ def qr_picture(png: bytes) -> Gtk.Picture:
 
     texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(png))
     return Gtk.Picture(paintable=texture, can_shrink=False, halign=Gtk.Align.CENTER)
-
-
-def pin_pad(done: Callable[[str], None], *, length: int = 8) -> tuple[Gtk.Box, Gtk.Button]:
-    """A remote-friendly PIN keypad: dots, 1–9 / Delete 0 OK. Calls ``done(pin)`` on OK."""
-    size = layout.current
-    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=size.px(16))
-    dots = Gtk.Label(label="", css_classes=["pin-dots"], halign=Gtk.Align.CENTER)
-    body.append(dots)
-    digits: list[str] = []
-    grid = Gtk.Grid(column_spacing=size.px(10), row_spacing=size.px(10),
-                    column_homogeneous=True, halign=Gtk.Align.CENTER)
-    grid.add_css_class("keyboard")
-    body.append(grid)
-
-    def refresh() -> None:
-        dots.set_label("●" * len(digits) + "○" * max(0, 4 - len(digits)))
-
-    def press(key: str) -> None:
-        if key == "⌫":
-            if digits:
-                digits.pop()
-        elif key == "OK":
-            done("".join(digits))
-            return
-        elif len(digits) < length:
-            digits.append(key)
-        refresh()
-
-    first = None
-    for index, key in enumerate(["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]):
-        button = Gtk.Button(label=key, width_request=size.px(96))
-        button.update_property([Gtk.AccessibleProperty.LABEL],
-                               ["Delete" if key == "⌫" else key])
-        button.connect("clicked", lambda _, key=key: press(key))
-        grid.attach(button, index % 3, index // 3, 1, 1)
-        first = first or button
-    refresh()
-    return body, first

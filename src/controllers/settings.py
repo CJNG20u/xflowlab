@@ -31,12 +31,12 @@ from .. import layout  # noqa: E402
 from ..theme import THEMES, Appearance, accent_hex  # noqa: E402
 
 from ..views.home import catalog_rows  # noqa: E402
-from ..views.profiles import entry_keys, name_editor  # noqa: E402
+from ..views.text_input import TextEntry, TextForm, text_editor  # noqa: E402
 
 from ..views.settings import SUBTITLE_SIZES, subtitle_scale  # noqa: E402
 from ..views.settings_hub import SettingGroup, SettingRow  # noqa: E402
 from ..views.tv import (  # noqa: E402
-    action_row, dialog_button, menu_list, pin_pad, qr_picture, qr_png,
+    action_row, dialog_button, menu_list, qr_picture, qr_png,
 )
 from ..library_logic import RECENT, UP_NEXT, UPCOMING  # noqa: E402
 from ..fanart import valid_key as valid_fanart_key  # noqa: E402
@@ -102,14 +102,9 @@ class SettingsController:
     """Mixed into CinemaWindow; uses its state (database, workers, pages, popovers)."""
 
     def edit_accent(self, anchor: Gtk.Widget) -> None:
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        entry = Gtk.Entry(text=self.appearance.accent, placeholder_text="RRGGBB", max_length=7)
-        message = Gtk.Label(label="Six-digit hex color, for example 38D9DC", xalign=0)
-        message.add_css_class("dialog-message")
-        body.append(message)
-        body.append(entry)
-        keys, first = entry_keys(entry, "", alphabet="ABCDEF", space=False)
-        body.append(keys)
+        entry = TextEntry(text=self.appearance.accent, placeholder="RRGGBB", max_length=7)
+        message = Gtk.Label(label="Six-digit hex color, for example 38D9DC", xalign=0,
+                            wrap=True, css_classes=["dialog-message"])
 
         def save() -> None:
             value = accent_hex(entry.get_text())
@@ -119,10 +114,9 @@ class SettingsController:
             self.close_popover()
             self.save_appearance(replace(self.appearance, accent=value))
 
-        entry.connect("activate", lambda _: save())
-        body.append(action_row([dialog_button("Use theme accent", self.reset_accent),
-                                dialog_button("Save", save)]))
-        self.show_popover(anchor, body, first, title="Custom accent")
+        body = TextForm(entry, save, extra=[dialog_button("Use theme accent", self.reset_accent)])
+        body.prepend(message)
+        self.show_popover(anchor, body, entry, title="Custom accent")
 
     def reset_accent(self) -> None:
         self.close_popover()
@@ -407,9 +401,9 @@ class SettingsController:
         def language(key: str) -> Callable[[Gtk.Button], None]:
             def edit(button: Gtk.Button) -> None:
                 current = str(values.get(key, ""))
-                body, focus = name_editor(current, lambda text: (
+                body, focus = text_editor(current, lambda text: (
                     self.close_popover(), self.save_setting(key, text.strip()))[-1],
-                    placeholder="Language codes (eng, spa)", comma=True)
+                    placeholder="Language codes (eng, spa)")
                 self.show_popover(button, body, focus, title=(
                     "Audio languages" if key == "alang" else "Subtitle languages"),
                     message="Three-letter codes in order of preference, e.g. eng,spa")
@@ -785,9 +779,8 @@ class SettingsController:
                     self.close_popover()
                     store(StreamPrefs.load({**prefs.dump(), name: text}))
 
-                body, focus = name_editor(", ".join(getattr(prefs, name)), save,
-                                          placeholder="Separate with commas", comma=True,
-                                          symbols="-.+", max_length=300)
+                body, focus = text_editor(", ".join(getattr(prefs, name)), save,
+                                          placeholder="Separate with commas", max_length=300)
                 self.show_popover(button, body, focus, title=heading,
                                   message="Matched in the stream's name and description, "
                                           "ignoring case. Leave empty for none.")
@@ -960,7 +953,8 @@ class SettingsController:
             self.notify("PIN saved.")
 
         def ask() -> None:
-            body, focus = pin_pad(entered)
+            body, focus = text_editor("", entered, placeholder="PIN", max_length=8,
+                                      numeric=True, masked=True, submit="OK")
             self.show_popover(anchor, body, focus, title="New PIN",
                               message="4 to 8 digits. Needed to open this profile.")
 
@@ -1028,8 +1022,7 @@ class SettingsController:
                 self.close_popover()
                 store(replace(prefs, tmdb_key=text.strip()))
 
-            body, focus = name_editor("", save, placeholder="TMDB API key", comma=False,
-                                      symbols="-._", max_length=512, masked=True)
+            body, focus = text_editor("", save, placeholder="TMDB API key", max_length=512, masked=True)
             self.show_popover(button, body, focus, title="TMDB key",
                               message="Free from themoviedb.org → Settings → API. Long keys are "
                                       "easier with Set up from phone.")
@@ -1055,8 +1048,7 @@ class SettingsController:
                 setting = {"fanart_personal_key" if personal else "fanart_key": text.strip()}
                 store(replace(prefs, **setting))
 
-            body, focus = name_editor("", save, placeholder=f"Fanart.tv {kind} API key",
-                                      symbols="-_", max_length=128, masked=True)
+            body, focus = text_editor("", save, placeholder=f"Fanart.tv {kind} API key", max_length=128, masked=True)
             self.show_popover(button, body, focus, title="Fanart.tv key",
                               message=f"Enter your {kind} API key from fanart.tv.")
 
@@ -1123,8 +1115,7 @@ class SettingsController:
                 self.close_popover()
                 store(replace(prefs, api_key=text.strip()))
 
-            body, focus = name_editor("", save, placeholder="MDBList API key", symbols="-_",
-                                      max_length=128, masked=True)
+            body, focus = text_editor("", save, placeholder="MDBList API key", max_length=128, masked=True)
             self.show_popover(button, body, focus, title="MDBList key",
                               message="Get your API key from mdblist.com → Preferences → API.")
 
@@ -1224,8 +1215,7 @@ class SettingsController:
                             "Folder added.")
 
         def other() -> None:
-            body, focus = name_editor("", typed, placeholder="/path/to/folder", symbols="/-._~",
-                                      max_length=300)
+            body, focus = text_editor("", typed, placeholder="/path/to/folder", max_length=300)
             self.show_popover(anchor, body, focus, title="Add a folder")
 
         items.append(dialog_button("Type a folder…", other, menu=True))

@@ -14,6 +14,10 @@ Release tags are created by the owner only.
 
 ## Resume Here
 
+- M66 (1.64.0) centers text dialogs with fixed footer actions. Shared GTK entries request the
+  system keyboard on Plasma Wayland and open a QWERTY fallback when it is unavailable. The Fedora
+  Bigscreen remote, scaling and native text commit checks are in the physical checklist.
+
 - M65 (1.63.0) registers `xflowlab://` for Fedora TV. IMDb and TMDB title links open Details
   under the active profile. Verify desktop dispatch and remote Back on the installed HTPC.
 - M64 (1.62.0) rebrands xCinemaLab as **xFlowLab**: name, icon, app id, package (replaces

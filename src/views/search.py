@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from string import ascii_uppercase, digits
 from threading import Event
 
 from gi.repository import GLib, Gtk
@@ -13,8 +12,9 @@ from ..addons import AddonClient, AddonError, Json, SearchSource
 from ..browse_filters import HISTORY, SEARCH_FILTERS, BrowseFilters, history, remember_query, suggestions
 from ..db import ProfileData
 from ..images import ImageLoader
-from .. import parental
+from .. import layout, parental
 from .common import Job, PosterCard, ScrollBody, label, make_row, string
+from .text_input import TextEntry
 
 
 class SearchView(Gtk.Box):
@@ -28,28 +28,19 @@ class SearchView(Gtk.Box):
         self.append(label("Search", "section-title"))
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.append(ScrollBody(body))
-        self.entry = Gtk.Entry(placeholder_text="Search movies and series", max_length=120)
-        self.entry.update_property([Gtk.AccessibleProperty.LABEL], ["Search movies and series"])
-        bar = Gtk.Box(spacing=8)
-        self.entry.set_hexpand(True)
-        bar.append(self.entry)
+        self.entry = TextEntry(placeholder="Search movies and series", max_length=120)
+        body.append(self.entry)
+        body.append(self.entry.keys)
+        actions = Gtk.Box(spacing=layout.current.px(8))
+        body.append(actions)
         search = Gtk.Button(label="Search", css_classes=["pill"])
         search.connect("clicked", lambda _: self.submit_query())
-        bar.append(search)
+        actions.append(search)
         filter_button = Gtk.Button(label="Filters…", css_classes=["pill"])
         filter_button.connect("clicked", lambda button: edit_filters(button, self))
-        bar.append(filter_button)
-        body.append(bar)
-        self.keyboard: list[list[Gtk.Widget]] = [[self.entry, search, filter_button]]
-        keys = ascii_uppercase + digits
-        for offset in range(0, len(keys), 9):
-            bar = Gtk.Box(spacing=8, homogeneous=True)
-            body.append(bar)
-            self.keyboard.append([self.key(bar, char, char) for char in keys[offset:offset + 9]])
-        bar = Gtk.Box(spacing=8, homogeneous=True)
-        body.append(bar)
-        self.keyboard.append([self.key(bar, "Space", " "), self.key(bar, "Delete", ""),
-                              self.key(bar, "Clear", None)])
+        actions.append(filter_button)
+        self.search_actions = [search, filter_button]
+        self.search_button = search
         self.history_box = Gtk.Box(spacing=8)
         body.append(ScrollBody(self.history_box, horizontal=True))
         self.history_buttons: list[Gtk.Button] = []
@@ -89,25 +80,15 @@ class SearchView(Gtk.Box):
         self.completed = 0
         self.positions: dict[str, list[tuple[int, int]]] = {}
         self.entry.connect("changed", self.changed)
-        self.entry.connect("activate", lambda _: self.submit_query())
         self.retry.connect("clicked", lambda _: self.start(refresh=True, append=self.append_failed))
-
-    def key(self, bar: Gtk.Box, name: str, value: str | None) -> Gtk.Button:
-        button = Gtk.Button(label=name)
-        button.connect("clicked", lambda _: self.edit(value))
-        bar.append(button)
-        return button
-
-    def edit(self, value: str | None) -> None:
-        current = self.entry.get_text()
-        self.entry.set_text("" if value is None else current + value if value else current[:-1])
-        self.entry.set_position(-1)
 
     def focus_rows(self) -> list[list[Gtk.Widget]]:
         retry = [[self.retry]] if self.retry.get_visible() else []
         history_row = [self.history_buttons] if self.history_buttons else []
         more = [[self.more]] if self.more.get_visible() else []
-        return [*self.keyboard, *history_row, *retry,
+        keys = [[key for key in row if key.get_visible()] for row in self.entry.keys.rows
+                if self.entry.keys.get_visible()]
+        return [[self.entry], *keys, self.search_actions, *history_row, *retry,
                 *(row.buttons for row in self.results.values() if row.buttons), *more]
 
     def load_settings(self) -> None:

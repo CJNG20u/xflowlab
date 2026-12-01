@@ -161,8 +161,33 @@ def test_window(tmp_path, monkeypatch):
     assert window.rail.buttons["Home"].has_css_class("active")
     resume_row[0].grab_focus()
     assert window.rail.expanded is False
-    # A running window uses the same Details stack and restores the prior focus.
+    from src.views.text_input import text_editor
+
+    form, entry = text_editor("", lambda _: None, submit="Install")
+    window.show_popover(resume_row[0], form, entry, title="Install addon")
+    assert entry.focused() and not entry.keys.get_visible()
+    window.handle_action(Action.OK_SHORT)
+    assert window.get_focus() is entry.keys.first
+    entry.keys.first.emit("clicked")
+    assert entry.get_text() == "1"
+    window.handle_action(Action.BACK)
+    assert window.popover is not None and entry.focused() and not entry.keys.get_visible()
+    wait_for(lambda: form.actions.get_height() > 0)
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus().is_ancestor(form.actions)
+    window.handle_action(Action.BACK)
+    assert window.popover is None and window.get_focus() is resume_row[0]
+    assert window.exit_toast is None
+
+    # A link received during text entry waits for the form to close.
+    form, entry = text_editor("", lambda _: None)
+    window.show_popover(resume_row[0], form, entry, title="New profile")
+    window.handle_action(Action.OK_SHORT)
     app.open([Gio.File.new_for_uri("xflowlab://series/tt0944947")], "")
+    assert window.section() == "Home" and window.pending_title_link is not None
+    window.handle_action(Action.BACK)
+    assert window.popover is not None and window.pending_title_link is not None
+    window.handle_action(Action.BACK)
     wait_for(lambda: window.section() == "Details" and bool(window.details.seasons))
     assert window.details.meta["id"] == "tt0944947"
     assert window.active_profile.profile_id == profile.profile_id
@@ -272,6 +297,13 @@ def test_window(tmp_path, monkeypatch):
 
     window.open_section("Search")
     assert window.section() == "Search"
+    assert window.page_focus() is window.search.entry
+    window.handle_action(Action.DPAD_DOWN)
+    assert window.get_focus() is window.search.search_button
+    window.handle_action(Action.DPAD_RIGHT)
+    assert window.get_focus() is window.search.search_actions[-1]
+    window.handle_action(Action.DPAD_UP)
+    assert window.page_focus() is window.search.entry
     window.handle_action(Action.BACK)
     assert window.section() == "Home"
     assert window.get_focus() == movies[1]
@@ -364,11 +396,14 @@ def test_window(tmp_path, monkeypatch):
     assert window.section() == "Profiles"
     assert not window.rail.get_visible()
     window.handle_action(Action.OK_SHORT)
-    window.handle_action(Action.OK_SHORT)  # type A on the on-screen keyboard
-    popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
-    assert popover.body.get_first_child().get_text() == "A"
+    window.handle_action(Action.OK_SHORT)  # open the fallback
+    window.handle_action(Action.OK_SHORT)  # type the first key
+    dialog = window.popover
+    assert dialog.form.entry.get_text() == "1"
     window.handle_action(Action.BACK)
-    assert not popover.get_visible()
+    assert window.popover is dialog and not dialog.form.entry.keys.get_visible()
+    window.handle_action(Action.BACK)
+    assert window.popover is None
     assert not window.scrim.get_visible()
     window.handle_action(Action.BACK)
     assert window.section() == "Settings"
@@ -426,7 +461,7 @@ def test_window(tmp_path, monkeypatch):
     wait_for(lambda: window.active_profile.get_setting("sub_scale") == 1.25
              and window.settings_values.get("sub_scale") == 1.25 and not window.busy)
 
-    # Closing the PIN keypad invalidates a verification already running in the worker.
+    # Closing the PIN form invalidates a verification already running in the worker.
     from concurrent.futures import Future
     submitted = Future()
     unlocked = []
@@ -434,9 +469,7 @@ def test_window(tmp_path, monkeypatch):
         patch.setattr(window.browse_worker, "submit", lambda *_: submitted)
         window.ask_pin(titled("Profiles", "PIN"), "Test PIN", "hash",
                        lambda: unlocked.append(True))
-        keypad_ok = next(child for child in iter_widgets(window.popover.body)
-                         if isinstance(child, Gtk.Button) and child.get_label() == "OK")
-        keypad_ok.emit("clicked")
+        window.popover.form.actions.get_last_child().emit("clicked")
         window.handle_action(Action.BACK)
         submitted.set_result(True)
         wait_for(lambda: window.popover is None)
@@ -557,15 +590,17 @@ def test_window(tmp_path, monkeypatch):
     assert [button.get_label() for button in window.addon_rows[1]] == ["Edit", "Disable", "Delete"]
     assert window.get_focus() == window.addon_rows[0][-1]
     window.handle_action(Action.OK_SHORT)  # Add Addon
-    popover = next(pop for pop in iter_popovers(window) if pop.get_visible())
-    entry = popover.body.get_first_child()
+    form = window.popover.form
+    entry = form.entry
     window.handle_action(Action.OK_SHORT)
-    assert entry.get_text() == "a"
+    wait_for(lambda: entry.keys.first.get_width() > 0)
+    window.handle_action(Action.OK_SHORT)
+    assert entry.get_text() == "1"
     window.handle_action(Action.DPAD_RIGHT)
     window.handle_action(Action.OK_SHORT)
-    assert entry.get_text() == "ab"
+    assert entry.get_text() == "12"
     entry.set_text("stremio://example.test/manifest.json")
-    entry.emit("activate")
+    form.actions.get_last_child().emit("clicked")
     wait_for_addons(2)
     assert [button.get_label() for button in window.addon_rows[2]] == ["Edit", "Disable", "Delete", "Up"]
 
@@ -662,20 +697,21 @@ def test_window(tmp_path, monkeypatch):
     current = window.active_profile.profile_id
 
     def press(keys):
-        grid = window.popover.body.get_first_child().get_next_sibling()
-        buttons = {button.get_label(): button for button in iter_widgets(grid)
-                   if isinstance(button, Gtk.Button)}
+        form = window.popover.form
+        window.handle_action(Action.OK_SHORT)
+        buttons = {button.get_label(): button for row in form.entry.keys.characters for button in row}
         for key in keys:
             buttons[key].emit("clicked")
+        form.actions.get_last_child().emit("clicked")
 
     window.switch_profile(target)
     wait_for(lambda: window.popover is not None)
-    press(["9", "9", "9", "9", "OK"])
+    press("9999")
     wait_for(lambda: window.popover is None)
     assert window.active_profile.profile_id == current  # wrong PIN: nothing changes
     window.switch_profile(target)
     wait_for(lambda: window.popover is not None)
-    press(["1", "2", "3", "4", "OK"])
+    press("1234")
     wait_for(lambda: window.active_profile.profile_id == target.id)
     window.change_profiles(lambda: window.database.delete_profile(target.id))
     wait_for(lambda: window.section() == "Choose a profile")

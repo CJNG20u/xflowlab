@@ -13,7 +13,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from ..db import ProfileData, Progress  # noqa: E402
 from ..simkl import SETTING, STATUS, Account, Device, SimklError, save_account, valid_client_id  # noqa: E402
-from ..views.profiles import name_editor  # noqa: E402
+from ..views.text_input import text_editor  # noqa: E402
 from ..views.settings_hub import SettingGroup, SettingRow  # noqa: E402
 from ..views.tv import action_row, dialog_button, qr_png, qr_picture  # noqa: E402
 
@@ -108,8 +108,7 @@ class SimklController:
             same = text == current.client_id
             self.save_simkl(current if same else Account(text), "Simkl client ID saved.")
 
-        body, focus = name_editor("", save, placeholder="Client ID", symbols="-_",
-                                  max_length=128, masked=True)
+        body, focus = text_editor("", save, placeholder="Client ID", max_length=128, masked=True)
         self.show_popover(anchor, body, focus, title="Simkl client ID",
                           message="Set up from phone is easier for long IDs.")
 

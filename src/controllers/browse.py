@@ -9,7 +9,7 @@ from gi.repository import Gtk
 
 from ..browse_filters import GENRES, TYPES, rating
 from ..views.discover import DiscoverView
-from ..views.profiles import name_editor
+from ..views.text_input import text_editor
 from ..views.search import SearchView
 from ..views.tv import dialog_button, menu_list, scroll_menu
 
@@ -45,8 +45,8 @@ class BrowseController:
                 self.close_popover()
                 view.set_filters(updated)
 
-            body, focus = name_editor(f"{value:g}" if value else "", save, numeric=True,
-                                      symbols="." if is_rating else "",
+            body, focus = text_editor(f"{value:g}" if value else "", save, numeric=True,
+                                      decimal=is_rating,
                                       placeholder="Any", max_length=4)
             self.show_popover(anchor, body, focus, title=heading,
                               message="Leave blank to allow any value.")

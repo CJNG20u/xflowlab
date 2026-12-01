@@ -153,7 +153,7 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
                                   to {{ opacity: 1; transform: none; }} }}
         .page-enter {{ animation: page-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }}
         .hero-enter {{ animation: hero-enter 260ms ease-out; }}
-        popover.tv-dialog > contents {{ animation: dialog-enter 160ms ease-out; }}
+        popover.tv-dialog > contents, .tv-text-dialog {{ animation: dialog-enter 160ms ease-out; }}
     """
     motion = "" if appearance.reduce_motion else keyframes + """
         button, entry, .card-art { transition: transform 160ms ease-out,
@@ -292,7 +292,7 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         .pane-subtitle, .panel-note {{ font-size: {px(23)}; color: @text_secondary; }}
         .pane-note {{ font-size: {px(21)}; color: @text_secondary; margin: 0 {px(10)}; }}
         .scroll-indicator {{ color: @text_secondary; }}
-        .panel-shell label, popover.tv-dialog label {{ font-weight: 400; }}
+        .panel-shell label, popover.tv-dialog label, .tv-text-dialog label {{ font-weight: 400; }}
         .toggle {{ min-width: {px(64)}; }}
 
         /* Settings categories: pills with an icon, a label and a chevron. The open category
@@ -330,13 +330,17 @@ def themed_css(appearance: Appearance, scale: float = 1.0) -> str:
         /* Dialogs: centred floating panel over a dimmed screen; pill actions. */
         .scrim {{ background-color: alpha(black, 0.62); }}
         .ambient {{ background-color: #000000; }}
-        .pin-dots {{ font-size: {px(40)}; letter-spacing: {px(12)}; }}
         .ambient-shade {{ background-color: alpha(black, 0.45); }}
         .ambient-clock {{ font-size: {px(120)}; font-weight: 300; color: alpha(white, 0.82); }}
         popover.tv-dialog {{ background: none; box-shadow: none; }}
         popover.tv-dialog > contents {{
             background-color: @panel; color: @text_primary; border-radius: {px(40)};
             padding: {px(36)} {px(40)}; min-width: {px(560)}; border: none;
+            box-shadow: 0 {px(24)} {px(80)} alpha(black, 0.7);
+        }}
+        .tv-text-dialog {{
+            background-color: @panel; color: @text_primary; border-radius: {px(40)};
+            padding: {px(24)} {px(32)}; min-width: {px(620)};
             box-shadow: 0 {px(24)} {px(80)} alpha(black, 0.7);
         }}
         .dialog-title {{ font-size: {px(36)}; }}

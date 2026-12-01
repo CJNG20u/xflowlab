@@ -1,6 +1,4 @@
 """Remote-friendly profile widgets."""
-from collections.abc import Callable
-
 from gi.repository import Gtk
 
 from .. import layout
@@ -58,66 +56,3 @@ def grid_index(index: int, direction: str, count: int) -> int:
     if direction == "down" and index // COLUMNS < (count - 1) // COLUMNS:
         return min(index + COLUMNS, count - 1)
     return index
-
-
-def name_editor(name: str, save: Callable[[str], None], *, placeholder: str = "Profile name",
-                comma: bool = False, symbols: str = "",
-                max_length: int = 40, masked: bool = False, numeric: bool = False) -> tuple[Gtk.Box, Gtk.Button]:
-    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-    entry = Gtk.Entry(text=name, placeholder_text=placeholder, max_length=max_length,
-                      visibility=not masked)
-    body.append(entry)
-    keys, first = entry_keys(entry, ("," if comma else "") + symbols,
-                             alphabet="" if numeric else "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                             space=not numeric)
-    body.append(keys)
-    submit = Gtk.Button(label="Save", halign=Gtk.Align.END, css_classes=["dialog-button"])
-    submit.connect("clicked", lambda _: save(entry.get_text()))
-    entry.connect("activate", lambda _: save(entry.get_text()))
-    body.append(submit)
-    return body, first
-
-
-def entry_keys(entry: Gtk.Entry, symbols: str, *, uppercase: bool = True,
-               space: bool = True, alphabet: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ") -> tuple[Gtk.Grid, Gtk.Button]:
-    keys = Gtk.Grid(column_homogeneous=True, column_spacing=8, row_spacing=8)
-    keys.add_css_class("keyboard")
-    letters: list[Gtk.Button] = []
-    first: Gtk.Button | None = None
-    caps = uppercase
-    entry.set_position(-1)
-
-    def insert(value: str) -> None:
-        position = entry.get_position()
-        entry.set_position(entry.insert_text(value, position))
-
-    def shift(_button: Gtk.Button) -> None:
-        nonlocal caps
-        caps = not caps
-        for key in letters:
-            text = key.get_label()
-            key.set_label(text.upper() if caps else text.lower())
-
-    characters = (alphabet if caps else alphabet.lower()) + "0123456789" + symbols
-    for index, char in enumerate(characters):
-        key = Gtk.Button(label=char)
-        first = first or key
-        key.connect("clicked", lambda button: insert(button.get_label()))
-        keys.attach(key, index % 12, index // 12, 1, 1)
-        if char.isalpha():
-            letters.append(key)
-
-    row = (len(characters) + 11) // 12
-    if letters:
-        shift_key = Gtk.Button(label="Shift")
-        shift_key.connect("clicked", shift)
-        keys.attach(shift_key, 0, row, 3, 1)
-    if space:
-        space_key = Gtk.Button(label="Space")
-        space_key.connect("clicked", lambda _: insert(" "))
-        keys.attach(space_key, 3, row, 4, 1)
-    delete = Gtk.Button(label="Delete")
-    delete.connect("clicked", lambda _: entry.delete_text(max(0, entry.get_position() - 1),
-                                                        entry.get_position()))
-    keys.attach(delete, 7, row, 5, 1)
-    return keys, first or delete

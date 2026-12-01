@@ -45,6 +45,7 @@ class Layout:
     row_spacing: int = 34
     focus_pad: int = 14            # room around a row so a scaled/ringed card is never clipped
     radius: int = 8
+    dialog_margin: int = 32
     # Full-bleed artwork, anchored top-right.
     stage_width: float = 0.86
     stage_height: float = 0.78

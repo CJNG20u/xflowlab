@@ -9,7 +9,8 @@ from gi.repository import GLib, Gtk
 from .. import layout, parental
 from ..db import Profile
 from ..profile_avatars import BUILTINS, import_picture, recent_pictures
-from ..views.profiles import avatar, name_editor
+from ..views.profiles import avatar
+from ..views.text_input import text_editor
 from ..views.tv import dialog_button, scroll_menu
 
 
@@ -86,8 +87,7 @@ class AvatarController:
             if text.strip():
                 self.store_avatar(anchor, profile, Path(text.strip()).expanduser())
 
-        body, focus = name_editor("", selected, placeholder="Absolute path to an image",
-                                  symbols="/.~_-", max_length=400)
+        body, focus = text_editor("", selected, placeholder="Absolute path to an image", max_length=400)
         self.show_popover(anchor, body, focus, title="Import a local picture")
 
     def store_avatar(self, anchor: Gtk.Button, profile: Profile, selection: str | Path) -> None:

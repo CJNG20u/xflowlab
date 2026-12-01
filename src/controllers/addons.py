@@ -24,7 +24,7 @@ from ..views.common import (  # noqa: E402
     ScrollBody, skeleton,
 )
 
-from ..views.settings import addon_editor  # noqa: E402
+from ..views.text_input import text_editor  # noqa: E402
 from ..views.tv import (  # noqa: E402
     action_row, dialog_button, qr_picture, qr_png,
 )
@@ -316,7 +316,11 @@ class AddonsController:
 
     def edit_addon_url(self, value: str = "", *, replace: Addon | None = None) -> None:
         anchor = self.page_focus() or self.addon_rows[0][-1]
-        body, focus = addon_editor(lambda text: self.install_addon(text, replace), value)
+        body, focus = text_editor(
+            value, lambda text: self.install_addon(text, replace),
+            placeholder="https://…/manifest.json", max_length=0, masked=True,
+            purpose=Gtk.InputPurpose.URL, submit="Save" if replace else "Install",
+        )
         self.show_popover(anchor, body, focus, title="Edit addon" if replace else "Install addon",
                           message="Addon manifest URL")
 
